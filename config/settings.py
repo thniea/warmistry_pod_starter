@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'pod',
+    'shopify_staging',
 ]
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
