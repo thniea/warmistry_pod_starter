@@ -1,0 +1,44 @@
+# Warmistry POD Manager — Sprint 3 starter
+
+Bộ mã nguồn khởi tạo **Django 5.2 LTS** để nhóm thử database, admin và dữ liệu demo trên máy Windows. KHÔNG phải phần mềm quản lý sản xuất đã hoàn thiện và KHÔNG kết nối vào cửa hàng Shopify thật.
+
+## Yêu cầu
+- Windows 10/11, Python 3.12 hoặc 3.13, PyCharm hoặc VS Code.
+- Internet lần đầu để `pip install` dependencies.
+
+## Cài đặt trong PyCharm Terminal (PowerShell)
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+python manage.py makemigrations pod
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py seed_demo
+python manage.py runserver
+```
+Nếu máy chỉ có Python 3.13, đổi dòng đầu thành `py -3.13 -m venv .venv`.
+Nếu PowerShell không cho kích hoạt, có thể dùng `cmd` với `.venv\Scripts\activate.bat` hoặc chạy trực tiếp `.\.venv\Scripts\python.exe` thay cho `python`.
+
+## Kiểm tra
+- http://127.0.0.1:8000/ — trả về JSON trạng thái skeleton.
+- http://127.0.0.1:8000/admin/ — đăng nhập để kiểm tra các bảng dữ liệu.
+- Tìm đơn DEMO-ORD-001 gồm 3 dòng, 2 xưởng, 2 FulfillmentOrder, 2 tracking giả.
+
+## Mức độ hoàn thành
+- Có schema từ các Django model cơ bản, Django Admin, migration khi nhóm chạy lệnh, seed giả.
+- Chưa tự nhập dữ liệu Shopify, chưa xác thực webhooks, chưa tạo/sử dụng API Teeinblue, chưa tích hợp email/tracking với dịch vụ thực.
+- Để bảo vệ Sprint 3: chụp bằng chứng chạy `makemigrations`, `migrate`, Django Admin, dữ liệu mẫu và GitHub repository.
+
+## Kiểm tra kết nối Shopify (chỉ thực hiện sau khi có quyền ứng dụng)
+1. Shopify Admin/Dev Dashboard: tạo và cài app với scope `read_orders` cho đúng cửa hàng.
+2. Cấu hình `SHOPIFY_SHOP` bằng tên miền `...myshopify.com` (KHÔNG phải warmistry.com), và Client ID/Secret trong `.env`.
+3. Kiểm tra app và store cùng tổ chức nếu dùng client credentials grant.
+4. Chạy `python manage.py check_shopify`: chỉ đọc tối đa 3 đơn, in tên đơn, trạng thái và tên các thuộc tính tùy biến. Không ghi dữ liệu và không in URL thiết kế.
+5. Nếu báo lỗi `shop_not_permitted`: Shopify cần quy trình OAuth khác; không cố chuyển Client ID/Secret thành token.
+
+## Khi đưa lên Internet
+- Không sử dụng DEBUG=1. Tạo secret key mạnh trong biến môi trường.
+- Cấu hình ALLOWED_HOSTS, HTTPS, phân quyền, sao lưu và database phù hợp.
+- Không đưa file `.env`, `db.sqlite3` hoặc thông tin khách hàng thật lên GitHub.
