@@ -83,6 +83,11 @@ class CustomerOrder(models.Model):
     customer_email = models.EmailField()
     shipping_address = models.TextField()
     total_amount = models.DecimalField(max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal('0'))])
+    currency_code = models.CharField(
+        max_length=3,
+        blank=True,
+        default=''
+    )
     financial_status = models.CharField(max_length=40, default='UNCONFIRMED')
     order_status = models.CharField(max_length=40, default='New')
     created_at = models.DateTimeField(auto_now_add=True)
