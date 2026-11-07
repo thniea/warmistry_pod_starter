@@ -26,6 +26,20 @@
 {% endif %}
 <p class="muted">Trạng thái: {{ order.order_status }} | Fulfillment hiện có: {{ fulfillments|length }}</p>
 </div>
+{% if not is_demo %}
+<div class="panel">
+  <h2>Kiểm tra an toàn trước khi chuyển nhà in (Phase 2)</h2>
+  <p class="muted">Hệ thống chỉ đọc trạng thái và kiểm tra dữ liệu nội bộ. Không thể gửi đơn thật từ màn hình này.</p>
+  {% for option in live_reviews %}
+  <details style="margin:12px 0;border:1px solid #dfebef;padding:10px;border-radius:6px">
+    <summary><strong>{{ option.provider }}</strong> — {{ option.review.blockers|length }} điều kiện đang chặn</summary>
+    <ul>{% for problem in option.review.blockers %}<li class="warn">{{ problem }}</li>{% endfor %}</ul>
+    {% for note in option.review.notices %}<p class="muted">{{ note }}</p>{% endfor %}
+  </details>
+  {% endfor %}
+  <p class="warn"><strong>Không gửi sản xuất:</strong> trạng thái Shopify chưa đủ chứng minh nhà in gốc chưa nhận đơn từ Teeinblue. Cần đối chiếu API nhà in và trạng thái Teeinblue trước khi bật Send thật.</p>
+</div>
+{% endif %}
 <form method="post">{% csrf_token %}
 <div class="panel"><table>
 <thead><tr><th>Dòng sản phẩm</th><th>SKU</th><th>Nhà in gốc (đã xác minh)</th><th>Chọn nhà in cho đơn này</th></tr></thead>
