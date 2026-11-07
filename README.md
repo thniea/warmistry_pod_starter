@@ -1,3 +1,5 @@
+> **Cập nhật 07/11/2026:** Repository đã có [Provider Routing MVP](docs/PROVIDER_ROUTING_MVP.md): giao diện điều phối tại `/routing/`, ánh xạ SKU/biến thể–nhà in, gửi Fulfillment/tracking/email **mô phỏng**, một lệnh demo và kiểm thử tự động. Có kết nối đọc Shopify/Dreamship để xác minh API. **Chưa gửi đơn, tracking hay email thật** qua các nhà in.
+
 # Warmistry POD Manager — Sprint 3 starter
 
 Bộ mã nguồn khởi tạo **Django 5.2 LTS** để nhóm thử database, admin và dữ liệu demo trên máy Windows. KHÔNG phải phần mềm quản lý sản xuất đã hoàn thiện và KHÔNG kết nối vào cửa hàng Shopify thật.
