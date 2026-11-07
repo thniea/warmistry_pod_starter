@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
+from shopify_staging.models import ShopifyOrderStaging
 from .services import (
     RoutingError,
     eligible_mappings,
@@ -21,7 +22,10 @@ def dashboard(request):
             "items", "fulfillments"
         )[:75]
     )
-    return render(request, "routing/dashboard.html", {"orders": orders})
+    return render(request, "routing/dashboard.html", {
+        "orders": orders,
+        "staging_orders": ShopifyOrderStaging.objects.order_by("-last_synced_at")[:50],
+    })
 
 
 @staff_member_required
