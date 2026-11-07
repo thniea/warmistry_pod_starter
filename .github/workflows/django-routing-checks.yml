@@ -22,3 +22,7 @@ jobs:
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test routing --verbosity 2
+      - run: python manage.py migrate --noinput
+      - run: python manage.py shell -c "from django.contrib.auth import get_user_model; get_user_model().objects.create_superuser('ci-demo', 'ci@example.test', 'CI-DEMO-ONLY-NOT-A-REAL-ACCOUNT')"
+      - run: python manage.py demo_full_flow --run
+      - run: python manage.py shell -c "from pod.models import CustomerOrder,FulfillmentOrder,ShipmentTracking,EmailLog; o=CustomerOrder.objects.get(order_number='DEMO-ROUTE-001'); assert FulfillmentOrder.objects.filter(order=o).count()==1; assert ShipmentTracking.objects.filter(fulfillment__order=o).count()==1; assert EmailLog.objects.filter(order=o,result='Simulated').count()==1; print('DEMO_FLOW_OK')"
