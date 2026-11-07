@@ -1,0 +1,9 @@
+from django.urls import path
+from . import views
+
+app_name = "routing"
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("order/<int:order_id>/", views.order_route, name="order"),
+]

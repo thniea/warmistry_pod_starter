@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ order.order_number }} · Warmistry POD</title>
+  <style>
+    body{font-family:Arial,sans-serif;color:#173443;background:#f5f8fa;margin:0}
+    header{background:#123e54;color:white;padding:22px 5%}
+    main{max-width:1100px;margin:26px auto;padding:0 18px}
+    .panel{background:white;border:1px solid #dae5eb;padding:18px;border-radius:9px;margin-bottom:14px}
+    table{width:100%;border-collapse:collapse}td,th{padding:11px;border-bottom:1px solid #e2e9ee;text-align:left}
+    select{width:100%;min-width:180px;padding:9px;border-radius:6px;border:1px solid #9aadb9}
+    button{border:0;background:#0a7188;color:white;padding:12px 18px;border-radius:6px;cursor:pointer;font-weight:bold}
+    a{color:#0a7188}.muted{color:#637989}.warn{color:#8c4f14}.msg{padding:12px;background:#eff5f8;border-radius:6px;margin:10px 0}
+  </style>
+</head><body>
+<header><h1>Đổi nhà in &amp; gửi đơn — {{ order.order_number }}</h1>
+<p>Nhà in gốc từ Product Base → nhà in thay thế → xác nhận</p></header>
+<main><p><a href="{% url 'routing:dashboard' %}">← Trở về danh sách đơn</a></p>
+{% for message in messages %}<div class="msg">{{ message }}</div>{% endfor %}
+<div class="panel">
+{% if is_demo %}
+<p><strong>Chế độ MÔ PHỎNG:</strong> Chỉ thay đổi database demo, không gọi API nhà in, Shopify hoặc gửi email.</p>
+{% else %}
+<p class="warn"><strong>Chỉ xem trước:</strong> Đơn thật chưa được hỗ trợ gửi API từ Django. Không dùng bản này để thay đổi đơn đang sản xuất.</p>
+{% endif %}
+<p class="muted">Trạng thái: {{ order.order_status }} | Fulfillment hiện có: {{ fulfillments|length }}</p>
+</div>
+<form method="post">{% csrf_token %}
+<div class="panel"><table>
+<thead><tr><th>Dòng sản phẩm</th><th>SKU</th><th>Nhà in gốc (đã xác minh)</th><th>Chọn nhà in cho đơn này</th></tr></thead>
+<tbody>{% for row in lines %}<tr>
+<td>{{ row.item.product_name }}<br><span class="muted">SL {{ row.item.quantity }} · {{ row.item.variant_label|default:"Không có biến thể" }}</span></td>
+<td>{{ row.item.product.sku|default:"Chưa có SKU; cần mapping từ Teeinblue" }}</td>
+<td>{{ row.default.name|default:"Chưa xác minh Product Base" }}</td>
+<td><select name="mapping_{{ row.item.id }}" {% if not is_demo %}disabled{% endif %}>
+<option value="">-- Chọn nhà in tương thích --</option>
+{% for m in row.mappings %}<option value="{{ m.id }}" {% if row.selected_id == m.id %}selected{% endif %}>
+{{ m.provider.name }} | {{ m.catalog_item_id }} / {{ m.variant_id }} / {{ m.print_area_key }}
+</option>{% empty %}<option value="" disabled>Không có mapping đã xác minh</option>{% endfor %}
+</select></td>
+</tr>{% endfor %}</tbody></table></div>
+{% if is_demo %}
+<div class="panel"><p>Thao tác sẽ kiểm tra đầy đủ mapping và file thiết kế, gộp những dòng cùng nhà in thành một Fulfillment Order, tạo tracking và nhật ký email <strong>GIẢ LẬP</strong>.</p>
+<button type="submit">Confirm &amp; Send — MÔ PHỎNG</button></div>
+{% endif %}
+</form>
+<div class="panel"><h2>Fulfillment của đơn</h2>
+{% for f in fulfillments %}<p>{{ f.code }} → {{ f.workshop.name }} ({{ f.production_status }})</p>
+{% empty %}<p class="muted">Chưa có Fulfillment.</p>{% endfor %}
+</div>
+</main></body></html>

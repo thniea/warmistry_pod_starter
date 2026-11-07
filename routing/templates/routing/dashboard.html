@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warmistry POD — Điều phối nhà in</title>
+  <style>
+    body{font-family:Arial,sans-serif;background:#f4f7f9;color:#172c3d;margin:0}
+    header{background:#123e54;color:white;padding:24px 5%}
+    main{max-width:1100px;margin:28px auto;padding:0 18px}
+    a{color:#096b89}table{width:100%;border-collapse:collapse;background:white}
+    th,td{padding:12px;border-bottom:1px solid #dde5e9;text-align:left}
+    th{background:#eef5f8} .pill{border-radius:18px;background:#edf4f7;padding:4px 10px;font-size:12px}
+    .hint{color:#53697a}.button{display:inline-block;padding:8px 12px;border:1px solid #0c718a;border-radius:6px;text-decoration:none}
+  </style>
+</head>
+<body><header><h1>Warmistry POD — Điều phối nhà in</h1><p>Quản lý đổi xưởng theo dòng hàng · Chế độ thử nghiệm an toàn</p></header>
+<main><p><a class="button" href="/admin/">Mở Django Admin</a></p>
+<p class="hint">Đơn có Shopify ID được hiển thị để kiểm tra mapping, nhưng KHÔNG gửi đơn thật từ phiên bản này.</p>
+<table><thead><tr><th>Mã đơn</th><th>Số dòng</th><th>Trạng thái</th><th>Loại dữ liệu</th><th>Thao tác</th></tr></thead>
+<tbody>{% for order in orders %}<tr>
+<td>{{ order.order_number }}</td><td>{{ order.items.all|length }}</td>
+<td>{{ order.order_status }}</td>
+<td><span class="pill">{% if order.shopify_order_gid %}Shopify{% else %}Nội bộ / Demo{% endif %}</span></td>
+<td><a href="{% url 'routing:order' order.id %}">Xem và chọn nhà in</a></td>
+</tr>{% empty %}<tr><td colspan="5">Chưa có đơn. Có thể chạy lệnh demo_full_flow --seed-only.</td></tr>{% endfor %}</tbody></table>
+<h2>Shopify Staging – đơn đã đọc từ cửa hàng, chưa chuyển thành đơn nghiệp vụ</h2>
+<p class="hint">Dùng <code>python manage.py sync_shopify_recent --limit 20 --save</code> để đồng bộ nhiều đơn về bảng kiểm thử. Các đơn ở đây chưa thể đổi nhà in.</p>
+<table><thead><tr><th>Mã Shopify</th><th>Thanh toán</th><th>Fulfillment ở Shopify</th><th>Đồng bộ</th></tr></thead>
+<tbody>{% for item in staging_orders %}<tr>
+<td>{{ item.order_name }}</td><td>{{ item.financial_status }}</td>
+<td>{{ item.fulfillment_status }}</td><td>{{ item.last_synced_at }}</td>
+</tr>{% empty %}<tr><td colspan="4">Chưa có dữ liệu staging.</td></tr>{% endfor %}</tbody></table>
+</main></body></html>
