@@ -122,12 +122,23 @@ class Command(BaseCommand):
             raise CommandError("--keyword không được để trống hoặc dài hơn 80 ký tự.")
         scanned = 0
         matches = []
+        seen_page_signatures = set()
+        page_size = 50
         self.stdout.write(f"TÌM DREAMSHIP CATALOG – keyword: {safe(keyword)}")
         for page in range(1, max_pages + 1):
-            data = get_json("items/", params={"page": page, "limit": 100})
+            data = get_json("items/", params={"page": page, "limit": page_size})
             rows = unwrap_list(data)
             if rows is None:
                 raise CommandError("Dreamship thay đổi định dạng kết quả /items/.")
+            if not rows:
+                break
+            signature = tuple(str(x.get("id")) for x in rows if isinstance(x, dict))
+            if signature in seen_page_signatures:
+                self.stdout.write(self.style.WARNING(
+                    "API lặp lại trang trước; dừng để tránh liệt kê trùng."
+                ))
+                break
+            seen_page_signatures.add(signature)
             scanned += len(rows)
             for item in rows:
                 if not isinstance(item, dict):
@@ -135,7 +146,11 @@ class Command(BaseCommand):
                 name = safe(item.get("name") or item.get("title"), 150)
                 if keyword in name.casefold():
                     matches.append((item.get("id"), name))
-            if len(rows) < 100:
+            # Dreamship may cap the response at 50 even if a larger limit is requested.
+            # Only stop on a partial page or an explicit API next=null, never compare to 100.
+            if isinstance(data, dict) and "next" in data and data.get("next") is None:
+                break
+            if len(rows) < page_size:
                 break
 
         self.stdout.write(f"Đã kiểm tra {scanned} Catalog Items trong tối đa {max_pages} trang.")
