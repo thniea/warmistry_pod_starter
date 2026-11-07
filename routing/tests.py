@@ -70,14 +70,12 @@ class RoutingFlowTests(TestCase):
         self.assertFalse(FulfillmentOrder.objects.filter(order=self.order).exists())
 
     def test_unverified_mapping_is_blocked(self):
-        bad = ProviderProductMapping.objects.get(pk=self.selections()[self.items[0].pk])
+        choices = self.selections()
+        bad = ProviderProductMapping.objects.get(pk=choices[self.items[0].pk])
         bad.is_verified = False
         bad.save()
         with self.assertRaises(RoutingError):
-            simulate_dispatch_order(self.order.pk, {
-                self.items[0].pk: bad.pk,
-                self.items[1].pk: self.selections()[self.items[1].pk],
-            }, self.user)
+            simulate_dispatch_order(self.order.pk, choices, self.user)
         self.assertFalse(FulfillmentOrder.objects.filter(order=self.order).exists())
 
     def test_different_providers_split_into_two_fulfillments(self):
