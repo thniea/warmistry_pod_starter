@@ -6,6 +6,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
 from shopify_staging.models import ShopifyOrderStaging
+from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
     eligible_mappings,
@@ -78,4 +79,11 @@ def order_route(request, order_id):
         "lines": lines,
         "is_demo": safe_for_demo(order),
         "fulfillments": list(order.fulfillments.select_related("workshop")),
+        "live_reviews": [] if safe_for_demo(order) else [
+            {
+                "provider": name,
+                "review": check_order_readiness(order, name),
+            }
+            for name in ("PRINTIFY", "DREAMSHIP", "PRINTWAY")
+        ],
     })
