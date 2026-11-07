@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'pod',
     'shopify_staging',
+    'routing',
 ]
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
