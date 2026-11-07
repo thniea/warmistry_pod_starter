@@ -23,4 +23,11 @@
 <td><span class="pill">{% if order.shopify_order_gid %}Shopify{% else %}Nội bộ / Demo{% endif %}</span></td>
 <td><a href="{% url 'routing:order' order.id %}">Xem và chọn nhà in</a></td>
 </tr>{% empty %}<tr><td colspan="5">Chưa có đơn. Có thể chạy lệnh demo_full_flow --seed-only.</td></tr>{% endfor %}</tbody></table>
+<h2>Shopify Staging – đơn đã đọc từ cửa hàng, chưa chuyển thành đơn nghiệp vụ</h2>
+<p class="hint">Dùng <code>python manage.py sync_shopify_recent --limit 20 --save</code> để đồng bộ nhiều đơn về bảng kiểm thử. Các đơn ở đây chưa thể đổi nhà in.</p>
+<table><thead><tr><th>Mã Shopify</th><th>Thanh toán</th><th>Fulfillment ở Shopify</th><th>Đồng bộ</th></tr></thead>
+<tbody>{% for item in staging_orders %}<tr>
+<td>{{ item.order_name }}</td><td>{{ item.financial_status }}</td>
+<td>{{ item.fulfillment_status }}</td><td>{{ item.last_synced_at }}</td>
+</tr>{% empty %}<tr><td colspan="4">Chưa có dữ liệu staging.</td></tr>{% endfor %}</tbody></table>
 </main></body></html>
