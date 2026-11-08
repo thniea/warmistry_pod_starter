@@ -9,6 +9,7 @@ from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
 from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
+from .mapping_matrix import build_mapping_matrix
 from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
