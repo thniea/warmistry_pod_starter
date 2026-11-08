@@ -155,3 +155,11 @@ def staging_order_review(request, order_id):
         "source_states": ProviderManualVerification.SOURCE_STATE_CHOICES,
         "route_preview": preview_staged_order(order),
     })
+
+
+@staff_member_required
+def mapping_matrix(request):
+    """Read-only cross-order mapping coverage, no Shopify/provider API calls."""
+    return render(request, "routing/mapping_matrix.html", {
+        "matrix": build_mapping_matrix(max_lines=500),
+    })
