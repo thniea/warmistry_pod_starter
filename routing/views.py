@@ -11,6 +11,7 @@ from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .mapping_matrix import build_mapping_matrix
+from .mapping_quality import build_mapping_quality
 from .audit import build_batch_audit, write_batch_csv
 from .real_order_preflight import check_order_readiness
 from .services import (
@@ -162,8 +163,10 @@ def staging_order_review(request, order_id):
 @staff_member_required
 def mapping_matrix(request):
     """Read-only cross-order mapping coverage, no Shopify/provider API calls."""
+    matrix = build_mapping_matrix(max_lines=500)
     return render(request, "routing/mapping_matrix.html", {
-        "matrix": build_mapping_matrix(max_lines=500),
+        "matrix": matrix,
+        "quality": build_mapping_quality(matrix=matrix),
     })
 
 @staff_member_required

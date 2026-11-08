@@ -33,6 +33,12 @@
     <p><strong>{{ matrix.distinct_combinations }}</strong> tổ hợp SKU + biến thể ·
     <strong>{{ matrix.inspected_lines }}</strong> dòng Shopify đã phân tích
     <span class="muted">(tối đa {{ matrix.limit }} dòng đồng bộ gần nhất; không phải toàn bộ đơn hàng của Shopify)</span></p>
+    <p><strong>Chất lượng mapping đã lưu:</strong>
+      {{ quality.configured }} / {{ quality.total_cells }} cấu hình đã tạo,
+      {{ quality.missing }} chưa có,
+      {{ quality.needs_review }} cần hoàn thiện,
+      {{ quality.local_complete }} đủ trường nội bộ nhưng chưa chứng minh tương thích kỹ thuật.
+    </p>
     <div class="tip">
       <strong>Giới hạn:</strong> Màu xanh chỉ có nghĩa bản mapping đã được nhân viên đánh dấu
       xác minh và chứa các mã bắt buộc; KHÔNG có nghĩa hệ thống đã xác nhận file in, nhà in gốc
@@ -82,6 +88,15 @@
     <tr><td colspan="6">Chưa có dòng sản phẩm Shopify. Chạy đồng bộ trước khi mở ma trận.</td></tr>
   {% endfor %}
   </tbody></table>
+  </section>
+  <section class="section">
+    <strong>Đối chiếu Catalog mà không gửi sản xuất</strong>
+    <p class="muted">Rà soát nội bộ hàng loạt:
+    <code>python manage.py review_mapping_catalog --limit 100</code>.
+    Với một bản ghi cụ thể, chạy
+    <code>python manage.py review_mapping_catalog --mapping-id ID --online</code>
+    để đối chiếu Catalog bằng tài khoản nhà in đã cấu hình trên máy. Tra cứu một
+    mã có trong Catalog chưa phải xác minh chất liệu, kích thước hoặc file in.</p>
   </section>
   <section class="section">
     <strong>Quy trình đề xuất</strong>
