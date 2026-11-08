@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import ProviderManualVerification
+from shopify_staging.models import ShopifyFulfillmentSnapshot
 
 
 class ProviderManualReviewError(Exception):
@@ -40,7 +41,7 @@ def record_verification(
     order = line.order
     if not order.shopify_order_gid:
         raise ProviderManualReviewError("Thiếu Shopify GID.")
-    snapshot = getattr(order, "fulfillment_snapshot", None)
+    # Read directly from DB: do not trust a cached OneToOne relation after refresh.\n    snapshot = ShopifyFulfillmentSnapshot.objects.filter(order_id=order.pk).first()
     safe_state = source_state in {
         ProviderManualVerification.NOT_SENT,
         ProviderManualVerification.CANCELLED,
