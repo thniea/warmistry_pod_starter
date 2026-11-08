@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warmistry POD — Kiểm tra hàng loạt</title>
+<style>
+body{font:14px Arial,sans-serif;margin:0;background:#f4f7f9;color:#19374b}a{color:#096c8b}
+header{background:#123e54;color:white;padding:24px 5%}main{max-width:1220px;margin:22px auto;padding:0 16px}
+.panel{background:white;border:1px solid #d5e2e9;border-radius:8px;padding:18px;margin:16px 0}
+.note{background:#fff0d5;padding:12px;border-radius:6px;margin:10px 0}
+.stats{display:flex;gap:10px;flex-wrap:wrap}.stat{background:#eaf2f6;padding:12px;border-radius:6px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse}
+th,td{padding:10px;border-bottom:1px solid #e1e9ee;text-align:left;vertical-align:top}th{background:#eaf2f6}
+.small{font-size:12px;color:#586c79}details{min-width:170px}li{margin-bottom:5px}
+@media(max-width:800px){table{min-width:930px}}
+</style></head><body>
+<header><h1>Kiểm tra điều phối hàng loạt — Warmistry POD</h1>
+<p>Chỉ đọc SQLite, không gửi đơn đến Printify / Dreamship / Printway</p></header>
+<main><p><a href="{% url 'routing:dashboard' %}">← Dashboard</a> ·
+<a href="{% url 'routing:mapping_matrix' %}">Ma trận SKU</a> ·
+<a href="{% url 'routing:batch_audit' %}?format=csv">Xuất CSV không có dữ liệu khách</a></p>
+<section class="panel"><strong>{{ report.count }}</strong> đơn, <strong>{{ report.line_count }}</strong>
+dòng từ tối đa {{ report.limit }} đơn đã đồng bộ.
+<div class="stats">{% for count in report.counts %}<div class="stat"><strong>{{ count.count }}</strong><br>{{ count.label }}</div>{% endfor %}</div>
+<div class="note"><strong>CHỈ XEM TRƯỚC:</strong> Shopify UNFULFILLED không chứng minh Teeinblue chưa gửi xưởng.
+Mọi tình trạng nhà in gốc, hủy đơn và file in cần xác minh độc lập. Không có nút gửi đơn thật.</div>
+</section>
+<section class="panel scroll"><table><thead><tr>
+<th>Đơn Shopify</th><th>Kết quả</th><th>Shopify / quyền đọc FO</th>
+<th>SKU / Biến thể</th><th>Mapping ba nhà in</th><th>Cảnh báo</th>
+</tr></thead><tbody>
+{% for order in report.orders %}
+{% for line in order.lines %}
+<tr>
+{% if forloop.first %}
+<td rowspan="{{ order.line_count }}"><a href="{% url 'routing:staging_review' order.pk %}">{{ order.name }}</a><br>
+<span class="small">{{ order.checked_at|default:"Chưa có snapshot" }}</span></td>
+<td rowspan="{{ order.line_count }}">{{ order.label }}</td>
+<td rowspan="{{ order.line_count }}">{{ order.payment }} / {{ order.fulfillment }}<br>
+<span class="small">FO: {{ order.fo_access }}</span></td>
+{% endif %}
+<td><b>{{ line.sku|default:"Thiếu SKU" }}</b><br>{{ line.variant|default:"Thiếu biến thể" }}</td>
+<td>{{ line.target|default:"Chưa chọn nhà in" }}: {{ line.mapping_status }}
+<details><summary>Ba nhà in</summary><ul>
+{% for option in line.options %}<li>{{ option.code }} — {{ option.label }}</li>{% endfor %}
+</ul></details></td>
+<td><details><summary>{{ line.issues|length }} điều kiện/cảnh báo</summary><ul>
+{% for issue in line.issues %}<li>{{ issue }}</li>{% endfor %}</ul></details></td>
+</tr>
+{% empty %}
+<tr><td><a href="{% url 'routing:staging_review' order.pk %}">{{ order.name }}</a></td>
+<td>{{ order.label }}</td><td>{{ order.fulfillment }}</td><td colspan="3">Chưa đồng bộ dòng hàng</td></tr>
+{% endfor %}
+{% empty %}<tr><td colspan="6">Chưa có đơn Shopify Staging trong SQLite.</td></tr>{% endfor %}
+</tbody></table></section></main></body></html>
