@@ -10,10 +10,10 @@ from .models import (
 class ProviderProductMappingAdmin(admin.ModelAdmin):
     list_display = (
         "source_sku", "source_variant", "provider", "catalog_item_id",
-        "variant_id", "print_area_key", "is_default", "is_verified", "is_active"
+        "variant_id", "print_provider_id", "print_area_key", "is_default", "is_verified", "is_active"
     )
     list_filter = ("provider", "is_default", "is_verified", "is_active")
-    search_fields = ("source_sku", "source_variant", "catalog_item_id", "variant_id")
+    search_fields = ("source_sku", "source_variant", "catalog_item_id", "variant_id", "print_provider_id")
 
 
 @admin.register(ProviderRoute)
