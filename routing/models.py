@@ -5,6 +5,7 @@ The MVP sends only SIMULATED orders; real provider integration must be reviewed 
 """
 from django.conf import settings
 from django.db import models
+from django.core.exceptions import ValidationError
 
 
 class ProviderProductMapping(models.Model):
@@ -13,6 +14,11 @@ class ProviderProductMapping(models.Model):
     provider = models.ForeignKey("pod.Workshop", on_delete=models.PROTECT, related_name="product_mappings")
     catalog_item_id = models.CharField("Mã item tại nhà in", max_length=120)
     variant_id = models.CharField("Mã biến thể tại nhà in", max_length=120)
+    print_provider_id = models.CharField(
+        "Printify Print Provider ID (VD 39 = SwiftPOD)",
+        max_length=32, blank=True, default="",
+        help_text="Chỉ dùng với PRINTIFY. Blueprint ID và Variant ID không xác định nhà in con.",
+    )
     print_area_key = models.CharField("Vùng in tại nhà in", max_length=100)
     is_default = models.BooleanField("Nhà in mặc định từ Product Base (đã đối chiếu)", default=False)
     is_verified = models.BooleanField("Đã xác minh tương thích", default=False)
@@ -30,6 +36,24 @@ class ProviderProductMapping(models.Model):
         ordering = ["source_sku", "provider__name"]
         verbose_name = "Ánh xạ sản phẩm - nhà in"
         verbose_name_plural = "Ánh xạ sản phẩm - nhà in"
+
+    def clean(self):
+        super().clean()
+        if self.is_verified and self.provider_id and self.provider.code == "PRINTIFY":
+            if not self.print_provider_id.isdecimal() or int(self.print_provider_id) < 1:
+                raise ValidationError({
+                    "print_provider_id": (
+                        "Mapping Printify đã xác minh phải có Print Provider ID "
+                        "hợp lệ (VD SwiftPOD = 39), không được bỏ trống."
+                    ),
+                })
+            if not self.catalog_item_id.isdecimal() or not self.variant_id.isdecimal():
+                raise ValidationError({
+                    "catalog_item_id": (
+                        "Printify yêu cầu Blueprint ID và Variant ID dạng số. "
+                        "Không dùng SKU Teeinblue thay cho Blueprint ID."
+                    ),
+                })
 
     def __str__(self):
         return f"{self.source_sku} / {self.source_variant or '-'} → {self.provider.code}"
