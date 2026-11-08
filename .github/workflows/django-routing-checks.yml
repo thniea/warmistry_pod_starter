@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/provider-routing-mvp
+      - feature/shopify-fulfillment-review
       - main
   pull_request:
     branches:
