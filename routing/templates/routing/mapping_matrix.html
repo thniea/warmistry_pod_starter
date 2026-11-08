@@ -28,7 +28,9 @@
   <p>Quản lý một cấu hình sản phẩm cho nhiều đơn Shopify · Chỉ xem trước, không gửi nhà in</p>
 </header>
 <main>
-  <p><a href="{% url 'routing:dashboard' %}">← Về điều phối nhà in</a> · <a href="/admin/routing/providerproductmapping/">Django Admin – Quản lý mapping</a></p>
+  <p><a href="{% url 'routing:dashboard' %}">← Về điều phối nhà in</a> ·
+<a href="/admin/routing/providerproductmapping/">Django Admin – Quản lý mapping</a> ·
+<a href="{% url 'routing:demo_payload' %}">Xem payload demo (chỉ đọc)</a></p>
   <section class="section">
     <p><strong>{{ matrix.distinct_combinations }}</strong> tổ hợp SKU + biến thể ·
     <strong>{{ matrix.inspected_lines }}</strong> dòng Shopify đã phân tích

@@ -81,16 +81,13 @@ class SyntheticPayloadPreviewTests(TestCase):
         self.assertEqual(FulfillmentOrder.objects.count(), 0)
 
     def test_missing_print_area_blocks_internal_payload(self):
-        mapping_id = next(iter(demo_default_selections(self.order).values()))
+        choices = demo_default_selections(self.order)
+        mapping_id = next(iter(choices.values()))
         mapping = ProviderProductMapping.objects.get(pk=mapping_id)
         mapping.print_area_key = ""
         mapping.save(update_fields=["print_area_key"])
-        with self.assertRaises(RoutingError):
-            build_demo_payload_preview(
-                self.order, {
-                    item.pk: mapping_id for item in self.order.items.all()
-                }
-            )
+        with self.assertRaisesMessage(RoutingError, "print area"):
+            build_demo_payload_preview(self.order, choices)
 
     def test_requires_selections_for_every_item(self):
         choices = demo_default_selections(self.order)
