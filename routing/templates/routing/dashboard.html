@@ -23,6 +23,18 @@
 <td><span class="pill">{% if order.shopify_order_gid %}Shopify{% else %}Nội bộ / Demo{% endif %}</span></td>
 <td><a href="{% url 'routing:order' order.id %}">Xem và chọn nhà in</a></td>
 </tr>{% empty %}<tr><td colspan="5">Chưa có đơn. Có thể chạy lệnh demo_full_flow --seed-only.</td></tr>{% endfor %}</tbody></table>
+<h2>Hàng chờ kiểm tra — Shopify PAID/UNFULFILLED</h2>
+<p class="hint"><strong>Đây chỉ là danh sách ứng viên, không phải danh sách đơn đã đủ điều kiện gửi nhà in.</strong>
+Cần kiểm tra trạng thái mới nhất ở Shopify, đối chiếu nhà in gốc trong Teeinblue/nhà in và ghi xác minh của nhân viên.</p>
+<p class="hint">Đồng bộ mới: <code>python manage.py sync_shopify_recent --limit 100 --save</code>.
+Rà soát trực tiếp và lưu trạng thái: <code>python manage.py refresh_shopify_review_queue --limit 20 --save</code>.</p>
+<table><thead><tr><th>Đơn Shopify</th><th>Thanh toán</th><th>Fulfillment</th><th>Đồng bộ gần nhất</th><th>Thao tác</th></tr></thead>
+<tbody>{% for item in review_candidates %}<tr>
+<td><a href="{% url 'routing:staging_review' item.id %}">{{ item.order_name }}</a></td>
+<td>{{ item.financial_status }}</td>
+<td>{{ item.fulfillment_status }}</td><td>{{ item.last_synced_at }}</td>
+<td><a href="{% url 'routing:staging_review' item.id %}">Đối soát và xác minh</a></td>
+</tr>{% empty %}<tr><td colspan="5">Chưa có đơn PAID/UNFULFILLED trong Staging. Không tạo đơn thật để thử.</td></tr>{% endfor %}</tbody></table>
 <h2>Shopify Staging – đơn đã đọc từ cửa hàng, chưa chuyển thành đơn nghiệp vụ</h2>
 <p class="hint">Dùng <code>python manage.py sync_shopify_recent --limit 20 --save</code> để đồng bộ nhiều đơn về bảng kiểm thử. Các đơn ở đây chưa thể đổi nhà in.</p>
 <table><thead><tr><th>Mã Shopify</th><th>Thanh toán</th><th>Fulfillment ở Shopify</th><th>Đồng bộ</th></tr></thead>

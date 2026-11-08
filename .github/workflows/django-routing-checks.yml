@@ -5,6 +5,7 @@ on:
     branches:
       - feature/provider-routing-mvp
       - feature/shopify-fulfillment-review
+      - feature/shopify-review-queue
       - main
   pull_request:
     branches:
