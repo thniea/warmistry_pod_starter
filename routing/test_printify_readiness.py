@@ -99,6 +99,69 @@ class PrintifyReadinessTests(SimpleTestCase):
 
     @patch.dict(os.environ, {"PRINTIFY_API_TOKEN": "FAKE-ONLY"})
     @patch("routing.provider_api.requests.get")
+    def test_size_guide_shows_true_heart_width_and_height(self, get):
+        guide = {
+            "sizes": ["Heart", "Round"],
+            "types": [
+                {"name": "Width", "units": "in", "ranges": [
+                    {"from": "3.10", "to": "3.10"},
+                    {"from": "3.00", "to": "3.00"},
+                ]},
+                {"name": "Height", "units": "in", "ranges": [
+                    {"from": "2.90", "to": "2.90"},
+                    {"from": "3.00", "to": "3.00"},
+                ]},
+            ],
+        }
+        get.side_effect = normal_responses(size_guide=guide)
+        result = inspect_printify_variant_readiness(1611, 332, 112437)
+        values = {(x["size"], x["measure"]): x["value"] for x in result["size_guide_measurements"]}
+        self.assertEqual(values[("Heart", "Width")], "3.10")
+        self.assertEqual(values[("Heart", "Height")], "2.90")
+        self.assertEqual(values[("Round", "Width")], "3.00")
+        self.assertEqual(values[("Round", "Height")], "3.00")
+        self.assertFalse(result["can_dispatch"])
+
+    @patch.dict(os.environ, {"PRINTIFY_API_TOKEN": "FAKE-ONLY"})
+    @patch("routing.provider_api.requests.get")
+    def test_size_guide_missing_ranges_does_not_fabricate_dimensions(self, get):
+        guide = {
+            "sizes": ["Heart", "Round"],
+            "types": [
+                {"name": "Width", "units": "in", "ranges": []},
+                {"name": "Height", "units": "in", "ranges": [
+                    {"from": None, "to": ""},
+                ]},
+            ],
+        }
+        get.side_effect = normal_responses(size_guide=guide)
+        result = inspect_printify_variant_readiness(1611, 332, 112437)
+        self.assertEqual(result["size_guide_measurements"], [])
+        self.assertFalse(result["can_dispatch"])
+
+    @patch.dict(os.environ, {"PRINTIFY_API_TOKEN": "FAKE-ONLY"})
+    @patch("routing.provider_api.requests.get")
+    def test_command_prints_dimensions_without_secret(self, get):
+        guide = {
+            "sizes": ["Heart", "Round"],
+            "types": [
+                {"name": "Width", "units": "in", "ranges": [
+                    {"from": "3.10", "to": "3.10"},
+                    {"from": "3.00", "to": "3.00"},
+                ]},
+            ],
+        }
+        get.side_effect = normal_responses(size_guide=guide)
+        out = StringIO()
+        call_command(
+            "inspect_printify_readiness", blueprint_id="1611",
+            provider_id="332", variant_id="112437", stdout=out,
+        )
+        self.assertIn("Heart | Width: 3.10 in", out.getvalue())
+        self.assertNotIn("FAKE-ONLY", out.getvalue())
+
+    @patch.dict(os.environ, {"PRINTIFY_API_TOKEN": "FAKE-ONLY"})
+    @patch("routing.provider_api.requests.get")
     def test_bad_shipping_schema_fails_closed(self, get):
         replies = normal_responses()
         replies[-1] = response({"profiles": "bad"})
