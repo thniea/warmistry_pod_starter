@@ -5,7 +5,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
-from shopify_staging.models import ShopifyOrderStaging
+from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
+from .models import ProviderManualVerification
+from .manual_review import record_verification, ProviderManualReviewError
 from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
@@ -86,4 +88,60 @@ def order_route(request, order_id):
             }
             for name in ("PRINTIFY", "DREAMSHIP", "PRINTWAY")
         ],
+    })
+
+
+@staff_member_required
+def staging_order_review(request, order_id):
+    """Display Shopify-only status + append signed staff verification per line.
+
+    All POSTs are database-only. No Shopify writes, no provider API send.
+    """
+    order = get_object_or_404(
+        ShopifyOrderStaging.objects.prefetch_related("lines"),
+        pk=order_id,
+    )
+    if request.method == "POST":
+        raw_id = request.POST.get("line_id", "")
+        if not raw_id.isdecimal():
+            messages.error(request, "Chọn một dòng sản phẩm hợp lệ.")
+            return redirect("routing:staging_review", order_id=order.pk)
+        line = order.lines.filter(pk=int(raw_id)).first()
+        if line is None:
+            messages.error(request, "Dòng sản phẩm không thuộc đơn đang xem.")
+            return redirect("routing:staging_review", order_id=order.pk)
+        try:
+            record_verification(
+                line=line,
+                original_provider=request.POST.get("original_provider", ""),
+                requested_provider=request.POST.get("requested_provider", ""),
+                source_state=request.POST.get("source_state", ""),
+                evidence_reference=request.POST.get("evidence_reference", ""),
+                reviewer=request.user,
+                explicit_confirmation=request.POST.get("confirmed") == "on",
+            )
+        except ProviderManualReviewError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(
+                request,
+                "Đã lưu nhật ký nhân viên đối chiếu nhà in gốc. "
+                "CHƯA gửi đơn nào tới nhà in."
+            )
+        return redirect("routing:staging_review", order_id=order.pk)
+    lines = []
+    for item in order.lines.all().order_by("pk"):
+        lines.append({
+            "line": item,
+            "verification": item.manual_verifications.select_related(
+                "verified_by"
+            ).first(),
+        })
+    snapshot = getattr(order, "fulfillment_snapshot", None)
+    return render(request, "routing/staging_review.html", {
+        "order": order,
+        "snapshot": snapshot,
+        "lines": lines,
+        "providers": ProviderManualVerification.PROVIDER_CHOICES,
+        "source_states": ProviderManualVerification.SOURCE_STATE_CHOICES,
     })
