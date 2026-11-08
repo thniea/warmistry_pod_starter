@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import ShopifyOrderStaging, ShopifyLineStaging
+from .models import ShopifyOrderStaging, ShopifyLineStaging, ShopifyFulfillmentSnapshot
 
 
 class ReadOnlyImportAdmin(admin.ModelAdmin):
@@ -28,3 +28,13 @@ class ShopifyLineStagingAdmin(ReadOnlyImportAdmin):
     @admin.display(boolean=True, description='Có link thiết kế')
     def has_design(self, obj):
         return bool(obj.design_url)
+
+
+@admin.register(ShopifyFulfillmentSnapshot)
+class ShopifyFulfillmentSnapshotAdmin(ReadOnlyImportAdmin):
+    list_display = (
+        "order", "financial_status", "fulfillment_status",
+        "fulfillment_count", "tracking_count", "fulfillment_order_access", "checked_at"
+    )
+    list_filter = ("fulfillment_status", "fulfillment_order_access")
+    search_fields = ("order__order_name",)
