@@ -50,7 +50,7 @@ class RealOrderPreflightTests(TestCase):
     def test_shopify_unfulfilled_does_not_authorize_rerouting(self):
         review = check_order_readiness(self.order, "DREAMSHIP")
         self.assertFalse(review.ready_to_send)
-        self.assertTrue(any("Teeinblue" in x for x in review.blockers))
+        self.assertTrue(any("nhà in gốc" in x for x in review.blockers))
         self.assertTrue(any("file in" in x for x in review.blockers))
 
     def test_fulfilled_shopify_order_is_explicitly_blocked(self):
