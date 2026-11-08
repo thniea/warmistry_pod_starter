@@ -44,6 +44,18 @@ class Command(BaseCommand):
                 "Size guide types: "
                 + (", ".join(result["size_guide_types"]) or "-")
             )
+            if result["size_guide_measurements"]:
+                self.stdout.write("Kích thước thành phẩm theo Size Guide Printify:")
+                for measure in result["size_guide_measurements"]:
+                    self.stdout.write(
+                        f"  {measure['size']} | {measure['measure']}: "
+                        f"{measure['value']} {measure['unit']}"
+                    )
+            else:
+                self.stdout.write(
+                    "Size Guide có nhãn nhưng không có số đo đọc được từ API. "
+                    "Không được suy đoán kích thước."
+                )
         else:
             self.stdout.write(
                 "Size guide: Printify không cung cấp thông số; "
