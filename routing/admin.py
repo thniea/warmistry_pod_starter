@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from .models import (
     ProviderDispatchAttempt, ProviderProductMapping,
-    ProviderRoute, ProviderRouteEvent,
+    ProviderRoute, ProviderRouteEvent, ProviderManualVerification,
 )
 
 
@@ -58,6 +58,26 @@ class ProviderRouteEventAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ProviderManualVerification)
+class ProviderManualVerificationAdmin(admin.ModelAdmin):
+    list_display = (
+        "line", "original_provider", "requested_provider",
+        "source_state", "verified_by", "verified_at",
+    )
+    readonly_fields = [field.name for field in ProviderManualVerification._meta.fields]
+    list_filter = ("original_provider", "requested_provider", "source_state")
+    search_fields = ("line__order__order_name", "line__product_title")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_staff
 
     def has_delete_permission(self, request, obj=None):
         return False

@@ -34,3 +34,29 @@ class ShopifyLineStaging(models.Model):
     class Meta:
         verbose_name = 'Dòng Shopify (bản sao kiểm thử)'
         verbose_name_plural = 'Dòng Shopify (bản sao kiểm thử)'
+
+
+class ShopifyFulfillmentSnapshot(models.Model):
+    """Shopify status audit, not proof of Teeinblue production state.
+
+    Stores only statuses, counts, and assigned fulfillment location names.
+    No customer address, email, name or tracking number is stored.
+    """
+    order = models.OneToOneField(
+        ShopifyOrderStaging, on_delete=models.CASCADE, related_name="fulfillment_snapshot"
+    )
+    financial_status = models.CharField(max_length=40, blank=True)
+    fulfillment_status = models.CharField(max_length=40, blank=True)
+    fulfillment_count = models.PositiveIntegerField(default=0)
+    tracking_count = models.PositiveIntegerField(default=0)
+    fulfillment_statuses = models.JSONField(default=list, blank=True)
+    fulfillment_order_access = models.CharField(max_length=40, default="UNAVAILABLE")
+    fulfillment_orders = models.JSONField(default=list, blank=True)
+    checked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Ảnh trạng thái Fulfillment Shopify"
+        verbose_name_plural = "Trạng thái Fulfillment Shopify đã kiểm tra"
+
+    def __str__(self):
+        return f"{self.order.order_name} – {self.fulfillment_status}"
