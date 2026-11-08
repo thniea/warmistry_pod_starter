@@ -112,3 +112,52 @@ class ProviderRouteEvent(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Nhật ký điều phối"
         verbose_name_plural = "Nhật ký điều phối"
+
+
+class ProviderManualVerification(models.Model):
+    """Append-only staff evidence for one Shopify line; not an API send approval.
+
+    A verification is only a human assertion, NOT independent proof of
+    provider acceptance, cancellation, or shipping.
+    """
+    NOT_SENT = "NOT_SENT"
+    CANCELLED = "CANCELLED_CONFIRMED"
+    ALREADY_SENT = "ALREADY_SENT"
+    PRODUCING = "IN_PRODUCTION"
+    UNKNOWN = "UNKNOWN"
+    SOURCE_STATE_CHOICES = [
+        (NOT_SENT, "Chưa gửi nhà in gốc – đã kiểm tra"),
+        (CANCELLED, "Đã xác nhận hủy/dừng tại nhà in gốc"),
+        (ALREADY_SENT, "Đã gửi nhà in gốc, chưa xác nhận hủy"),
+        (PRODUCING, "Đang sản xuất tại nhà in gốc"),
+        (UNKNOWN, "Chưa xác minh được"),
+    ]
+    PROVIDER_CHOICES = [
+        ("PRINTIFY", "Printify"),
+        ("DREAMSHIP", "Dreamship"),
+        ("PRINTWAY", "Printway"),
+    ]
+    line = models.ForeignKey(
+        "shopify_staging.ShopifyLineStaging",
+        on_delete=models.PROTECT,
+        related_name="manual_verifications",
+    )
+    original_provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES)
+    requested_provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES)
+    source_state = models.CharField(max_length=30, choices=SOURCE_STATE_CHOICES)
+    evidence_reference = models.CharField(
+        "Ghi chú bằng chứng (không có dữ liệu khách)", max_length=250
+    )
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+    )
+    snapshot_checked_at = models.DateTimeField(null=True, blank=True)
+    verified_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-verified_at", "-id"]
+        verbose_name = "Xác minh nhân viên về nhà in gốc"
+        verbose_name_plural = "Nhật ký xác minh nhà in gốc"
+
+    def __str__(self):
+        return f"{self.line.order.order_name} – {self.source_state}"
