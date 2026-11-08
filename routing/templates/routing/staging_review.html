@@ -43,6 +43,42 @@ sau đó tải lại trang.</div>
 Teeinblue chưa gửi lệnh in sang Printify, Dreamship hoặc Printway. Xác minh trực tiếp
 trong Teeinblue/nhà in và thống nhất quy trình bàn giao trước khi xử lý đơn.</div></div>
 
+<div class="panel">
+<h2>Bước tiếp theo — Xem trước ánh xạ SKU/Variant và nhà in thay thế</h2>
+<p>Không tự đoán xưởng theo tên sản phẩm hoặc Shopify Collections. Với mỗi dòng,
+Django dùng <strong>SKU Teeinblue + biến thể Shopify tại thời điểm đặt + nhà in đã chọn</strong>
+để tìm mapping tương thích đã xác minh.</p>
+<div class="warn"><strong>{{ route_preview.message }}</strong></div>
+{% for entry in route_preview.lines %}
+<fieldset><legend><strong>{{ entry.line.product_title }}</strong></legend>
+<p><strong>SKU Teeinblue:</strong> {{ entry.line.fulfilled_sku|default:"Chưa có" }} |
+<strong>SKU Shopify:</strong> {{ entry.line.shopify_sku|default:"Chưa có" }}<br>
+<strong>Biến thể đã mua:</strong> {{ entry.line.variant_title|default:"Chưa đồng bộ / không có" }}<br>
+<strong>Nhà in gốc:</strong> {{ entry.original|default:"Chưa xác nhận" }} →
+<strong>Nhà in muốn chuyển:</strong> {{ entry.target|default:"Chưa chọn" }}</p>
+{% if entry.mapping %}
+<div class="good"><strong>Đã tìm thấy mapping được đánh dấu xác minh</strong><br>
+Catalog: {{ entry.mapping.catalog_item_id }} |
+Variant nhà in: {{ entry.mapping.variant_id }} |
+Print Area: {{ entry.mapping.print_area_key }}<br>
+<small>Thông số đã ghi nhận trong Django, vẫn phải kiểm tra file in và điều kiện sản xuất.</small>
+</div>
+{% elif entry.candidate %}
+<div class="warn"><strong>Có mapping nhưng chưa hợp lệ để dùng.</strong>
+Hãy kiểm tra Catalog/Variant/Print Area và xác minh với nhà in trước khi phê duyệt.</div>
+{% else %}
+<p class="warn"><strong>Chưa có mapping phù hợp.</strong>
+Mỗi nhóm SKU + biến thể + nhà in chỉ cần thiết lập và xác minh một lần để những đơn tương tự tra cứu lại tự động.</p>
+{% endif %}
+{% if entry.line.fulfilled_sku and entry.line.variant_title %}
+<p><a href="/admin/routing/providerproductmapping/add/?source_sku={{ entry.line.fulfilled_sku|urlencode }}&amp;source_variant={{ entry.line.variant_title|urlencode }}">Tạo mapping cho SKU + biến thể này trong Django Admin (chưa xác minh)</a></p>
+{% endif %}
+<details><summary>Xem những điều kiện còn thiếu / phải xác minh</summary>
+<ul>{% for issue in entry.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+</details>
+</fieldset>
+{% endfor %}
+</div>
 <div class="panel"><h2>Xác nhận nhà in gốc của từng dòng</h2>
 <p>Hệ thống chỉ lưu biên bản nhân viên. <strong>Không có nút gửi đơn thật</strong> trong trang này.</p>
 {% for row in lines %}

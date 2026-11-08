@@ -23,7 +23,7 @@ query LatestOrders($first: Int!, $after: String) {
       id name displayFinancialStatus displayFulfillmentStatus
       lineItems(first: 100) {
         pageInfo { hasNextPage }
-        nodes { id title quantity customAttributes { key value } }
+        nodes { id title quantity variantTitle sku customAttributes { key value } }
       }
     }
     pageInfo { endCursor hasNextPage }
@@ -157,6 +157,8 @@ class Command(BaseCommand):
                             "quantity": line.get("quantity") or 0,
                             "customization_id": attrs.get("_customization_id", ""),
                             "fulfilled_sku": attrs.get("_tib_fulfilled_sku", ""),
+                            "variant_title": line.get("variantTitle") or "",
+                            "shopify_sku": line.get("sku") or "",
                             "customization_image_url": attrs.get("_customization_image", ""),
                             "design_url": design,
                         },
