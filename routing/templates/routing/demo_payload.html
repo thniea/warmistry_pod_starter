@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warmistry POD – Dry-run Payload</title>
+<style>
+body{background:#f4f7f9;color:#183245;font:14px Arial,sans-serif;margin:0}
+header{background:#123e54;color:#fff;padding:22px 5%}
+main{max-width:1050px;margin:22px auto;padding:0 18px}
+a{color:#11718a}.panel{border:1px solid #d9e5ea;border-radius:9px;background:white;padding:19px;margin:16px 0}
+.warning{background:#fff0d5;padding:14px;border-radius:7px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3f6;border:1px solid #dce8ee;padding:15px;border-radius:7px;font-size:12px}
+</style></head><body>
+<header><h1>Xem trước payload nội bộ – Warmistry POD</h1>
+<p>DEMO-ROUTE-001 · Dữ liệu giả, không gửi xưởng</p></header>
+<main>
+<p><a href="{% url 'routing:dashboard' %}">← Dashboard</a> ·
+<a href="{% url 'routing:mapping_matrix' %}">Ma trận SKU</a></p>
+<section class="panel"><h2>Dry-run Payload Preview</h2>
+<p class="warning"><strong>KHÔNG PHẢI API PAYLOAD SẢN XUẤT.</strong>
+Đây là cấu trúc dữ liệu nội bộ để kiểm tra gộp các dòng theo nhà in.
+Không có địa chỉ khách, file in thực hoặc thao tác tạo đơn.
+Không thể gửi JSON này trực tiếp đến Printify, Dreamship hay Printway.</p>
+{% if error %}
+<p class="warning">{{ error }}</p>
+<p>Để tạo dữ liệu thử (không tạo fulfillment), chạy
+<code>python manage.py demo_full_flow</code> trong thư mục manage.py.</p>
+{% else %}
+<p>Đơn: <strong>{{ preview.order_reference }}</strong> ·
+Nhóm nhà in: <strong>{{ preview.groups|length }}</strong> ·
+Đã mô phỏng gửi nội bộ: {{ preview.previously_simulated|yesno:"Có,Chưa" }}.</p>
+<pre>{{ preview_json }}</pre>
+{% endif %}
+</section></main></body></html>
