@@ -1,3 +1,5 @@
+> **Printway Product Detail:** [Xem mã biến thể, SKU và vùng in của sản phẩm ứng viên](docs/PRINTWAY_PRODUCT_DETAIL_REVIEW.md) bằng `python manage.py inspect_printway_product --code CSSGO`. Chỉ tra cứu danh mục, không tạo đơn.
+
 > **Printway Catalog:** [Tra cứu theo từ khóa và mã biến thể](docs/PRINTWAY_CATALOG_SEARCH.md) bằng `python manage.py inspect_printway_catalog --keyword glass`. Chỉ đọc, không gửi đơn thật.
 
 > **Kết nối Printify & Printway (chỉ đọc):** Có [hướng dẫn lấy token và lệnh kiểm tra kết nối](docs/PRINTIFY_PRINTWAY_API_CONNECTION.md). Không tạo đơn thật, không thay đổi webhook hoặc token của Teeinblue.\n\n> **Bước tiếp theo – Shopify Review Queue:** [Hướng dẫn kiểm tra đơn PAID/UNFULFILLED](docs/SHOPIFY_REVIEW_QUEUE.md), lệnh `refresh_shopify_review_queue` và giao diện hàng chờ riêng tại `/routing/`. Chỉ dùng để sàng lọc và ghi xác minh; **chưa gửi đơn thật**.
