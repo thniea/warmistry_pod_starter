@@ -49,9 +49,10 @@ def assess_mapping(mapping, code):
         "issues": issues, "mapping": mapping, "can_send": False,
     }
 
-def build_mapping_quality(max_lines=500):
+def build_mapping_quality(max_lines=500, matrix=None):
     """Build cross-provider coverage across exact source SKU + variant."""
-    matrix = build_mapping_matrix(max_lines=max_lines)
+    if matrix is None:
+        matrix = build_mapping_matrix(max_lines=max_lines)
     totals = Counter()
     rows = []
     for row in matrix["rows"]:

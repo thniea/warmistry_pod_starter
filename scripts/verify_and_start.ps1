@@ -28,6 +28,7 @@ $reportDir = Join-Path $root ".local-reports"
 New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $report = Join-Path $reportDir "routing_audit.csv"
 Invoke-Django -Parameters @("audit_routing_readiness", "--limit", "100", "--csv", $report)
+Invoke-Django -Parameters @("review_mapping_catalog", "--limit", "100")
 Write-Host "Audit CSV (no PII): $report" -ForegroundColor Green
 Write-Host "Starting local Django at http://127.0.0.1:8000/routing/audit/" -ForegroundColor Green
 Write-Host "No Shopify/provider production API writes are executed." -ForegroundColor Yellow
