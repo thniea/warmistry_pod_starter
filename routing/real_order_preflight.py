@@ -4,9 +4,12 @@ This module only reads the local Django database. It never sends orders or
 infers that Shopify unfulfilled means Teeinblue has not already submitted.
 """
 from dataclasses import dataclass
+from datetime import timedelta
+from django.utils import timezone
 
 from pod.models import FulfillmentOrderItem, OrderItem, CustomerOrder
-from shopify_staging.models import ShopifyOrderStaging
+from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
+from .models import ProviderManualVerification
 from .services import eligible_mappings, original_provider_for, source_sku
 
 
@@ -86,11 +89,50 @@ def check_order_readiness(order: CustomerOrder, target_code: str) -> Readiness:
         if item.quantity < 1:
             blockers.append(f"{label}: số lượng không hợp lệ.")
 
-    # Even if the local checks appear good, Shopify status does NOT prove the
-    # original provider has not been sent via Teeinblue.
-    blockers.append(
-        "Chưa xác minh trạng thái gửi/hủy nhà in gốc trực tiếp từ Teeinblue. "
-        "Shopify UNFULFILLED không chứng minh đơn chưa vào sản xuất."
+    # Shopify does not necessarily know whether Teeinblue has already
+    # submitted to a printer. Require a fresh recorded human verification of
+    # the source provider for EACH line. This still never enables live send.
+    if stage:
+        snapshot = getattr(stage, "fulfillment_snapshot", None)
+        if snapshot is None:
+            blockers.append(
+                "Chưa có snapshot trạng thái Shopify; hãy chạy "
+                "inspect_shopify_fulfillment --save trước khi kiểm tra."
+            )
+        elif snapshot.checked_at < timezone.now() - timedelta(minutes=30):
+            blockers.append("Snapshot Shopify cũ quá 30 phút, cần kiểm tra lại.")
+        elif snapshot.fulfillment_count > 0 or snapshot.tracking_count > 0:
+            blockers.append("Shopify đã ghi nhận Fulfillment/tracking, phải kiểm tra ngoại lệ.")
+        for item in items:
+            stage_line = ShopifyLineStaging.objects.filter(
+                order=stage, shopify_line_gid=item.shopify_line_item_gid
+            ).first() if item.shopify_line_item_gid else None
+            if not stage_line:
+                blockers.append(
+                    f"Dòng {item.pk}: thiếu liên kết Shopify Line Item trong Staging."
+                )
+                continue
+            latest = stage_line.manual_verifications.first()
+            if not latest:
+                blockers.append(
+                    f"Dòng {item.pk}: nhân viên chưa xác minh trạng thái nhà in gốc."
+                )
+            elif latest.source_state not in (
+                ProviderManualVerification.NOT_SENT,
+                ProviderManualVerification.CANCELLED,
+            ):
+                blockers.append(
+                    f"Dòng {item.pk}: xác nhận gần nhất chưa cho phép xét đổi xưởng "
+                    f"({latest.source_state})."
+                )
+            elif snapshot and latest.snapshot_checked_at != snapshot.checked_at:
+                blockers.append(
+                    f"Dòng {item.pk}: trạng thái Shopify đã thay đổi sau xác minh; "
+                    "nhân viên phải kiểm tra lại."
+                )
+    notices.append(
+        "Shopify UNFULFILLED không chứng minh Teeinblue chưa gửi lệnh in. "
+        "Django yêu cầu nhân viên xác nhận trực tiếp tại nhà in gốc và lưu nhật ký."
     )
     blockers.append(
         "Chưa bật provider live adapter, khóa idempotency trên API và cơ chế "
