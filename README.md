@@ -1,3 +1,5 @@
+> **Printify Heart variant & US Shipping (read-only):** [Kiểm tra Variant 112437 – Heart, Blueprint 1611](docs/PRINTIFY_VARIANT_US_SHIPPING_REVIEW.md) bằng `python manage.py inspect_printify_readiness --blueprint-id 1611 --provider-id 332 --variant-id 112437`. Đọc Size Guide/Shipping, không tạo đơn.
+
 > **Printify Catalog (read-only):** [Hướng dẫn tìm Blueprint, Print Provider và Variant](docs/PRINTIFY_CATALOG_BLUEPRINT_REVIEW.md). Dùng `inspect_printify_catalog` và `inspect_printify_blueprint`; không tạo đơn, không thay đổi Shopify hoặc Teeinblue.
 
 > **Printway Product Detail:** [Xem mã biến thể, SKU và vùng in của sản phẩm ứng viên](docs/PRINTWAY_PRODUCT_DETAIL_REVIEW.md) bằng `python manage.py inspect_printway_product --code CSSGO`. Chỉ tra cứu danh mục, không tạo đơn.
