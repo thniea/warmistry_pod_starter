@@ -9,7 +9,7 @@ from django.db import models
 
 class ProviderProductMapping(models.Model):
     source_sku = models.CharField("SKU Teeinblue / SKU gốc", max_length=150)
-    source_variant = models.CharField("Biến thể nguồn", max_length=100, blank=True)
+    source_variant = models.CharField("Biến thể nguồn", max_length=255, blank=True)
     provider = models.ForeignKey("pod.Workshop", on_delete=models.PROTECT, related_name="product_mappings")
     catalog_item_id = models.CharField("Mã item tại nhà in", max_length=120)
     variant_id = models.CharField("Mã biến thể tại nhà in", max_length=120)
