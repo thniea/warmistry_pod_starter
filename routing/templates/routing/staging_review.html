@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ order.order_name }} – Shopify Fulfillment Review</title>
+<style>
+body{margin:0;font:14px Arial,sans-serif;background:#f2f6f8;color:#1b3445}
+header{background:#123e54;padding:22px 5%;color:white}
+main{max-width:1120px;margin:24px auto;padding:0 18px}
+a{color:#147089}.panel{background:white;padding:18px;border:1px solid #d8e4ea;border-radius:10px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.stat{background:#edf4f7;padding:12px;border-radius:6px}
+small{color:#657a85}.warn{background:#fff1d7;padding:14px;border-radius:6px;color:#8b4e17}
+.good{background:#e8f4ed;padding:14px;border-radius:6px;color:#255e3b}
+fieldset{border:1px solid #d5e1e7;border-radius:6px;margin:12px 0;padding:14px}
+input[type=text],select{box-sizing:border-box;width:100%;padding:10px;margin:5px 0 12px;border:1px solid #9bb0bf;border-radius:6px}
+label{display:block;font-weight:bold}
+button{background:#12748a;border:none;padding:11px 18px;border-radius:6px;color:white;cursor:pointer}
+code{background:#f0f4f7;padding:2px 5px}.msg{padding:13px;background:#dcebf2;margin-bottom:12px}
+ul{line-height:1.8}
+</style>
+</head><body><header><h1>Kiểm tra đổi nhà in — {{ order.order_name }}</h1>
+<p>Shopify làm nguồn đơn hàng; nhân viên xác minh xưởng gốc trước khi chuyển</p></header>
+<main><p><a href="{% url 'routing:dashboard' %}">← Danh sách đơn</a> · <a href="/admin/">Django Admin</a></p>
+{% for message in messages %}<div class="msg">{{ message }}</div>{% endfor %}
+<div class="panel"><h2>Trạng thái Shopify</h2>
+{% if snapshot %}
+<div class="grid">
+<div class="stat"><small>Thanh toán</small><h3>{{ snapshot.financial_status }}</h3></div>
+<div class="stat"><small>Fulfillment</small><h3>{{ snapshot.fulfillment_status }}</h3></div>
+<div class="stat"><small>Số Fulfillments</small><h3>{{ snapshot.fulfillment_count }}</h3></div>
+<div class="stat"><small>Số tracking có dữ liệu</small><h3>{{ snapshot.tracking_count }}</h3></div>
+</div>
+<p><small>Đối chiếu lúc: {{ snapshot.checked_at }} | Quyền đọc Fulfillment Orders: {{ snapshot.fulfillment_order_access }}</small></p>
+<h3>Fulfillment Order trên Shopify (nếu API cho phép đọc)</h3>
+<ul>{% for fo in snapshot.fulfillment_orders %}
+<li>{{ fo.location }} — {{ fo.status }} / Yêu cầu: {{ fo.request_status }}</li>
+{% empty %}<li>Không có dữ liệu Fulfillment Order truy cập được. Không được hiểu là chưa gửi xưởng.</li>{% endfor %}</ul>
+{% else %}
+<div class="warn"><strong>Chưa có snapshot Shopify.</strong> Trong PyCharm chạy:
+<code>python manage.py inspect_shopify_fulfillment --order {{ order.order_name|cut:"#" }} --save</code>,
+sau đó tải lại trang.</div>
+{% endif %}
+<div class="warn"><strong>Giới hạn quan trọng:</strong> Shopify chưa Fulfilled không chứng minh
+Teeinblue chưa gửi lệnh in sang Printify, Dreamship hoặc Printway. Xác minh trực tiếp
+trong Teeinblue/nhà in và thống nhất quy trình bàn giao trước khi xử lý đơn.</div></div>
+
+<div class="panel"><h2>Xác nhận nhà in gốc của từng dòng</h2>
+<p>Hệ thống chỉ lưu biên bản nhân viên. <strong>Không có nút gửi đơn thật</strong> trong trang này.</p>
+{% for row in lines %}
+<fieldset><legend><strong>Dòng #{{ row.line.id }} — {{ row.line.product_title }}</strong></legend>
+<p>Số lượng: {{ row.line.quantity }} |
+SKU Teeinblue: {{ row.line.fulfilled_sku|default:"Chưa có" }} |
+Link thiết kế: {% if row.line.design_url %}Có{% else %}Chưa có{% endif %}</p>
+{% if row.verification %}<div class="good">
+Đối chiếu gần nhất: <strong>{{ row.verification.get_source_state_display }}</strong><br>
+{{ row.verification.original_provider }} → {{ row.verification.requested_provider }}<br>
+Người xác nhận: {{ row.verification.verified_by.username }} · {{ row.verification.verified_at }}<br>
+<small>Ghi chú: {{ row.verification.evidence_reference }}</small>
+</div>{% endif %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="line_id" value="{{ row.line.id }}">
+<div class="grid"><div><label>Nhà in gốc</label>
+<select name="original_provider" required>
+<option value="">Chọn nhà in đã xác minh</option>
+{% for code, name in providers %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+</select></div><div><label>Nhà in muốn chuyển</label>
+<select name="requested_provider" required>
+<option value="">Chọn nhà in thay thế</option>
+{% for code, name in providers %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+</select></div></div>
+<label>Tình trạng thực tế tại nhà in gốc</label>
+<select name="source_state" required><option value="">Chọn sau khi kiểm tra</option>
+{% for code, name in source_states %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+</select>
+<label>Ghi chú căn cứ (không nhập thông tin cá nhân khách hàng)</label>
+<input type="text" name="evidence_reference" maxlength="250" required placeholder="Ví dụ: Đã kiểm tra Teeinblue và trang đơn nhà in trước khi đổi">
+<label><input type="checkbox" name="confirmed" required>
+Tôi đã trực tiếp kiểm tra nhà in gốc; tôi hiểu đây là ghi nhận nghiệp vụ, không tự động gửi đơn.</label>
+<p><button type="submit">Lưu xác minh của nhân viên (không gửi đơn)</button></p>
+</form></fieldset>
+{% empty %}<p>Chưa có dòng hàng từ Shopify.</p>{% endfor %}
+</div></main></body></html>
