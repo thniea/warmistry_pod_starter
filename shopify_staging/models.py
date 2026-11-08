@@ -24,6 +24,12 @@ class ShopifyLineStaging(models.Model):
     quantity = models.PositiveIntegerField('Số lượng')
     customization_id = models.CharField('Mã tùy biến Teeinblue', max_length=150, blank=True)
     fulfilled_sku = models.CharField('SKU Teeinblue', max_length=150, blank=True)
+    # Preserve Shopify's purchased variant title at order creation. This is
+    # essential to distinguish Glass/Ceramic, size and other physical variants.
+    variant_title = models.CharField(
+        'Biến thể Shopify tại thời điểm đặt', max_length=255, blank=True
+    )
+    shopify_sku = models.CharField('SKU Shopify', max_length=150, blank=True)
     customization_image_url = models.URLField('Hình tùy biến', max_length=2000, blank=True)
     design_url = models.URLField('Đường dẫn thiết kế', max_length=2000, blank=True)
     last_synced_at = models.DateTimeField('Đồng bộ gần nhất', auto_now=True)
