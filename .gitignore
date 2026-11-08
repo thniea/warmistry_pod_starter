@@ -8,3 +8,5 @@ __pycache__/
 .vscode/
 staticfiles/
 media/
+.local-reports/
+routing_audit.csv

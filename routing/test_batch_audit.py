@@ -86,6 +86,15 @@ class BatchRoutingAuditTests(TestCase):
         )
         self.assertEqual(build_batch_audit()["orders"][0]["state"], "STALE")
 
+    def test_missing_fulfillment_order_scope_is_explicit(self):
+        self.snapshot.fulfillment_status = "UNFULFILLED"
+        self.snapshot.fulfillment_count = 0
+        self.snapshot.tracking_count = 0
+        self.snapshot.save()
+        report = build_batch_audit()
+        self.assertEqual(report["orders"][0]["state"], "FO_UNAVAILABLE")
+        self.assertFalse(report["can_send"])
+
     def test_csv_safe_and_does_not_contain_artwork_url(self):
         result = build_batch_audit()
         result["orders"][0]["name"] = "=HYPERLINK('malicious')"

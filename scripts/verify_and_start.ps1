@@ -1,0 +1,34 @@
+# Warmistry POD: one safe local command for all QA gates and read-only audit.
+# Run from any directory: powershell -ExecutionPolicy Bypass -File .\scripts\verify_and_start.ps1
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $root
+$python = Join-Path $root ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) {
+    $python = "python"
+    if (-not (Get-Command $python -ErrorAction SilentlyContinue)) {
+        throw "Chua tim thay Python. Hay tao .venv va pip install -r requirements.txt."
+    }
+}
+function Invoke-Django {
+    param([string[]]$Parameters)
+    Write-Host ">>> python manage.py $($Parameters -join ' ')" -ForegroundColor Cyan
+    & $python manage.py @Parameters
+    if ($LASTEXITCODE -ne 0) {
+        throw "Django QA failed. Khong khoi dong server de tranh dung ban code loi."
+    }
+}
+
+Invoke-Django -Parameters @("check")
+Invoke-Django -Parameters @("makemigrations", "--check", "--dry-run")
+Invoke-Django -Parameters @("test", "routing", "--verbosity", "2")
+$reportDir = Join-Path $root ".local-reports"
+New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+$report = Join-Path $reportDir "routing_audit.csv"
+Invoke-Django -Parameters @("audit_routing_readiness", "--limit", "100", "--csv", $report)
+Write-Host "Audit CSV (no PII): $report" -ForegroundColor Green
+Write-Host "Starting local Django at http://127.0.0.1:8000/routing/audit/" -ForegroundColor Green
+Write-Host "No Shopify/provider production API writes are executed." -ForegroundColor Yellow
+& $python manage.py runserver

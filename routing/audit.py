@@ -13,6 +13,7 @@ LABELS = {
     "PAYMENT": "Thanh toán chưa xác nhận",
     "STATUS": "Shopify không ở trạng thái phù hợp",
     "FO_INCOMPLETE": "Chưa đọc hết Fulfillment Orders",
+    "FO_UNAVAILABLE": "Chưa đọc được Fulfillment Orders - đối chiếu nguồn",
     "STAFF_REVIEW": "Cần xác minh thủ công tại nhà in gốc",
 }
 
@@ -40,6 +41,8 @@ def build_batch_audit(limit=100):
             state = "STATUS"
         elif snap.fulfillment_order_access == "PAGINATION_INCOMPLETE":
             state = "FO_INCOMPLETE"
+        elif snap.fulfillment_order_access != "ACCESSIBLE_PARTIAL_SCOPE":
+            state = "FO_UNAVAILABLE"
         else:
             state = "STAFF_REVIEW"
         counts[state] += 1
