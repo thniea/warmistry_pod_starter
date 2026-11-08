@@ -10,6 +10,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from .models import ProviderManualVerification, ProviderProductMapping
+from .mapping_matrix import PROVIDER_CODES, _mapping_status
 from shopify_staging.models import ShopifyFulfillmentSnapshot
 
 
@@ -37,6 +38,24 @@ def preview_staged_order(order):
         original = latest.original_provider if latest else ""
         matched = None
         candidate = None
+        # Expose already-saved mappings even when they are inactive or the
+        # operator has not selected a destination yet; never imply "missing".
+        by_provider = {}
+        if line.fulfilled_sku and line.variant_title:
+            for record in ProviderProductMapping.objects.filter(
+                source_sku=line.fulfilled_sku.strip(),
+                source_variant=line.variant_title.strip(),
+                provider__code__in=PROVIDER_CODES,
+            ).select_related("provider"):
+                by_provider[record.provider.code] = record
+        provider_options = []
+        for code in PROVIDER_CODES:
+            record = by_provider.get(code)
+            state, label, reviewed = _mapping_status(record, code)
+            provider_options.append({
+                "code": code, "mapping": record, "status": state,
+                "label": label, "reviewed": reviewed,
+            })
         if not latest:
             issues.append("Chưa có xác minh nhà in gốc của nhân viên.")
         elif latest.source_state not in (
@@ -58,36 +77,19 @@ def preview_staged_order(order):
         if not selected:
             issues.append("Chưa chọn nhà in muốn chuyển.")
         elif line.fulfilled_sku and line.variant_title:
-            mapping_qs = ProviderProductMapping.objects.filter(
-                source_sku=line.fulfilled_sku.strip(),
-                source_variant=line.variant_title.strip(),
-                provider__code=selected,
-                is_active=True,
-            ).select_related("provider")
-            candidate = mapping_qs.first()
-            if not candidate:
-                issues.append(
-                    "Chưa có ánh xạ đúng SKU + biến thể + nhà in đích."
-                )
-            elif not candidate.is_verified:
-                issues.append(
-                    "Có mapping nhưng chưa được xác minh tương thích kỹ thuật."
-                )
-            elif not all((
-                candidate.catalog_item_id.strip(),
-                candidate.variant_id.strip(),
-                candidate.print_area_key.strip(),
-            )):
-                issues.append("Mapping thiếu mã catalog, biến thể hoặc vùng in.")
-            elif selected == "PRINTIFY" and not (
-                candidate.print_provider_id.isdecimal()
-                and int(candidate.print_provider_id) > 0
-            ):
-                issues.append(
-                    "Mapping Printify thiếu Print Provider ID: "
-                    "cùng Blueprint có thể do nhiều xưởng khác nhau sản xuất."
-                )
-            else:
+            candidate = by_provider.get(selected)
+            state, _, reviewed = _mapping_status(candidate, selected)
+            if candidate is None:
+                issues.append("Chưa có ánh xạ đúng SKU + biến thể + nhà in đích.")
+            elif state == "INACTIVE":
+                issues.append("Mapping nhà in đích đang không hoạt động.")
+            elif state == "PROVIDER_INACTIVE":
+                issues.append("Nhà in đích đang tạm ngừng hoạt động.")
+            elif state == "REVIEW":
+                issues.append("Có mapping nhưng chưa được xác minh tương thích kỹ thuật.")
+            elif state == "INCOMPLETE":
+                issues.append("Mapping thiếu mã catalog, biến thể, vùng in hoặc Print Provider ID.")
+            elif reviewed:
                 matched = candidate
         # A Teeinblue design URL can be a preview, not necessarily print-ready.
         issues.append(
@@ -102,6 +104,7 @@ def preview_staged_order(order):
             "manual": latest,
             "mapping": matched,
             "candidate": candidate,
+            "provider_options": provider_options,
             "issues": issues,
         })
 
