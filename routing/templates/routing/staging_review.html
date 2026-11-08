@@ -60,6 +60,7 @@ Django dùng <strong>SKU Teeinblue + biến thể Shopify tại thời điểm �
 <div class="good"><strong>Đã tìm thấy mapping được đánh dấu xác minh</strong><br>
 Catalog: {{ entry.mapping.catalog_item_id }} |
 Variant nhà in: {{ entry.mapping.variant_id }} |
+{% if entry.target == "PRINTIFY" %}Print Provider ID: {{ entry.mapping.print_provider_id }} |{% endif %}
 Print Area: {{ entry.mapping.print_area_key }}<br>
 <small>Thông số đã ghi nhận trong Django, vẫn phải kiểm tra file in và điều kiện sản xuất.</small>
 </div>
