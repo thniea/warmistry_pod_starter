@@ -2,6 +2,7 @@
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
+from django.http import HttpResponse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
@@ -10,6 +11,7 @@ from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .mapping_matrix import build_mapping_matrix
+from .audit import build_batch_audit, write_batch_csv
 from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
@@ -163,3 +165,14 @@ def mapping_matrix(request):
     return render(request, "routing/mapping_matrix.html", {
         "matrix": build_mapping_matrix(max_lines=500),
     })
+
+@staff_member_required
+def batch_audit(request):
+    """View/export the local staging audit; zero provider/Shopify API calls."""
+    report = build_batch_audit(limit=100)
+    if request.GET.get("format") == "csv":
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="warmistry_routing_audit.csv"'
+        write_batch_csv(report, response)
+        return response
+    return render(request, "routing/audit.html", {"report": report})

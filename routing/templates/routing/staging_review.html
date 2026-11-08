@@ -56,6 +56,15 @@ Django dùng <strong>SKU Teeinblue + biến thể Shopify tại thời điểm �
 <strong>Biến thể đã mua:</strong> {{ entry.line.variant_title|default:"Chưa đồng bộ / không có" }}<br>
 <strong>Nhà in gốc:</strong> {{ entry.original|default:"Chưa xác nhận" }} →
 <strong>Nhà in muốn chuyển:</strong> {{ entry.target|default:"Chưa chọn" }}</p>
+<p><strong>Mapping đã có theo SKU/biến thể (mọi nhà in):</strong></p>
+<ul>{% for option in entry.provider_options %}
+<li>{{ option.code }} — <strong>{{ option.label }}</strong>
+{% if option.mapping %}
+· <a href="/admin/routing/providerproductmapping/{{ option.mapping.pk }}/change/">Xem/chỉnh mapping</a>
+{% endif %}
+</li>{% endfor %}</ul>
+<p><small>Mapping không hoạt động/chưa xác minh vẫn hiện để đối soát;
+không có quyền gửi đơn. Chỉ khi chọn nhà in đích mới kiểm tra mapping tương ứng.</small></p>
 {% if entry.mapping %}
 <div class="good"><strong>Đã tìm thấy mapping được đánh dấu xác minh</strong><br>
 Catalog: {{ entry.mapping.catalog_item_id }} |

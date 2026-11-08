@@ -18,6 +18,8 @@ def _mapping_status(mapping, provider_code):
         return "MISSING", "Chưa cấu hình", False
     if not mapping.is_active:
         return "INACTIVE", "Không hoạt động", False
+    if not mapping.provider.active:
+        return "PROVIDER_INACTIVE", "Nhà in tạm ngừng", False
     if not mapping.is_verified:
         return "REVIEW", "Chờ xác minh", False
     if not all((mapping.catalog_item_id, mapping.variant_id, mapping.print_area_key)):
