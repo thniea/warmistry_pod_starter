@@ -8,6 +8,7 @@ from pod.models import CustomerOrder
 from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
 from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
+from .shopify_mapping_preview import preview_staged_order
 from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
@@ -151,4 +152,5 @@ def staging_order_review(request, order_id):
         "lines": lines,
         "providers": ProviderManualVerification.PROVIDER_CHOICES,
         "source_states": ProviderManualVerification.SOURCE_STATE_CHOICES,
+        "route_preview": preview_staged_order(order),
     })
