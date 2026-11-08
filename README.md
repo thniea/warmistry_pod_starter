@@ -1,3 +1,5 @@
+> **Printify Catalog (read-only):** [Hướng dẫn tìm Blueprint, Print Provider và Variant](docs/PRINTIFY_CATALOG_BLUEPRINT_REVIEW.md). Dùng `inspect_printify_catalog` và `inspect_printify_blueprint`; không tạo đơn, không thay đổi Shopify hoặc Teeinblue.
+
 > **Printway Product Detail:** [Xem mã biến thể, SKU và vùng in của sản phẩm ứng viên](docs/PRINTWAY_PRODUCT_DETAIL_REVIEW.md) bằng `python manage.py inspect_printway_product --code CSSGO`. Chỉ tra cứu danh mục, không tạo đơn.
 
 > **Printway Catalog:** [Tra cứu theo từ khóa và mã biến thể](docs/PRINTWAY_CATALOG_SEARCH.md) bằng `python manage.py inspect_printway_catalog --keyword glass`. Chỉ đọc, không gửi đơn thật.
