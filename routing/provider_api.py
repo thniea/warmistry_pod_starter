@@ -149,6 +149,20 @@ def check_printway():
         count = len(products)
     else:
         count = None
+    # Do not mistake an arbitrary HTTP 200 JSON error for a valid credential.
+    if isinstance(products, dict):
+        auth_evidence = (
+            products.get("success") is True
+            or products.get("status") in (200, "success", "SUCCESS")
+            or isinstance(products.get("data"), (list, dict))
+        )
+    else:
+        auth_evidence = isinstance(products, list)
+    if not auth_evidence:
+        raise ProviderProbeError(
+            "Printway trả JSON nhưng chưa có bằng chứng xác thực hợp lệ. "
+            "Cần đối chiếu response schema API v3 trong tài khoản."
+        )
     return {
         "http_json_valid": True,
         "first_page_count": count,
