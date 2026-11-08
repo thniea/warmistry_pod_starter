@@ -16,7 +16,8 @@
 <body><header><h1>Warmistry POD — Điều phối nhà in</h1><p>Quản lý đổi xưởng theo dòng hàng · Chế độ thử nghiệm an toàn</p></header>
 <main><p><a class="button" href="/admin/">Mở Django Admin</a> ·
 <a class="button" href="{% url 'routing:mapping_matrix' %}">Ma trận ánh xạ SKU &amp; biến thể</a> ·
-<a class="button" href="{% url 'routing:batch_audit' %}">Kiểm tra hàng loạt &amp; Xuất CSV</a></p>
+<a class="button" href="{% url 'routing:batch_audit' %}">Kiểm tra hàng loạt &amp; Xuất CSV</a> ·
+<a class="button" href="{% url 'routing:demo_payload' %}">Xem trước Payload demo</a></p>
 <p class="hint">Đơn có Shopify ID được hiển thị để kiểm tra mapping, nhưng KHÔNG gửi đơn thật từ phiên bản này.</p>
 <table><thead><tr><th>Mã đơn</th><th>Số dòng</th><th>Trạng thái</th><th>Loại dữ liệu</th><th>Thao tác</th></tr></thead>
 <tbody>{% for order in orders %}<tr>
