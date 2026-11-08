@@ -32,6 +32,22 @@ Có thể kiểm tra biến thể Round làm đối chứng:
 python manage.py inspect_printify_readiness --blueprint-id 1611 --provider-id 332 --variant-id 112438
 ```
 
+## Cập nhật Size Guide chính xác
+
+Bản lệnh trước chỉ in tên cột `Heart, Round` và `Width, Height`, chưa in số đo. Code đã bổ sung đọc từng `types[].ranges[i]` tương ứng với `sizes[i]`, cùng đơn vị `units`.
+
+Trang sản phẩm chính thức Printify của Blueprint 1611 hiện công bố **Heart rộng 3.10 in × cao 2.90 in**, **Round 3.00 × 3.00 in**. Dữ liệu này khác kích thước 3×3 được mô tả trên đơn Teeinblue. Vì vậy **không đánh dấu tương đương hoặc is_verified=True** nếu chưa có thông số vật lý gốc Dreamship và phê duyệt thay thế từ nhân viên.
+
+Trang chính thức: https://printify.com/app/products/1611/generic-brand/crystal-glass-ornament
+
+Trong PyCharm, chạy lại:
+
+```powershell
+python manage.py inspect_printify_readiness --blueprint-id 1611 --provider-id 332 --variant-id 112437
+```
+
+Nếu API không trả số đo trong `ranges`, lệnh hiện rõ không có số đo đọc được, không tự điền 3×3.
+
 ## Diễn giải
 
 | Trường | Ý nghĩa |

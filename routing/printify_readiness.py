@@ -41,6 +41,36 @@ def inspect_printify_variant_readiness(blueprint_id, provider_id, variant_id):
     if not isinstance(guide_sizes, list) or not isinstance(guide_types, list):
         raise ProviderProbeError("Printify size guide có cấu trúc không hợp lệ.")
 
+    # Printify size guide: each type's ranges[i] belongs to sizes[i].
+    # Show the actual numeric bounds and units, not only the labels
+    # ("Heart, Round" and "Width, Height") that conceal physical dimensions.
+    dimensions = []
+    for guide_type in guide_types[:20]:
+        if not isinstance(guide_type, dict):
+            continue
+        ranges = guide_type.get("ranges") or []
+        if not isinstance(ranges, list):
+            continue
+        measure = _safe(guide_type.get("name"), 60)
+        unit = _safe(guide_type.get("units"), 24)
+        for index, size_label in enumerate(guide_sizes[:30]):
+            value = ranges[index] if index < len(ranges) else None
+            if not isinstance(value, dict):
+                continue
+            low = _safe(value.get("from"), 30)
+            high = _safe(value.get("to"), 30)
+            if not low and not high:
+                continue
+            display = low if low == high or not high else (
+                high if not low else f"{low}–{high}"
+            )
+            dimensions.append({
+                "size": _safe(size_label, 70),
+                "measure": measure,
+                "unit": unit,
+                "value": display,
+            })
+
     raw = _get_json(
         f"{BASE}/blueprints/{blueprint_id}/print_providers/{provider_id}/shipping.json",
         headers,
@@ -92,6 +122,7 @@ def inspect_printify_variant_readiness(blueprint_id, provider_id, variant_id):
             for x in guide_types[:20] if isinstance(x, dict)
         ],
         "size_guide_has_values": bool(guide_sizes or guide_types),
+        "size_guide_measurements": dimensions,
         "matching_shipping_profiles": matching_profiles,
         "us_shipping_profiles": matched_us[:15],
         "us_shipping_listed": bool(matched_us),
