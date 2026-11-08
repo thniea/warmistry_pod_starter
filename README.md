@@ -1,3 +1,5 @@
+> **Shopify-first (Phase 2B):** Shopify là nguồn Order/Fulfillment, có [giao diện đối chiếu trạng thái và nhật ký xác minh nhà in gốc](docs/SHOPIFY_FULFILLMENT_STAFF_REVIEW.md). Teeinblue API không còn là điều kiện bắt buộc để vận hành bước đối chiếu. **Chưa bật tạo đơn thật hay tracking/email thật.**
+
 > **Phase 2 (kiểm tra an toàn trước khi gửi đơn thật):** Đã bổ sung [báo cáo preflight Teeinblue/Shopify/Dreamship](docs/PHASE2_LIVE_PROVIDER_SAFETY.md), lệnh kiểm tra Shopify Staging và chức năng xem điều kiện chặn theo nhà in trong `/routing/`. Đây là bản **CHỈ ĐỌC**, tuyệt đối chưa gửi đơn/email/tracking thật.
 
 > **Cập nhật 07/11/2026:** Repository đã có [Provider Routing MVP](docs/PROVIDER_ROUTING_MVP.md): giao diện điều phối tại `/routing/`, ánh xạ SKU/biến thể–nhà in, gửi Fulfillment/tracking/email **mô phỏng**, một lệnh demo và kiểm thử tự động. Có kết nối đọc Shopify/Dreamship để xác minh API. **Chưa gửi đơn, tracking hay email thật** qua các nhà in.
