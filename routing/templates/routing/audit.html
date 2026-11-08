@@ -34,7 +34,10 @@ Mọi tình trạng nhà in gốc, hủy đơn và file in cần xác minh độ
 <td rowspan="{{ order.line_count }}"><a href="{% url 'routing:staging_review' order.pk %}">{{ order.name }}</a><br>
 <span class="small">{{ order.checked_at|default:"Chưa có snapshot" }}</span></td>
 <td rowspan="{{ order.line_count }}">{{ order.label }}</td>
-<td rowspan="{{ order.line_count }}">{{ order.payment }} / {{ order.fulfillment }}<br>
+<td rowspan="{{ order.line_count }}">
+Thanh toán: {{ order.payment }}<br>
+Staging: <strong>{{ order.staging_fulfillment }}</strong><br>
+Snapshot: <strong>{{ order.snapshot_fulfillment|default:"Chưa có" }}</strong><br>
 <span class="small">FO: {{ order.fo_access }}</span></td>
 {% endif %}
 <td><b>{{ line.sku|default:"Thiếu SKU" }}</b><br>{{ line.variant|default:"Thiếu biến thể" }}</td>
@@ -47,7 +50,9 @@ Mọi tình trạng nhà in gốc, hủy đơn và file in cần xác minh độ
 </tr>
 {% empty %}
 <tr><td><a href="{% url 'routing:staging_review' order.pk %}">{{ order.name }}</a></td>
-<td>{{ order.label }}</td><td>{{ order.fulfillment }}</td><td colspan="3">Chưa đồng bộ dòng hàng</td></tr>
+<td>{{ order.label }}</td><td>Staging: {{ order.staging_fulfillment }}<br>
+Snapshot: {{ order.snapshot_fulfillment|default:"Chưa có" }}</td>
+<td colspan="3">Chưa đồng bộ dòng hàng</td></tr>
 {% endfor %}
 {% empty %}<tr><td colspan="6">Chưa có đơn Shopify Staging trong SQLite.</td></tr>{% endfor %}
 </tbody></table></section></main></body></html>

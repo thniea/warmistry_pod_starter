@@ -138,6 +138,18 @@ class ShopifyFulfillmentReviewTests(TestCase):
                 explicit_confirmation=False,
             )
 
+    def test_staging_fulfilled_cannot_be_overridden_by_older_snapshot(self):
+        self.make_snapshot(status="UNFULFILLED", count=0)
+        self.stage.fulfillment_status = "FULFILLED"
+        self.stage.save(update_fields=["fulfillment_status"])
+        with self.assertRaises(ProviderManualReviewError):
+            record_verification(
+                line=self.line, original_provider="PRINTIFY",
+                requested_provider="DREAMSHIP", source_state="NOT_SENT",
+                evidence_reference="Synthetic safe confirmation must fail",
+                reviewer=self.staff, explicit_confirmation=True,
+            )
+
     def test_shopify_fulfilled_cannot_be_marked_not_sent(self):
         self.make_snapshot(status="FULFILLED", count=1)
         with self.assertRaises(ProviderManualReviewError):

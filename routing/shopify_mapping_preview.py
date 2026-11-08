@@ -17,6 +17,11 @@ from shopify_staging.models import ShopifyFulfillmentSnapshot
 def preview_staged_order(order):
     snapshot = ShopifyFulfillmentSnapshot.objects.filter(order_id=order.pk).first()
     blockers = []
+    if order.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED"):
+        blockers.append(
+            "Shopify Staging đã ghi nhận Fulfilled/Partially Fulfilled; "
+            "không đổi nhà in dù chưa có snapshot mới."
+        )
     if snapshot is None:
         blockers.append("Chưa có snapshot Shopify mới nhất.")
     else:
@@ -30,6 +35,11 @@ def preview_staged_order(order):
             blockers.append("Shopify đã có Fulfillment hoặc tracking.")
         if snapshot.fulfillment_order_access == "PAGINATION_INCOMPLETE":
             blockers.append("Thông tin Fulfillment Orders chưa đọc hết trang.")
+        elif snapshot.fulfillment_order_access != "ACCESSIBLE_PARTIAL_SCOPE":
+            blockers.append(
+                "Chưa đọc được Fulfillment Orders Shopify; "
+                "không suy ra nhà in gốc chưa nhận đơn."
+            )
     lines = []
     for line in order.lines.all().order_by("pk"):
         issues = list(blockers)

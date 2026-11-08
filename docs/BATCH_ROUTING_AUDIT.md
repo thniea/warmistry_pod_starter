@@ -33,3 +33,13 @@ và mở http://127.0.0.1:8000/routing/audit/ để xem toàn bộ báo cáo.
 
 Khi trạng thái mapping Printify của SKU 16301 vẫn inactive, trang audit sẽ
 nêu rõ "Không hoạt động" mà không bắt bạn tạo mapping lặp lại.
+
+## Điều chỉnh phân loại an toàn
+
+Những đơn Shopify Staging ghi nhận FULFILLED hoặc PARTIALLY_FULFILLED
+được phân loại riêng dù không có snapshot. Không tự suy diễn rằng
+"chưa có snapshot" nghĩa là đơn vẫn chưa được xử lý. Bảng và CSV
+hiển thị hai giá trị Fulfillment khác nhau: bản staging và snapshot.
+Nếu có bất đồng, hệ thống không cho ghi xác nhận "chưa gửi nhà in"
+cho đơn mà staging đã đánh dấu Fulfilled.
+

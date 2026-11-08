@@ -58,6 +58,33 @@ class BatchRoutingAuditTests(TestCase):
         self.assertFalse(result["can_send"])
         self.assertEqual(FulfillmentOrder.objects.count(), 0)
 
+    def test_staging_fulfilled_without_snapshot_is_blocked(self):
+        self.snapshot.delete()
+        report = build_batch_audit()
+        self.assertEqual(report["orders"][0]["state"], "FULFILLED_STAGING")
+        self.assertFalse(report["can_send"])
+        issue_list = preview_staged_order(self.stage)["lines"][0]["issues"]
+        self.assertTrue(any("Staging" in issue for issue in issue_list))
+        self.assertEqual(FulfillmentOrder.objects.count(), 0)
+
+    def test_partially_fulfilled_staging_without_snapshot_is_blocked(self):
+        self.snapshot.delete()
+        self.stage.fulfillment_status = "PARTIALLY_FULFILLED"
+        self.stage.save(update_fields=["fulfillment_status"])
+        self.assertEqual(build_batch_audit()["orders"][0]["state"], "FULFILLED_STAGING")
+
+    def test_conflicting_staging_and_snapshot_is_blocked(self):
+        self.snapshot.fulfillment_status = "UNFULFILLED"
+        self.snapshot.fulfillment_count = 0
+        self.snapshot.tracking_count = 0
+        self.snapshot.save()
+        report = build_batch_audit()
+        row = report["orders"][0]
+        self.assertEqual(row["state"], "FULFILLED_STAGING")
+        self.assertEqual(row["staging_fulfillment"], "FULFILLED")
+        self.assertEqual(row["snapshot_fulfillment"], "UNFULFILLED")
+        self.assertFalse(report["can_send"])
+
     def test_inactive_mapping_visible_without_selecting_target(self):
         line = preview_staged_order(self.stage)["lines"][0]
         self.assertEqual(line["target"], "")
@@ -77,6 +104,8 @@ class BatchRoutingAuditTests(TestCase):
         self.assertTrue(any("không hoạt động" in issue for issue in line["issues"]))
 
     def test_stale_snapshot_flagged(self):
+        self.stage.fulfillment_status = "UNFULFILLED"
+        self.stage.save(update_fields=["fulfillment_status"])
         self.snapshot.fulfillment_status = "UNFULFILLED"
         self.snapshot.fulfillment_count = 0
         self.snapshot.tracking_count = 0
@@ -87,6 +116,8 @@ class BatchRoutingAuditTests(TestCase):
         self.assertEqual(build_batch_audit()["orders"][0]["state"], "STALE")
 
     def test_missing_fulfillment_order_scope_is_explicit(self):
+        self.stage.fulfillment_status = "UNFULFILLED"
+        self.stage.save(update_fields=["fulfillment_status"])
         self.snapshot.fulfillment_status = "UNFULFILLED"
         self.snapshot.fulfillment_count = 0
         self.snapshot.tracking_count = 0
