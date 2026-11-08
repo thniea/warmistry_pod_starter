@@ -9,6 +9,7 @@ from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
 from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
+from .mapping_matrix import build_mapping_matrix
 from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
@@ -153,4 +154,12 @@ def staging_order_review(request, order_id):
         "providers": ProviderManualVerification.PROVIDER_CHOICES,
         "source_states": ProviderManualVerification.SOURCE_STATE_CHOICES,
         "route_preview": preview_staged_order(order),
+    })
+
+
+@staff_member_required
+def mapping_matrix(request):
+    """Read-only cross-order mapping coverage, no Shopify/provider API calls."""
+    return render(request, "routing/mapping_matrix.html", {
+        "matrix": build_mapping_matrix(max_lines=500),
     })

@@ -79,6 +79,14 @@ def preview_staged_order(order):
                 candidate.print_area_key.strip(),
             )):
                 issues.append("Mapping thiếu mã catalog, biến thể hoặc vùng in.")
+            elif selected == "PRINTIFY" and not (
+                candidate.print_provider_id.isdecimal()
+                and int(candidate.print_provider_id) > 0
+            ):
+                issues.append(
+                    "Mapping Printify thiếu Print Provider ID: "
+                    "cùng Blueprint có thể do nhiều xưởng khác nhau sản xuất."
+                )
             else:
                 matched = candidate
         # A Teeinblue design URL can be a preview, not necessarily print-ready.

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warmistry POD – Ma trận ánh xạ SKU &amp; biến thể</title>
+  <style>
+    body {font-family:Arial,sans-serif;background:#f4f7f9;color:#183245;margin:0}
+    header {background:#123e54;color:white;padding:22px 5%}
+    main {max-width:1270px;margin:24px auto;padding:0 16px}
+    a {color:#08718d}
+    table {width:100%;border-collapse:collapse;background:#fff}
+    th,td {padding:11px;vertical-align:top;border-bottom:1px solid #d9e5eb;text-align:left}
+    th {background:#e7f1f5;position:sticky;top:0}
+    .section {background:#fff;padding:18px;border:1px solid #d7e5eb;border-radius:8px;margin-bottom:16px}
+    .tip {background:#fff1d7;padding:14px;border-radius:6px}
+    .muted {color:#566b7b;font-size:13px}
+    .pill {display:inline-block;padding:3px 7px;border-radius:5px;background:#edf3f6;font-size:12px}
+    .reviewed {background:#e4f2e9;color:#1c5634}
+    .pending {background:#fff1d7;color:#804b13}
+    .missing {background:#edf1f4;color:#586775}
+    .small {font-size:12px}
+    @media(max-width:900px) { .scroll{overflow-x:auto} table{min-width:980px} }
+  </style>
+</head>
+<body><header>
+  <h1>Ma trận ánh xạ SKU &amp; biến thể – Warmistry POD</h1>
+  <p>Quản lý một cấu hình sản phẩm cho nhiều đơn Shopify · Chỉ xem trước, không gửi nhà in</p>
+</header>
+<main>
+  <p><a href="{% url 'routing:dashboard' %}">← Về điều phối nhà in</a> · <a href="/admin/routing/providerproductmapping/">Django Admin – Quản lý mapping</a></p>
+  <section class="section">
+    <p><strong>{{ matrix.distinct_combinations }}</strong> tổ hợp SKU + biến thể ·
+    <strong>{{ matrix.inspected_lines }}</strong> dòng Shopify đã phân tích
+    <span class="muted">(tối đa {{ matrix.limit }} dòng đồng bộ gần nhất; không phải toàn bộ đơn hàng của Shopify)</span></p>
+    <div class="tip">
+      <strong>Giới hạn:</strong> Màu xanh chỉ có nghĩa bản mapping đã được nhân viên đánh dấu
+      xác minh và chứa các mã bắt buộc; KHÔNG có nghĩa hệ thống đã xác nhận file in, nhà in gốc
+      đã hủy hoặc đã đủ điều kiện Send. Không lấy trạng thái Shopify UNFULFILLED làm bằng chứng
+      Teeinblue chưa gửi xưởng.
+    </div>
+  </section>
+  <section class="section scroll">
+  <table><thead><tr><th>SKU Teeinblue / Biến thể</th><th>Số đơn / dòng / SL</th>
+  <th>Printify</th><th>Dreamship</th><th>Printway</th><th>Kiểm tra đơn</th></tr></thead>
+  <tbody>
+  {% for row in matrix.rows %}
+    <tr>
+      <td>
+        <strong>{{ row.sku|default:"Chưa có SKU" }}</strong><br>
+        {{ row.variant|default:"Chưa có biến thể" }}<br>
+        <span class="muted">{{ row.example_product|truncatechars:95 }}</span>
+      </td>
+      <td>{{ row.order_count }} / {{ row.line_count }} / {{ row.quantity }}</td>
+      {% for provider in row.providers %}
+        <td>
+        {% if provider.reviewed %}
+          <span class="pill reviewed">{{ provider.label }}</span>
+        {% elif provider.mapping %}
+          <span class="pill pending">{{ provider.label }}</span>
+        {% else %}
+          <span class="pill missing">{{ provider.label }}</span>
+        {% endif %}
+        {% if provider.mapping %}
+          <div class="small">Catalog: {{ provider.mapping.catalog_item_id }}<br>
+          Variant: {{ provider.mapping.variant_id }}<br>
+          {% if provider.code == "PRINTIFY" %}
+          Print Provider ID: {{ provider.mapping.print_provider_id|default:"Chưa có" }}<br>
+          {% endif %}
+          Print area: {{ provider.mapping.print_area_key }}</div>
+          <a class="small" href="/admin/routing/providerproductmapping/{{ provider.mapping.pk }}/change/">Xem/chỉnh mapping</a>
+        {% elif row.sku and row.variant %}
+          <a class="small" href="/admin/routing/providerproductmapping/add/?source_sku={{ row.sku|urlencode }}&amp;source_variant={{ row.variant|urlencode }}">Tạo mapping (chưa xác minh)</a>
+        {% endif %}
+        </td>
+      {% endfor %}
+      <td><a href="{% url 'routing:staging_review' row.example_order.pk %}">
+        {{ row.example_order.order_name }}</a><br>
+        <span class="muted">Ví dụ đơn đang đồng bộ</span></td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6">Chưa có dòng sản phẩm Shopify. Chạy đồng bộ trước khi mở ma trận.</td></tr>
+  {% endfor %}
+  </tbody></table>
+  </section>
+  <section class="section">
+    <strong>Quy trình đề xuất</strong>
+    <p class="muted">1. Đọc catalog của Printify, Dreamship, Printway.
+    2. Lưu mapping theo SKU+biến thể+nhà in; với Printify ghi thêm Print Provider ID.
+    3. Nhân viên đối chiếu vật liệu, kích thước, vùng in và file in trước khi đánh dấu đã xác minh.
+    4. Khi đơn mới đến, hệ thống tra lại mapping tương ứng và yêu cầu kiểm tra nhà in gốc.
+    Bản này vẫn chưa kích hoạt gửi đơn thật.</p>
+  </section>
+</main>
+</body></html>
