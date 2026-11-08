@@ -9,4 +9,5 @@ urlpatterns = [
     path("shopify/<int:order_id>/", views.staging_order_review, name="staging_review"),
     path("mapping-matrix/", views.mapping_matrix, name="mapping_matrix"),
     path("audit/", views.batch_audit, name="batch_audit"),
+    path("demo-payload/", views.demo_payload, name="demo_payload"),
 ]

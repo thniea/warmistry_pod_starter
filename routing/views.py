@@ -3,6 +3,9 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
+from django.views.decorators.http import require_GET
+import json
+from .dry_run_payload import build_demo_payload_preview, demo_default_selections
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
@@ -179,3 +182,26 @@ def batch_audit(request):
         write_batch_csv(report, response)
         return response
     return render(request, "routing/audit.html", {"report": report})
+
+
+@staff_member_required
+@require_GET
+def demo_payload(request):
+    """Synthetic-only read-only preview; no real order/Shopify/provider writes."""
+    order = CustomerOrder.objects.filter(order_number="DEMO-ROUTE-001").first()
+    error = ""
+    preview = None
+    preview_json = ""
+    if order is None:
+        error = "Chưa có DEMO-ROUTE-001 trong SQLite."
+    else:
+        try:
+            preview = build_demo_payload_preview(
+                order, demo_default_selections(order)
+            )
+            preview_json = json.dumps(preview, ensure_ascii=False, indent=2)
+        except RoutingError as exc:
+            error = str(exc)
+    return render(request, "routing/demo_payload.html", {
+        "preview": preview, "preview_json": preview_json, "error": error,
+    })
