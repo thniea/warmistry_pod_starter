@@ -25,8 +25,15 @@ def dashboard(request):
             "items", "fulfillments"
         )[:75]
     )
+    # Candidate means only Shopify PAID/UNFULFILLED, not approval to send.
+    # Real production state must be confirmed independently by a staff member.
+    review_candidates = ShopifyOrderStaging.objects.filter(
+        financial_status="PAID",
+        fulfillment_status="UNFULFILLED",
+    ).order_by("-last_synced_at", "-pk")[:50]
     return render(request, "routing/dashboard.html", {
         "orders": orders,
+        "review_candidates": review_candidates,
         "staging_orders": ShopifyOrderStaging.objects.order_by("-last_synced_at")[:50],
     })
 
