@@ -48,6 +48,11 @@ def record_verification(
         ProviderManualVerification.CANCELLED,
     }
     if safe_state:
+        if order.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED"):
+            raise ProviderManualReviewError(
+                "Shopify Staging ghi nhận đơn đã Fulfilled/Partially Fulfilled; "
+                "không xác nhận trạng thái an toàn để đổi nhà in."
+            )
         if snapshot is None:
             raise ProviderManualReviewError(
                 "Chưa có snapshot Shopify; chạy inspect_shopify_fulfillment --save."

@@ -7,7 +7,8 @@ from shopify_staging.models import ShopifyOrderStaging
 from .shopify_mapping_preview import preview_staged_order
 
 LABELS = {
-    "FULFILLED": "Đã Fulfilled/tracking - không chuyển",
+    "FULFILLED": "Snapshot xác nhận Fulfilled/tracking - không chuyển",
+    "FULFILLED_STAGING": "Staging báo đã Fulfilled - chưa đối soát snapshot, không chuyển",
     "NO_SNAPSHOT": "Chưa có snapshot",
     "STALE": "Snapshot quá 30 phút",
     "PAYMENT": "Thanh toán chưa xác nhận",
@@ -28,9 +29,13 @@ def build_batch_audit(limit=100):
         snap = preview["snapshot"]
         if snap and (
             snap.fulfillment_count or snap.tracking_count
-            or snap.fulfillment_status == "FULFILLED"
+            or snap.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED")
         ):
             state = "FULFILLED"
+        elif order.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED"):
+            # Staging is not independently verified, but a positive fulfillment
+            # signal must always block routing, even without a fresh snapshot.
+            state = "FULFILLED_STAGING"
         elif snap is None:
             state = "NO_SNAPSHOT"
         elif snap.checked_at < now - timedelta(minutes=30):
@@ -68,6 +73,8 @@ def build_batch_audit(limit=100):
             "label": LABELS[state],
             "payment": snap.financial_status if snap else order.financial_status,
             "fulfillment": snap.fulfillment_status if snap else order.fulfillment_status,
+            "staging_fulfillment": order.fulfillment_status,
+            "snapshot_fulfillment": snap.fulfillment_status if snap else "",
             "fo_access": snap.fulfillment_order_access if snap else "NO_SNAPSHOT",
             "checked_at": snap.checked_at if snap else None,
             "lines": lines,
@@ -92,12 +99,14 @@ def write_batch_csv(audit, stream):
     """Only operational metadata; no PII, design URL or tracking number."""
     writer = csv.writer(stream)
     writer.writerow(["order", "audit_state", "payment", "shopify_fulfillment",
+                     "staging_fulfillment", "snapshot_fulfillment",
                      "fulfillment_order_access", "snapshot_at", "sku", "variant",
                      "source_state", "target_provider", "mapping_status", "warnings"])
     for order in audit["orders"]:
         for line in order["lines"] or [{}]:
             values = [
                 order["name"], order["state"], order["payment"], order["fulfillment"],
+                order["staging_fulfillment"], order["snapshot_fulfillment"],
                 order["fo_access"], order["checked_at"] or "", line.get("sku", ""),
                 line.get("variant", ""), line.get("source", ""), line.get("target", ""),
                 line.get("mapping_status", ""), " | ".join(line.get("issues", [])),
