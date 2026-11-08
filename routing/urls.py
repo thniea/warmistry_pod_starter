@@ -7,4 +7,5 @@ urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("order/<int:order_id>/", views.order_route, name="order"),
     path("shopify/<int:order_id>/", views.staging_order_review, name="staging_review"),
+    path("mapping-matrix/", views.mapping_matrix, name="mapping_matrix"),
 ]
