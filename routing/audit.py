@@ -18,6 +18,36 @@ LABELS = {
     "STAFF_REVIEW": "Cần xác minh thủ công tại nhà in gốc",
 }
 
+
+def classify_staging_order(order, snap, now=None):
+    """Single shared fail-closed Shopify risk classification.
+
+    Status describes the available EVIDENCE, never readiness to dispatch.
+    Snapshot and staging are independent sources. Positive fulfillment
+    evidence takes precedence over missing, stale or conflicting snapshots.
+    """
+    now = now or timezone.now()
+    if snap and (
+        snap.fulfillment_count or snap.tracking_count
+        or snap.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED")
+    ):
+        return "FULFILLED"
+    if order.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED"):
+        return "FULFILLED_STAGING"
+    if snap is None:
+        return "NO_SNAPSHOT"
+    if snap.checked_at < now - timedelta(minutes=30):
+        return "STALE"
+    if snap.financial_status != "PAID":
+        return "PAYMENT"
+    if snap.fulfillment_status not in ("UNFULFILLED", "NOT_FULFILLED"):
+        return "STATUS"
+    if snap.fulfillment_order_access == "PAGINATION_INCOMPLETE":
+        return "FO_INCOMPLETE"
+    if snap.fulfillment_order_access != "ACCESSIBLE_PARTIAL_SCOPE":
+        return "FO_UNAVAILABLE"
+    return "STAFF_REVIEW"
+
 def build_batch_audit(limit=100):
     if not isinstance(limit, int) or not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
@@ -27,29 +57,7 @@ def build_batch_audit(limit=100):
     for order in ShopifyOrderStaging.objects.order_by("-last_synced_at", "-pk")[:limit]:
         preview = preview_staged_order(order)
         snap = preview["snapshot"]
-        if snap and (
-            snap.fulfillment_count or snap.tracking_count
-            or snap.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED")
-        ):
-            state = "FULFILLED"
-        elif order.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED"):
-            # Staging is not independently verified, but a positive fulfillment
-            # signal must always block routing, even without a fresh snapshot.
-            state = "FULFILLED_STAGING"
-        elif snap is None:
-            state = "NO_SNAPSHOT"
-        elif snap.checked_at < now - timedelta(minutes=30):
-            state = "STALE"
-        elif snap.financial_status != "PAID":
-            state = "PAYMENT"
-        elif snap.fulfillment_status not in ("UNFULFILLED", "NOT_FULFILLED"):
-            state = "STATUS"
-        elif snap.fulfillment_order_access == "PAGINATION_INCOMPLETE":
-            state = "FO_INCOMPLETE"
-        elif snap.fulfillment_order_access != "ACCESSIBLE_PARTIAL_SCOPE":
-            state = "FO_UNAVAILABLE"
-        else:
-            state = "STAFF_REVIEW"
+        state = classify_staging_order(order, snap, now)
         counts[state] += 1
         lines = []
         for entry in preview["lines"]:
