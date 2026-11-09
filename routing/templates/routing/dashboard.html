@@ -18,7 +18,8 @@
 <a class="button" href="{% url 'routing:mapping_matrix' %}">Ma trận ánh xạ SKU &amp; biến thể</a> ·
 <a class="button" href="{% url 'routing:batch_audit' %}">Kiểm tra hàng loạt &amp; Xuất CSV</a> ·
 <a class="button" href="{% url 'routing:demo_payload' %}">Xem trước Payload demo</a> ·
-<a class="button" href="{% url 'routing:adapter_preview' %}">Adapter 3 nhà in (Demo)</a></p>
+<a class="button" href="{% url 'routing:adapter_preview' %}">Adapter 3 nhà in (Demo)</a> ·
+<a class="button" href="{% url 'routing:demo_lifecycle' %}">Fulfillment Demo Lifecycle</a></p>
 <p class="hint">Đơn có Shopify ID được hiển thị để kiểm tra mapping, nhưng KHÔNG gửi đơn thật từ phiên bản này.</p>
 <table><thead><tr><th>Mã đơn</th><th>Số dòng</th><th>Trạng thái</th><th>Loại dữ liệu</th><th>Thao tác</th></tr></thead>
 <tbody>{% for order in orders %}<tr>
