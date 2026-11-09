@@ -19,6 +19,7 @@ from .shopify_mapping_preview import preview_staged_order
 from .mapping_matrix import build_mapping_matrix
 from .mapping_quality import build_mapping_quality
 from .audit import build_batch_audit, write_batch_csv
+from .operations import build_operations_dashboard, write_operations_csv
 from .real_order_preflight import check_order_readiness
 from .services import (
     RoutingError,
@@ -30,23 +31,37 @@ from .services import (
 
 
 @staff_member_required
+@require_GET
 def dashboard(request):
-    orders = list(
-        CustomerOrder.objects.order_by("-created_at").prefetch_related(
-            "items", "fulfillments"
-        )[:75]
-    )
-    # Candidate means only Shopify PAID/UNFULFILLED, not approval to send.
-    # Real production state must be confirmed independently by a staff member.
+    """Operations work queue built from locally synced data; read-only."""
+    overview = build_operations_dashboard(request.GET)
+    # Preserve legacy context expected by existing review queue consumers.
+    # PAID/UNFULFILLED is only a *candidate* for manual checking, never Send.
     review_candidates = ShopifyOrderStaging.objects.filter(
         financial_status="PAID",
         fulfillment_status="UNFULFILLED",
     ).order_by("-last_synced_at", "-pk")[:50]
     return render(request, "routing/dashboard.html", {
-        "orders": orders,
+        "overview": overview,
         "review_candidates": review_candidates,
-        "staging_orders": ShopifyOrderStaging.objects.order_by("-last_synced_at")[:50],
+        "orders": CustomerOrder.objects.order_by("-created_at")[:75],
+        "staging_orders": ShopifyOrderStaging.objects.order_by(
+            "-last_synced_at", "-pk"
+        )[:50],
     })
+
+
+@staff_member_required
+@require_GET
+def operations_csv(request):
+    """Export only the filtered CURRENT PAGE, never real customer information."""
+    data = build_operations_dashboard(request.GET)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = (
+        'attachment; filename="warmistry_operations_current_page.csv"'
+    )
+    write_operations_csv(data, response)
+    return response
 
 
 @staff_member_required
