@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warmistry POD – Artwork &amp; Routing Review</title>
+<style>
+:root{--navy:#123e54;--text:#19374b;--muted:#607686;--border:#d7e5eb;--bg:#f3f7f9;--teal:#08758b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:14px/1.5 Arial,"Segoe UI",sans-serif;color:var(--text)}
+header{background:var(--navy);padding:26px max(24px,calc((100vw - 1140px)/2));color:#fff}
+header h1{font-size:25px;margin:0 0 5px}header p{margin:0;color:#d1e6ed}
+main{max-width:1140px;margin:23px auto;padding:0 18px 40px}
+a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}
+.panel{border:1px solid var(--border);border-radius:9px;background:white;padding:20px;margin-bottom:17px}
+.notice{padding:12px 15px;border-radius:7px;background:#fff0d5;color:#795022}
+nav{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.stat{background:#edf5f8;border:1px solid #dae8ed;border-radius:8px;padding:12px}
+.stat span{font-size:12px;color:var(--muted);display:block}.stat strong{font-size:19px;display:block}
+.line{padding-top:6px}h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:0 0 10px}
+.muted{font-size:12px;color:var(--muted)}
+.flag{display:inline-block;border-radius:5px;background:#e7eef2;color:#3a5867;padding:4px 8px;font-size:12px;font-weight:bold}
+.flag.block{background:#fbe5e3;color:#8d3531}
+.provider{border:1px solid var(--border);border-radius:8px;padding:13px;background:#fcfeff;min-width:0}
+.provider ul{padding-left:19px;margin:10px 0 0}.provider li{margin:4px 0}
+.metric{margin:4px 0 0;color:var(--muted);font-size:12px}
+summary{cursor:pointer;color:#116982;font-weight:bold}
+hr{border:0;border-top:1px solid var(--border);margin:17px 0}
+.action{padding:9px 12px;background:#ebf4f8;border-radius:6px;display:inline-block}
+@media(max-width:700px){header h1{font-size:21px}.panel{padding:14px}}
+</style>
+</head>
+<body>
+<header><h1>Artwork &amp; Routing Review — {{ report.order.order_name }}</h1>
+<p>Đối chiếu file thiết kế, SKU/biến thể và ba nhà in · Chỉ đọc SQLite</p></header>
+<main>
+<nav>
+<a href="{% url 'routing:dashboard' %}">← Operations Dashboard</a>
+<a href="{% url 'routing:staging_review' report.order.pk %}">Đối soát Shopify</a>
+<a href="{% url 'routing:mapping_matrix' %}">Ma trận mapping</a>
+</nav>
+<section class="panel">
+<h2>Tình trạng kiểm tra</h2>
+<div class="grid">
+<div class="stat"><span>Trạng thái Shopify</span><strong>{{ report.state_label }}</strong></div>
+<div class="stat"><span>Số dòng hàng</span><strong>{{ report.line_count }}</strong></div>
+<div class="stat"><span>Dòng có link thiết kế</span><strong>{{ report.links_recorded }}/{{ report.line_count }}</strong></div>
+<div class="stat"><span>File chưa kiểm định</span><strong>{{ report.references_needing_validation }}/{{ report.line_count }}</strong></div>
+</div>
+<p class="notice"><strong>CHỈ XEM TRƯỚC.</strong> {{ report.message }}
+Đường dẫn file đã lưu không chứng minh được ảnh in có đủ DPI, kích thước,
+màu sắc, bleed, định dạng hay được nhà in chấp thuận.
+Không có thao tác gửi đơn, tải file hoặc xác minh tự động.</p>
+</section>
+
+{% for line in report.lines %}
+<section class="panel line">
+<h2>{{ forloop.counter }}. {{ line.product_title }}</h2>
+<p><strong>SKU:</strong> {{ line.sku|default:"Thiếu SKU" }} ·
+<strong>Biến thể:</strong> {{ line.variant|default:"Thiếu biến thể" }} ·
+<strong>Số lượng:</strong> {{ line.quantity }}</p>
+<div class="grid">
+<div class="stat">
+<span>Tham chiếu thiết kế Teeinblue</span>
+<strong>{{ line.artwork.label }}</strong>
+<p class="metric">Không truy cập file, không xuất URL thiết kế hoặc thông tin khách.</p>
+</div>
+<div class="stat"><span>Xưởng gốc theo ghi nhận nhân viên</span>
+<strong>{{ line.latest_source|default:"Chưa xác minh" }}</strong>
+<p class="metric">Nhà in muốn chuyển: {{ line.latest_target|default:"Chưa chọn" }}</p>
+</div>
+<div class="stat"><span>Mapping đủ trường nội bộ để đối chiếu</span>
+<strong>{{ line.candidate_count }}</strong>
+<p class="metric">Chưa kiểm tra năng lực sản xuất, artwork hoặc phí giao hàng.</p>
+</div>
+</div>
+<h3 style="margin-top:18px">So sánh ba nhà in</h3>
+<div class="grid">
+{% for p in line.providers %}
+<div class="provider">
+<h3>{{ p.code }}</h3>
+<p><span class="flag {% if not p.local_fields_complete %}block{% endif %}">{{ p.label }}</span></p>
+{% if p.mapping_id %}
+<p><a class="action" href="/admin/routing/providerproductmapping/{{ p.mapping_id }}/change/">Xem mapping đã lưu</a></p>
+{% else %}
+<p class="muted">Chưa tạo mapping đúng SKU + biến thể.</p>
+{% endif %}
+<details><summary>{{ p.issues|length }} lưu ý cần đối chiếu</summary>
+<ul>{% for note in p.issues %}<li>{{ note }}</li>{% empty %}
+<li>Đủ trường nội bộ, nhưng chưa kiểm chứng sản xuất.</li>{% endfor %}</ul>
+</details>
+</div>
+{% endfor %}
+</div>
+<h3 style="margin-top:18px">Kết luận hỗ trợ quyết định</h3>
+<p><strong>{{ line.recommendation }}</strong> <span class="flag block">LIVE SEND DISABLED</span></p>
+<details><summary>{{ line.blockers|length }} điều kiện phải kiểm tra trước khi triển khai thật</summary>
+<ul>{% for problem in line.blockers %}<li>{{ problem }}</li>{% endfor %}</ul></details>
+</section>
+{% empty %}
+<section class="panel">Chưa có dòng Shopify Line Staging. Kiểm tra đồng bộ dữ liệu.</section>
+{% endfor %}
+<section class="panel">
+<strong>Quy trình tiếp theo:</strong>
+kiểm tra thực tế file thiết kế trong Teeinblue và tiêu chuẩn nhà in,
+đối chiếu Product Base/variant với nhà in đích, xác minh trạng thái đơn
+ở nhà in gốc và lưu bằng chứng trên trang đối soát Shopify.
+Không sử dụng đơn đã Fulfilled để thử gửi lại.
+</section>
+</main></body></html>
