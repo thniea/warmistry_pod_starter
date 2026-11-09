@@ -167,8 +167,8 @@ class ArtworkRoutingReviewTests(TestCase):
             post.assert_not_called()
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "#WIT7001")
-        self.assertContains(response, "Printify")
-        self.assertContains(response, "FILE", count=None) if False else None
+        self.assertContains(response, "PRINTIFY")
+        self.assertContains(response, "LIVE SEND DISABLED")
         self.assertNotContains(response, "SECRET-ARTWORK.png")
         self.assertNotContains(response, "preview-only.jpg")
         self.assertNotContains(response, "gid://shopify")
