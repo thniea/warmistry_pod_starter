@@ -16,6 +16,7 @@ from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
 from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
+from .artwork_routing_review import build_artwork_routing_review
 from .mapping_matrix import build_mapping_matrix
 from .mapping_quality import build_mapping_quality
 from .audit import build_batch_audit, write_batch_csv
@@ -294,4 +295,15 @@ def demo_lifecycle(request):
             })
     return render(request, "routing/demo_lifecycle.html", {
         "cards": cards, "error": error,
+    })
+
+
+@staff_member_required
+@require_GET
+def artwork_routing_review(request, order_id):
+    """Read-only metadata comparison for a single Shopify Staging order."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    report = build_artwork_routing_review(order)
+    return render(request, "routing/artwork_routing_review.html", {
+        "report": report,
     })

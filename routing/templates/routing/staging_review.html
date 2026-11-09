@@ -19,7 +19,9 @@ ul{line-height:1.8}
 </style>
 </head><body><header><h1>Kiểm tra đổi nhà in — {{ order.order_name }}</h1>
 <p>Shopify làm nguồn đơn hàng; nhân viên xác minh xưởng gốc trước khi chuyển</p></header>
-<main><p><a href="{% url 'routing:dashboard' %}">← Danh sách đơn</a> · <a href="/admin/">Django Admin</a></p>
+<main><p><a href="{% url 'routing:dashboard' %}">← Danh sách đơn</a> ·
+<a href="{% url 'routing:artwork_review' order.pk %}">Kiểm tra Artwork &amp; Routing</a> ·
+<a href="/admin/">Django Admin</a></p>
 {% for message in messages %}<div class="msg">{{ message }}</div>{% endfor %}
 <div class="panel"><h2>Trạng thái Shopify</h2>
 {% if snapshot %}
