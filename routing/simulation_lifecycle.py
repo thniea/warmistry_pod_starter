@@ -5,7 +5,7 @@ existing FulfillmentOrders issued by simulated_dispatch_order may advance.
 Do not interpret local statuses as provider-reported production progress.
 """
 from django.db import transaction
-from pod.models import FulfillmentOrder
+from pod.models import FulfillmentOrder, ShipmentTracking
 from .models import ProviderDispatchAttempt, ProviderRoute, ProviderRouteEvent
 from .services import RoutingError, safe_for_demo
 
@@ -55,7 +55,8 @@ def advance_demo_fulfillment(fulfillment_id, event, staff):
         ).exists()
     ):
         raise RoutingError("Chặn Fulfillment thật/Shopify hoặc thiếu lịch sử mô phỏng.")
-    target = TRANSITIONS.get(fulfillment.production_status, {}).get(event)
+    previous = fulfillment.production_status
+    target = TRANSITIONS.get(previous, {}).get(event)
     if target is None:
         raise RoutingError(
             "Chuyển trạng thái không hợp lệ hoặc bị trùng; "
@@ -73,7 +74,7 @@ def advance_demo_fulfillment(fulfillment_id, event, staff):
     if event == "MARK_SHIPPED":
         try:
             shipment = fulfillment.shipment
-        except Exception as exc:
+        except ShipmentTracking.DoesNotExist as exc:
             raise RoutingError("Demo chưa có tracking giả để mô phỏng xuất xưởng.") from exc
         if not shipment.tracking_code.startswith("SIM-TRACK-"):
             raise RoutingError("Tracking không phải dữ liệu giả; không cập nhật.")
@@ -89,11 +90,7 @@ def advance_demo_fulfillment(fulfillment_id, event, staff):
         )
     return {
         "fulfillment_code": fulfillment.code,
-        "previous": next(
-            (status for status, options in TRANSITIONS.items()
-             if options.get(event) == target and status != target
-             and status != "SIM_PRODUCING" or False), ""
-        ),
+        "previous": previous,
         "status": target,
         "event": event,
         "event_count": len(routes),
