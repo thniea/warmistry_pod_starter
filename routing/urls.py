@@ -5,6 +5,7 @@ app_name = "routing"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("operations/export/", views.operations_csv, name="operations_csv"),
     path("order/<int:order_id>/", views.order_route, name="order"),
     path("shopify/<int:order_id>/", views.staging_order_review, name="staging_review"),
     path("mapping-matrix/", views.mapping_matrix, name="mapping_matrix"),
