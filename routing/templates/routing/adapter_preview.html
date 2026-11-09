@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warmistry POD – Provider Adapter Validation</title>
+<style>
+body{background:#f4f7f9;color:#19374b;font:14px Arial,sans-serif;margin:0}
+header{background:#123e54;color:white;padding:22px 5%}
+main{max-width:1170px;margin:24px auto;padding:0 18px}
+a{color:#116c8b}.panel{background:white;border:1px solid #d7e5eb;border-radius:9px;padding:18px;margin-bottom:15px}
+.warn{background:#fff0d5;border-radius:6px;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3f6;padding:12px;border-radius:6px;font-size:12px}
+ul{padding-left:20px}li{margin:8px 0}.small{font-size:12px;color:#5a7280}
+</style></head><body>
+<header><h1>Kiểm tra Provider Adapter – Warmistry POD</h1>
+<p>Ba nhà in · Dữ liệu giả · Không gọi Order Create / Cancel / Shopify Update</p></header>
+<main><p><a href="{% url 'routing:dashboard' %}">← Dashboard</a> ·
+<a href="{% url 'routing:demo_payload' %}">Intent nội bộ</a> ·
+<a href="{% url 'routing:mapping_matrix' %}">Ma trận SKU</a></p>
+<section class="panel">
+<h2>Provider Contract Validation</h2>
+<p class="warn"><strong>CHỈ XEM TRƯỚC.</strong> Mọi adapter đều bị khóa gửi thật.
+Khung JSON chỉ để đối chiếu tài liệu nhà in; không có người nhận, file in
+hay xác nhận hủy tại nhà in gốc. Không dùng để đặt hàng qua API.</p>
+{% if error %}<p class="warn">{{ error }}</p>
+<p>Để tạo dữ liệu tổng hợp, chạy <code>python manage.py demo_full_flow</code> (không --run).</p>
+{% else %}
+<p>Đơn: <strong>{{ report.order_reference }}</strong> ·
+Số nhóm nhà in: {{ report.provider_count }} · Live Send: <strong>DISABLED</strong></p>
+<div class="grid">{% for p in report.providers %}
+<div class="panel"><h3>{{ p.provider }}</h3>
+{% if p.selected %}
+<p><strong>BLOCKED_PREVIEW</strong> · {{ p.line_count }} dòng<br>
+Mã demo: <code>{{ p.dry_run_id }}</code></p>
+<p class="small">{{ p.contract_basis }}<br>{{ p.endpoint_reference }}</p>
+<p>{{ p.blockers|length }} điều kiện ngăn gửi</p>
+<details><summary>Xem điều kiện chặn</summary>
+<ul>{% for issue in p.blockers %}<li>{{ issue }}</li>{% endfor %}</ul></details>
+<details><summary>Khung JSON chỉ đọc</summary><pre>{{ p.pretty_json }}</pre></details>
+{% else %}<p>Nhà in không được chọn trong đơn demo này.</p>{% endif %}
+<p><a href="{{ p.documentation }}" target="_blank" rel="noopener noreferrer">Tài liệu nhà in</a></p>
+</div>{% endfor %}</div>{% endif %}
+</section></main></body></html>
