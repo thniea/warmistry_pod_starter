@@ -6,6 +6,9 @@ from django.http import HttpResponse
 from django.views.decorators.http import require_GET
 import json
 from .dry_run_payload import build_demo_payload_preview, demo_default_selections
+from .provider_adapters import build_provider_contract_previews
+from .simulation_lifecycle import advance_demo_fulfillment, available_demo_events
+from .models import ProviderRouteEvent
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
@@ -204,4 +207,76 @@ def demo_payload(request):
             error = str(exc)
     return render(request, "routing/demo_payload.html", {
         "preview": preview, "preview_json": preview_json, "error": error,
+    })
+
+
+@staff_member_required
+@require_GET
+def adapter_preview(request):
+    """Offline provider schema comparison; never an actual Send action."""
+    order = CustomerOrder.objects.filter(order_number="DEMO-ROUTE-001").first()
+    report = None
+    error = ""
+    if order is None:
+        error = "Chưa có đơn DEMO-ROUTE-001 trong SQLite."
+    else:
+        try:
+            neutral = build_demo_payload_preview(order, demo_default_selections(order))
+            report = build_provider_contract_previews(neutral)
+            for entry in report["providers"]:
+                if entry["request_shape"] is not None:
+                    entry["pretty_json"] = json.dumps(
+                        entry["request_shape"], ensure_ascii=False, indent=2
+                    )
+        except RoutingError as exc:
+            error = str(exc)
+    return render(request, "routing/adapter_preview.html", {
+        "report": report, "error": error,
+    })
+
+
+@staff_member_required
+def demo_lifecycle(request):
+    """Staff-only, database-only lifecycle of an existing synthetic fulfillment."""
+    order = CustomerOrder.objects.filter(order_number="DEMO-ROUTE-001").first()
+    error = ""
+    if order is None:
+        error = "Chưa có đơn DEMO-ROUTE-001 trong SQLite."
+    if request.method == "POST":
+        raw_id = request.POST.get("fulfillment_id", "")
+        event = request.POST.get("event", "")
+        if not order or not raw_id.isdecimal():
+            messages.error(request, "Chưa có Fulfillment demo hợp lệ.")
+        elif not order.fulfillments.filter(pk=int(raw_id)).exists():
+            messages.error(request, "Không thể cập nhật Fulfillment ngoài đơn demo.")
+        else:
+            try:
+                output = advance_demo_fulfillment(
+                    int(raw_id), event, request.user
+                )
+            except RoutingError as exc:
+                messages.error(request, str(exc))
+            else:
+                messages.success(
+                    request, "Đã cập nhật TRẠNG THÁI GIẢ: "
+                    + output["previous"] + " → " + output["status"]
+                    + ". Không có API gửi thật."
+                )
+        return redirect("routing:demo_lifecycle")
+    cards = []
+    if order is not None:
+        for fulfillment in order.fulfillments.select_related("workshop").all():
+            shipment = getattr(fulfillment, "shipment", None)
+            events = list(ProviderRouteEvent.objects.filter(
+                route__item__fulfillment_link__fulfillment=fulfillment
+            ).order_by("-created_at", "-pk")[:30])
+            cards.append({
+                "fulfillment": fulfillment,
+                "actions": available_demo_events(fulfillment.production_status),
+                "shipment_code": shipment.tracking_code if shipment else "Chưa có",
+                "tracking_state": shipment.validation_status if shipment else "Không có",
+                "events": events, "event_count": len(events),
+            })
+    return render(request, "routing/demo_lifecycle.html", {
+        "cards": cards, "error": error,
     })
