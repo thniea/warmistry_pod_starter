@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from shopify_staging.models import ShopifyLineStaging
@@ -106,6 +106,12 @@ def assess_pilot_gates(line):
             failures.append("OVERRIDE phải khác nhà in Teeinblue.")
     if not line.fulfilled_sku.strip() or not line.variant_title.strip():
         failures.append("Thiếu SKU/variant nguồn.")
+    if plan and source and plan.routing_mode not in (StagingRoutingPlan.ORIGINAL, StagingRoutingPlan.OVERRIDE):
+        failures.append("Chế độ điều phối không hợp lệ.")
+    if latest and source and latest.verified_at < source.observed_at:
+        failures.append("Nhà in Product Base thay đổi sau lần xác minh nhà in gốc.")
+    if latest and snapshot and latest.snapshot_checked_at != snapshot.checked_at:
+        failures.append("Snapshot Shopify khác thời điểm nhân viên đã xác minh.")
     mapping = None
     if plan:
         mapping = ProviderProductMapping.objects.filter(
@@ -148,9 +154,20 @@ def assess_pilot_gates(line):
                 plan.assignment_version != source.version
                 or plan.original_provider != source.assigned_provider
             ))
-            or (plan and not mapping)
+            or not line.fulfilled_sku.strip() or not line.variant_title.strip()
+            or (source and plan and (
+                plan.routing_mode not in (StagingRoutingPlan.ORIGINAL, StagingRoutingPlan.OVERRIDE)
+                or (plan.routing_mode == StagingRoutingPlan.ORIGINAL
+                    and plan.selected_provider != source.assigned_provider)
+                or (plan.routing_mode == StagingRoutingPlan.OVERRIDE
+                    and plan.selected_provider == source.assigned_provider)
+            ))
+            or (plan and (not mapping or plan.mapping_id != (mapping.pk if mapping else None)))
             or (mapping and assess_mapping(mapping, plan.selected_provider)["status"] != "LOCAL_COMPLETE")
             or not latest or (latest and (
+                (source and latest.verified_at < source.observed_at)
+                or (snapshot and latest.snapshot_checked_at != snapshot.checked_at)
+                or
                 latest.source_state not in (
                     ProviderManualVerification.NOT_SENT,
                     ProviderManualVerification.CANCELLED,
@@ -186,7 +203,9 @@ def request_pilot_review(*, line_id, actor, rationale, confirmed):
         raise PilotGateError("Routing draft đã cũ. Hãy ghi nhận lại trước.")
     if PilotDispatchIntent.objects.filter(line=line).exists():
         raise PilotGateError("Dòng này đã có pilot intent. Không mở thêm để tránh trùng.")
-    if PilotDispatchIntent.objects.count() >= 2:
+    used_slots = set(PilotDispatchIntent.objects.values_list("slot_number", flat=True))
+    slot = next((n for n in (1, 2) if n not in used_slots), None)
+    if slot is None:
         raise PilotGateError("Đã đạt giới hạn 2 dòng pilot được phân bổ.")
     fingerprint = gate["fingerprint"]
     if not fingerprint:
@@ -194,12 +213,19 @@ def request_pilot_review(*, line_id, actor, rationale, confirmed):
     reference = "WARMISTRY-PILOT-" + hashlib.sha256(
         f"{line.pk}|{line.shopify_line_gid}|{fingerprint}".encode()
     ).hexdigest()[:24].upper()
-    intent = PilotDispatchIntent.objects.create(
-        line=line, route_fingerprint=fingerprint,
-        provider=gate["plan"].selected_provider,
-        mode=gate["plan"].routing_mode, rationale=text,
-        reference=reference, requested_by=actor,
-    )
+    try:
+        # Database UNIQUE(slot_number) prevents two concurrent requests
+        # from ever occupying the same slot.
+        with transaction.atomic():
+            intent = PilotDispatchIntent.objects.create(
+                line=line, slot_number=slot,
+                route_fingerprint=fingerprint,
+                provider=gate["plan"].selected_provider,
+                mode=gate["plan"].routing_mode, rationale=text,
+                reference=reference, requested_by=actor,
+            )
+    except IntegrityError as exc:
+        raise PilotGateError("Slot pilot đã được tiến trình khác sử dụng; tải lại trang.") from exc
     _log(intent, actor, "PILOT_REQUESTED", "Đăng ký một dòng pilot để rà soát; không gửi API.")
     return intent
 

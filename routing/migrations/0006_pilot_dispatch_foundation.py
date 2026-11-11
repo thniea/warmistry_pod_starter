@@ -15,6 +15,7 @@ class Migration(migrations.Migration):
             fields=[
                 ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
                 ("route_fingerprint", models.CharField(max_length=64)),
+                ("slot_number", models.PositiveSmallIntegerField(choices=[(1, "Pilot 1"), (2, "Pilot 2")], help_text="Hai slot lifetime; không tái sử dụng sau khi thu hồi.", unique=True)),
                 ("provider", models.CharField(choices=[("PRINTIFY", "Printify"), ("DREAMSHIP", "Dreamship"), ("PRINTWAY", "Printway")], max_length=20)),
                 ("mode", models.CharField(choices=[("ORIGINAL", "Giữ nhà in Teeinblue"), ("OVERRIDE", "Đổi nhà in")], max_length=12)),
                 ("status", models.CharField(choices=[("REQUESTED", "Nhân viên yêu cầu kiểm tra pilot"), ("REVIEWED_OFFLINE", "Chủ sở hữu đã rà soát nội bộ (chưa được gửi)"), ("REVOKED", "Thu hồi yêu cầu pilot")], default="REQUESTED", max_length=20)),

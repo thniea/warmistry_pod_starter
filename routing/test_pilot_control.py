@@ -159,6 +159,10 @@ class PilotWorkflowTests(TestCase):
                 with self.assertRaises(PilotGateError):
                     self.request(line)
         self.assertEqual(PilotDispatchIntent.objects.count(), 2)
+        self.assertEqual(
+            set(PilotDispatchIntent.objects.values_list("slot_number", flat=True)),
+            {1, 2},
+        )
 
     def test_staff_ui_no_network_no_sensitive_artwork(self):
         self.source()

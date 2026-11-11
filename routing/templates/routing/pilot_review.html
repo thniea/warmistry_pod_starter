@@ -42,7 +42,7 @@ small{font-size:12px;color:#647988}
 <section>
 <h2>1. Yêu cầu dành riêng một dòng pilot</h2>
 {% if status.intent %}
-<p class="ok"><b>{{ status.intent.reference }}</b> · Trạng thái: {{ status.intent.get_status_display }}<br>
+<p class="ok"><b>Slot {{ status.intent.slot_number }} — {{ status.intent.reference }}</b> · Trạng thái: {{ status.intent.get_status_display }}<br>
 Mã điều phối cố định: {{ status.intent.route_fingerprint|slice:":16" }}…<br>
 Nhà in: {{ status.intent.provider }} · Chế độ {{ status.intent.mode }}</p>
 {% else %}

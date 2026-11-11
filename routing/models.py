@@ -299,6 +299,10 @@ class PilotDispatchIntent(models.Model):
         related_name="pilot_intent",
     )
     route_fingerprint = models.CharField(max_length=64)
+    slot_number = models.PositiveSmallIntegerField(
+        unique=True, choices=[(1, "Pilot 1"), (2, "Pilot 2")],
+        help_text="Hai slot lifetime; không tái sử dụng sau khi thu hồi.",
+    )
     provider = models.CharField(max_length=20, choices=ProviderManualVerification.PROVIDER_CHOICES)
     mode = models.CharField(max_length=12, choices=StagingRoutingPlan.MODE_CHOICES)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=REQUESTED)
