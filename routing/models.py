@@ -276,3 +276,79 @@ class StagingRoutingEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+
+
+class PilotDispatchIntent(models.Model):
+    """A *non-sendable* one-off pilot allocation for one Shopify staging line.
+
+    This is explicitly not a manufacturing Order Create transaction.
+    Max two lifetime allocations prevent reopening a revoked slot to silently
+    send extra real orders. Production transport remains hard-disabled.
+    """
+    REQUESTED = "REQUESTED"
+    REVIEWED = "REVIEWED_OFFLINE"
+    REVOKED = "REVOKED"
+    STATUS_CHOICES = [
+        (REQUESTED, "Nhân viên yêu cầu kiểm tra pilot"),
+        (REVIEWED, "Chủ sở hữu đã rà soát nội bộ (chưa được gửi)"),
+        (REVOKED, "Thu hồi yêu cầu pilot"),
+    ]
+    line = models.OneToOneField(
+        "shopify_staging.ShopifyLineStaging", on_delete=models.PROTECT,
+        related_name="pilot_intent",
+    )
+    route_fingerprint = models.CharField(max_length=64)
+    provider = models.CharField(max_length=20, choices=ProviderManualVerification.PROVIDER_CHOICES)
+    mode = models.CharField(max_length=12, choices=StagingRoutingPlan.MODE_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=REQUESTED)
+    reference = models.CharField(max_length=80, unique=True)
+    rationale = models.CharField(max_length=200)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="pilot_intents_requested",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.PROTECT, related_name="pilot_intents_reviewed",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.reference}: {self.provider} [{self.status}]"
+
+
+class PilotDispatchReservation(models.Model):
+    """Unique offline idempotency slot. Never an external provider Order ID."""
+    RESERVED = "RESERVED_NO_NETWORK"
+    intent = models.OneToOneField(
+        PilotDispatchIntent, on_delete=models.PROTECT,
+        related_name="reservation",
+    )
+    line = models.OneToOneField(
+        "shopify_staging.ShopifyLineStaging", on_delete=models.PROTECT,
+        related_name="pilot_reservation",
+    )
+    idempotency_key = models.CharField(max_length=80, unique=True)
+    request_fingerprint = models.CharField(max_length=64)
+    status = models.CharField(max_length=32, default=RESERVED)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PilotDispatchEvent(models.Model):
+    """Append-only pilot evidence events with no customer address or print URL."""
+    intent = models.ForeignKey(
+        PilotDispatchIntent, on_delete=models.PROTECT,
+        related_name="events",
+    )
+    event_type = models.CharField(max_length=40)
+    description = models.CharField(max_length=220)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
