@@ -87,7 +87,6 @@ def build_production_readiness(order):
             } for code in PROVIDER_CODES],
         })
     blockers = [
-        ("TEEINBLUE_ASSIGNMENT", "Cần ghi nhận/đối chiếu nhà in Product Base theo từng dòng, không suy đoán từ SKU."),
         ("DISPATCH_OWNER", "Chưa chọn hệ thống duy nhất có quyền gửi sản xuất. Teeinblue vẫn có nút Confirm & Send."),
         ("ORIGINAL_PROVIDER", "Chưa có xác nhận độc lập rằng đơn chưa gửi hoặc đã dừng/hủy ở xưởng gốc."),
         ("PROVIDER_API", "Có quyền API không đồng nghĩa mã sản phẩm, hợp đồng tạo/hủy đơn và scopes đã kiểm chứng."),
@@ -95,6 +94,11 @@ def build_production_readiness(order):
         ("IDEMPOTENCY", "Chưa có production dispatch ledger, reconciliation khi timeout và chống gửi trùng xuyên hệ thống."),
         ("APPROVAL", "Chưa có owner approval độc lập, audit và webhook production."),
     ]
+    if any(not row["teeinblue_assigned_provider"] for row in rows):
+        blockers.insert(0, (
+            "TEEINBLUE_ASSIGNMENT",
+            "Có dòng chưa ghi nhận nhà in Product Base Teeinblue; không suy đoán từ SKU."
+        ))
     if state in ("FULFILLED", "FULFILLED_STAGING"):
         blockers.insert(0, ("ALREADY_FULFILLED", "Có dấu hiệu Fulfilled/tracking: tuyệt đối không gửi lại."))
     elif state != "STAFF_REVIEW":

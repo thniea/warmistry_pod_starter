@@ -130,6 +130,10 @@ def build_artwork_routing_review(order):
             if option["local_fields_complete"]
             and option["code"] != source_provider
         ]
+        original_local_complete = next(
+            (option["local_fields_complete"] for option in provider_choices
+             if option["code"] == source_provider), False
+        )
         blockers = []
         if state in ("FULFILLED", "FULFILLED_STAGING"):
             blockers.append("Shopify có tín hiệu Fulfilled/tracking: chặn đổi nhà in.")
@@ -152,8 +156,10 @@ def build_artwork_routing_review(order):
             blockers.append(
                 "Nhật ký nhân viên không thay thế xác minh độc lập việc hủy/dừng đơn ở nhà in gốc."
             )
-        if not local_candidates:
+        if chosen_mode == "OVERRIDE" and not local_candidates:
             blockers.append("Chưa có nhà in thay thế với đủ trường mapping nội bộ.")
+        if chosen_mode == "ORIGINAL" and not original_local_complete:
+            blockers.append("Mapping nhà in gốc chưa đủ trường nội bộ để đối chiếu.")
         blockers.append("Chưa có cơ chế gửi thật, kiểm soát trùng và xác nhận nhà in.")
         review_rows.append({
             "pk": line.pk, "product_title": line.product_title,
@@ -164,10 +170,7 @@ def build_artwork_routing_review(order):
             "latest_target": chosen_provider,
             "routing_mode": chosen_mode,
             "source_method": assigned.source_method if assigned else "",
-            "default_locally_complete": next(
-                (p["local_fields_complete"] for p in provider_choices
-                 if p["code"] == source_provider), False
-            ),
+            "default_locally_complete": original_local_complete,
             "local_candidates": local_candidates,
             "candidate_count": len(local_candidates),
             "blockers": blockers,
