@@ -167,6 +167,13 @@ def preview_teeinblue_order(*, order, teeinblue_id, persist=False, actor=None, s
     """One opt-in GET by numeric ID; persist sanitized evidence only if requested."""
     payload = fetch_order_detail(teeinblue_id, include_customization=True)
     normalized = normalize_order(payload)
+    # The detail endpoint may accept Teeinblue ID or Shopify platform ID.
+    # It must return one of those exact identifiers; never save unrelated data.
+    requested = str(teeinblue_id).strip()
+    if requested not in (normalized["teeinblue_order_id"], normalized["platform_order_id"]):
+        raise TeeinblueReconcileError(
+            "API trả về đơn có ID không khớp với ID vừa truy vấn. Không lưu."
+        )
     _assert_matches_shopify(normalized, order, shop_name)
     if persist:
         evidence, changed = save_verified_evidence(
