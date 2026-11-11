@@ -17,6 +17,8 @@ from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .artwork_routing_review import build_artwork_routing_review
+from .artwork_file_checks import ArtworkCheckForm, inspect_uploaded_artwork, ArtworkInspectionError
+from .routing_decision_engine import build_all_provider_decisions
 from .mapping_matrix import build_mapping_matrix
 from .mapping_quality import build_mapping_quality
 from .audit import build_batch_audit, write_batch_csv
@@ -306,4 +308,45 @@ def artwork_routing_review(request, order_id):
     report = build_artwork_routing_review(order)
     return render(request, "routing/artwork_routing_review.html", {
         "report": report,
+    })
+
+
+@staff_member_required
+def artwork_file_check(request, order_id, line_id):
+    """Staff-only upload/technical preflight; no saved file, no provider request.
+
+    POST is intentionally limited to reading an uploaded local file and rendering
+    a transient result. There are NO database writes, approval, or dispatch.
+    """
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    line = get_object_or_404(ShopifyLineStaging, pk=line_id, order_id=order.pk)
+    result = None
+    error = ""
+    if request.method == "POST":
+        form = ArtworkCheckForm(request.POST, request.FILES)
+        if form.is_valid():
+            values = form.cleaned_data
+            try:
+                result = inspect_uploaded_artwork(
+                    values["artwork"],
+                    values["target_width_mm"],
+                    values["target_height_mm"],
+                    values["min_dpi"],
+                )
+            except ArtworkInspectionError as exc:
+                error = str(exc)
+    else:
+        form = ArtworkCheckForm()
+    selected = form.cleaned_data.get("provider") if form.is_valid() else None
+    decisions = []
+    for candidate in build_all_provider_decisions(line):
+        if result is not None and candidate["provider"] == selected:
+            decisions.append(build_all_provider_decisions(line, result)[
+                {"PRINTIFY": 0, "DREAMSHIP": 1, "PRINTWAY": 2}[selected]
+            ])
+        else:
+            decisions.append(candidate)
+    return render(request, "routing/artwork_file_check.html", {
+        "order": order, "line": line, "form": form,
+        "result": result, "error": error, "decisions": decisions,
     })
