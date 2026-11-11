@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warmistry POD — Giữ / đổi nhà in</title>
+<style>
+:root{--navy:#123e54;--ink:#1b394c;--teal:#0b738b;--line:#d8e7ed;--bg:#f3f7f9}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 Arial,"Segoe UI",sans-serif}
+header{background:var(--navy);color:#fff;padding:25px max(20px,calc((100vw - 1070px)/2))}
+header h1{font-size:25px;margin:0}header p{margin:6px 0;color:#d0e7ef}
+main{max-width:1070px;margin:25px auto;padding:0 17px 45px}
+a{color:var(--teal)}
+.panel{background:white;border:1px solid var(--line);border-radius:10px;padding:20px;margin:15px 0}
+h2{font-size:19px;margin:0 0 13px}h3{font-size:15px}
+.notice{background:#fff0d6;padding:14px;border-radius:6px;margin:13px 0}
+.ok{background:#e6f4ec;padding:11px 14px;border-radius:6px}
+.error{background:#fde8e5;padding:11px 14px;border-radius:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:13px}
+.stat{background:#edf5f8;border:1px solid var(--line);padding:13px;border-radius:7px}
+.stat small{display:block;color:#607986}.stat strong{display:block;font-size:16px}
+label{font-weight:600;display:block;margin:9px 0 4px}
+select,input[type=text]{width:100%;padding:10px;border:1px solid #b3cbd7;border-radius:6px;background:white}
+button{border:none;border-radius:6px;background:var(--teal);color:#fff;padding:11px 16px;font:inherit;cursor:pointer}
+input[type=checkbox]{margin-right:8px}.choice{display:flex;gap:8px;align-items:center;margin:9px 0}
+.choice label{display:inline;font-weight:400}
+small{color:#637b89}li{margin:4px 0}
+.badge{background:#f8dfdd;padding:5px 8px;border-radius:5px;font-weight:bold;color:#8f403b}
+hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+</style></head><body>
+<header><h1>Giữ nguyên hoặc đổi nhà in — Warmistry POD</h1>
+<p>Nhà in gốc lấy từ Product Base Teeinblue, không tự chọn lại mọi đơn</p></header>
+<main>
+<p><a href="{% url 'routing:dashboard' %}">← Operations Dashboard</a> ·
+<a href="{% url 'routing:artwork_review' order.pk %}">Artwork & nhà in</a> ·
+<a href="{% url 'routing:staging_review' order.pk %}">Nhật ký đối soát</a></p>
+<section class="panel">
+<h2>{{ order.order_name }} · {{ line.product_title }}</h2>
+<div class="grid">
+<div class="stat"><small>SKU Teeinblue</small><strong>{{ line.fulfilled_sku|default:"Chưa có" }}</strong></div>
+<div class="stat"><small>Biến thể đặt mua</small><strong>{{ line.variant_title|default:"Chưa có" }}</strong></div>
+<div class="stat"><small>Trạng thái Shopify</small><strong>{{ evaluation.shopify_state }}</strong></div>
+<div class="stat"><small>Live Send</small><span class="badge">DISABLED</span></div>
+</div>
+<p class="notice"><b>Quy tắc nghiệp vụ:</b> nhà in đã gắn trong Teeinblue là lựa chọn mặc định. Chỉ sử dụng nhà in khác khi nhân viên chủ động chọn và ghi lý do. Đây là bản ghi nguồn và lựa chọn <b>nháp</b> trong Django, không bấm gửi/hủy đơn tại nhà in và không cập nhật Shopify.</p>
+{% for msg in messages %}<p class="ok">{{ msg }}</p>{% endfor %}
+</section>
+
+<section class="panel">
+<h2>1. Ghi nhận nhà in mặc định từ Teeinblue</h2>
+{% if evaluation.source %}
+<div class="ok"><b>{{ evaluation.source.assigned_provider }}</b> ·
+{{ evaluation.source.get_source_method_display }} ·
+Mã tham chiếu: {{ evaluation.source.source_reference }} · Phiên bản {{ evaluation.source.version }}.
+</div>
+{% else %}<p class="notice">Chưa đọc/xác minh được nhà in đã gắn trong Product Base. Không suy đoán từ SKU hoặc mapping is_default.</p>{% endif %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="record_source"/>
+<label for="id_assigned">Nhà in được gắn trong Teeinblue Product Base</label>
+<select id="id_assigned" name="assigned_provider" required>
+<option value="">Chọn sau khi kiểm tra Teeinblue</option>
+{% for code,name in providers %}
+<option value="{{ code }}" {% if evaluation.source_provider == code %}selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</select>
+<label for="id_source_ref">Mã tham chiếu Product Base / mã kiểm tra nội bộ</label>
+<input id="id_source_ref" type="text" name="source_reference" maxlength="120" required placeholder="Ví dụ PB-ORNAMENT-16301-2026" value="{% if evaluation.source %}{{ evaluation.source.source_reference }}{% endif %}"/>
+<p><small>Không nhập thông tin khách hàng, token, link file thiết kế hoặc URL. Hiện đây là xác nhận do nhân viên trực tiếp kiểm tra, chưa phải đồng bộ provider tự động bằng API Teeinblue.</small></p>
+<div class="choice"><input id="id_source_check" name="confirmed_source" type="checkbox" required/><label for="id_source_check">Tôi đã kiểm tra nhà in được gắn trong Teeinblue Product Base.</label></div>
+<button type="submit">Lưu nhà in gốc đã đối chiếu (không gửi đơn)</button>
+</form>
+</section>
+
+<section class="panel">
+<h2>2. Chọn giữ nguyên hoặc đổi nhà in</h2>
+<p><b>Phương án mặc định:</b> {% if evaluation.source_provider %}Giữ {{ evaluation.source_provider }}{% else %}Chưa biết nhà in gốc{% endif %}.
+{% if evaluation.plan %}<br><b>Lựa chọn nháp gần nhất:</b> {{ evaluation.plan.get_routing_mode_display }} · {{ evaluation.plan.selected_provider }} · {{ evaluation.plan.status }}{% endif %}</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="save_draft"/>
+<label for="id_mode">Chế độ điều phối</label>
+<select id="id_mode" name="routing_mode" required>
+<option value="ORIGINAL" {% if evaluation.mode == "ORIGINAL" %}selected{% endif %}>ORIGINAL — Giữ nhà in Teeinblue đã gắn</option>
+<option value="OVERRIDE" {% if evaluation.mode == "OVERRIDE" %}selected{% endif %}>OVERRIDE — Đổi sang nhà in khác</option>
+</select>
+<label for="id_selected">Chỉ chọn nhà in đích khi ở chế độ OVERRIDE</label>
+<select id="id_selected" name="selected_provider">
+<option value="">Giữ nguyên nhà in nguồn nếu chọn ORIGINAL</option>
+{% for code,name in providers %}<option value="{{ code }}" {% if evaluation.mode == "OVERRIDE" and evaluation.selected_provider == code %}selected{% endif %}>{{ name }}</option>{% endfor %}
+</select>
+<label for="id_reason">Lý do đổi nhà in (bắt buộc nếu OVERRIDE)</label>
+<input id="id_reason" type="text" name="reason" maxlength="250" placeholder="Ví dụ nhà in gốc tạm hết hàng, đã kiểm tra nhà in thay thế" value="{% if evaluation.plan and evaluation.mode == "OVERRIDE" %}{{ evaluation.plan.reason }}{% endif %}"/>
+<p><small>Có thể lưu lựa chọn nháp dù mapping chưa đầy đủ, nhưng không thể gửi đơn thật. Mọi thay đổi nhà in gốc đều khiến lựa chọn cũ phải được xác nhận lại.</small></p>
+<div class="choice"><input id="id_draft_check" type="checkbox" name="confirmed_draft" required/><label for="id_draft_check">Tôi hiểu đây chỉ là lựa chọn nháp, chưa phê duyệt gửi API.</label></div>
+<button type="submit" {% if not evaluation.source %}disabled{% endif %}>Lưu lựa chọn nhà in (không gửi đơn)</button>
+</form>
+</section>
+
+<section class="panel">
+<h2>3. Kết quả rà soát điều kiện</h2>
+<div class="grid">
+<div class="stat"><small>Nhà in gốc</small><strong>{{ evaluation.source_provider|default:"Chưa xác minh" }}</strong></div>
+<div class="stat"><small>Nhà in được chọn</small><strong>{{ evaluation.selected_provider|default:"Chưa chọn" }}</strong></div>
+<div class="stat"><small>Chế độ</small><strong>{{ evaluation.mode }}</strong></div>
+<div class="stat"><small>Mapping tương ứng</small><strong>{% if evaluation.mapping_review %}{{ evaluation.mapping_review.label }}{% else %}Chưa có{% endif %}</strong></div>
+</div>
+<h3>Điều kiện chưa đạt / phải xác minh</h3>
+<ul>{% for issue in evaluation.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+<p class="notice"><b>Chưa có chức năng gửi thật.</b> Không dùng đơn cũ đã có Fulfilled/tracking để thử gửi lại. Hai luồng Teeinblue Confirm & Send và Warmistry API không được cùng xử lý một đơn.</p>
+</section>
+<section class="panel">
+<h2>4. Lịch sử điều phối</h2>
+<ul>{% for event in events %}
+<li>{{ event.created_at|date:"d/m/Y H:i" }} · <b>{{ event.event_type }}</b> ·
+{{ event.original_provider }}{% if event.selected_provider %} → {{ event.selected_provider }}{% endif %} · {{ event.description }}</li>
+{% empty %}<li>Chưa có lịch sử điều phối.</li>{% endfor %}</ul>
+</section>
+</main></body></html>

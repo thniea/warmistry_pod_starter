@@ -95,6 +95,7 @@ Mỗi nhóm SKU + biến thể + nhà in chỉ cần thiết lập và xác minh
 <p>Hệ thống chỉ lưu biên bản nhân viên. <strong>Không có nút gửi đơn thật</strong> trong trang này.</p>
 {% for row in lines %}
 <fieldset><legend><strong>Dòng #{{ row.line.id }} — {{ row.line.product_title }}</strong></legend>
+<p><a href="{% url 'routing:staging_routing_choice' order.pk row.line.pk %}"><strong>Ghi nhận nhà in Teeinblue / Giữ nguyên hoặc đổi nhà in (nháp)</strong></a></p>
 <p>Số lượng: {{ row.line.quantity }} |
 SKU Teeinblue: {{ row.line.fulfilled_sku|default:"Chưa có" }} |
 Link thiết kế: {% if row.line.design_url %}Có{% else %}Chưa có{% endif %}</p>
@@ -110,9 +111,9 @@ Người xác nhận: {{ row.verification.verified_by.username }} · {{ row.veri
 <select name="original_provider" required>
 <option value="">Chọn nhà in đã xác minh</option>
 {% for code, name in providers %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
-</select></div><div><label>Nhà in muốn chuyển</label>
+</select></div><div><label>Nhà in muốn xử lý (có thể giữ nguyên nhà in gốc)</label>
 <select name="requested_provider" required>
-<option value="">Chọn nhà in thay thế</option>
+<option value="">Giữ nguyên hoặc chọn nhà in khác</option>
 {% for code, name in providers %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
 </select></div></div>
 <label>Tình trạng thực tế tại nhà in gốc</label>
