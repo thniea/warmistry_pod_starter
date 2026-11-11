@@ -185,3 +185,94 @@ class ProviderManualVerification(models.Model):
 
     def __str__(self):
         return f"{self.line.order.order_name} – {self.source_state}"
+
+
+
+class TeeinblueProviderAssignment(models.Model):
+    """Explicit per-order-line Product Base printer, not inferred from SKU.
+
+    STAFF_PRODUCT_BASE means operator checked Teeinblue; not API-proof.
+    TEEINBLUE_API is reserved for a future verified read adapter.
+    A newer assignment invalidates any existing staging routing plan.
+    """
+    STAFF_PRODUCT_BASE = "STAFF_PRODUCT_BASE"
+    TEEINBLUE_API = "TEEINBLUE_API"
+    SOURCE_CHOICES = [
+        (STAFF_PRODUCT_BASE, "Nhân viên đối chiếu Product Base trên Teeinblue"),
+        (TEEINBLUE_API, "Đọc trực tiếp API Teeinblue đã xác minh"),
+    ]
+    PROVIDER_CHOICES = ProviderManualVerification.PROVIDER_CHOICES
+    line = models.OneToOneField(
+        "shopify_staging.ShopifyLineStaging",
+        on_delete=models.PROTECT,
+        related_name="teeinblue_assignment",
+    )
+    assigned_provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES)
+    source_method = models.CharField(max_length=32, choices=SOURCE_CHOICES)
+    source_reference = models.CharField(
+        max_length=120,
+        help_text="Product Base ID hoặc mã tham chiếu nội bộ; không ghi thông tin khách.",
+    )
+    version = models.PositiveIntegerField(default=1)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        null=True, blank=True,
+    )
+    observed_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.line_id}: {self.assigned_provider} ({self.source_method})"
+
+
+class StagingRoutingPlan(models.Model):
+    """One *draft*, never-sent routing selection per Shopify staging line."""
+    ORIGINAL = "ORIGINAL"
+    OVERRIDE = "OVERRIDE"
+    MODE_CHOICES = [
+        (ORIGINAL, "Giữ nhà in Teeinblue"),
+        (OVERRIDE, "Đổi nhà in"),
+    ]
+    DRAFT = "DRAFT"
+    STALE = "STALE"
+    STATUS_CHOICES = [
+        (DRAFT, "Lựa chọn nháp – chưa gửi"),
+        (STALE, "Đã thay đổi thông tin nguồn – cần chọn lại"),
+    ]
+    line = models.OneToOneField(
+        "shopify_staging.ShopifyLineStaging",
+        on_delete=models.PROTECT,
+        related_name="routing_plan",
+    )
+    original_provider = models.CharField(max_length=20, choices=TeeinblueProviderAssignment.PROVIDER_CHOICES)
+    selected_provider = models.CharField(max_length=20, choices=TeeinblueProviderAssignment.PROVIDER_CHOICES)
+    routing_mode = models.CharField(max_length=12, choices=MODE_CHOICES)
+    assignment_version = models.PositiveIntegerField()
+    mapping = models.ForeignKey(
+        ProviderProductMapping, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="staging_routing_plans",
+    )
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=DRAFT)
+    reason = models.CharField(max_length=250, blank=True)
+    selected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.line_id}: {self.original_provider} → {self.selected_provider} ({self.status})"
+
+
+class StagingRoutingEvent(models.Model):
+    """Append-only audit of source assignment and draft routing decisions."""
+    line = models.ForeignKey(
+        "shopify_staging.ShopifyLineStaging",
+        on_delete=models.PROTECT,
+        related_name="staging_routing_events",
+    )
+    event_type = models.CharField(max_length=40)
+    original_provider = models.CharField(max_length=20, blank=True)
+    selected_provider = models.CharField(max_length=20, blank=True)
+    description = models.CharField(max_length=250, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
