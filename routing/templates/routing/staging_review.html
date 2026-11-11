@@ -52,7 +52,7 @@ Nhà in đang chọn: <b>{{ entry.target|default:"Chưa có lựa chọn" }}</b>
 {% empty %}
 <p class="warn">Đơn chưa có dòng hàng Shopify đồng bộ nên chưa thể mở điều phối.</p>
 {% endfor %}
-<p class="warn"><b>Chưa có nút gửi sản xuất thật.</b> Đơn đã Fulfilled/tracking (như {{ order.order_name }}) chỉ được xem và đối soát; không thể tạo lựa chọn gửi lại.</p>
+<p class="warn"><b>Chưa có nút gửi sản xuất thật.</b> Khi Shopify đã có tín hiệu Fulfilled/tracking, hệ thống chỉ cho đối soát và không cho lưu lựa chọn gửi lại.</p>
 </section>
 <div class="panel"><h2>Trạng thái Shopify</h2>
 {% if snapshot %}
