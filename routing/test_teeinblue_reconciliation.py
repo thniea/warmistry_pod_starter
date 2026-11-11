@@ -224,3 +224,38 @@ class SellerReconciliationTests(TestCase):
             self.assertNotContains(page, "54555013")
         stage = self.client.get(reverse("routing:staging_review", args=[self.order.pk]))
         self.assertContains(stage, url)
+
+
+    def test_teeinblue_fulfilled_blocks_pilot_even_if_shopify_unfulfilled(self):
+        from routing.pilot_control import assess_pilot_gates, request_pilot_review, PilotGateError
+        from routing.production_readiness import build_production_readiness
+        from routing.staging_routing import record_teeinblue_assigned_provider, save_staging_routing_draft
+        normalized = normalize_order(dict(ORDER, fulfillment_status="fulfilled"))
+        save_verified_evidence(
+            order_id=self.order.pk, normalized=normalized,
+            actor=self.staff, shop_name="demo.myshopify.com",
+        )
+        record_teeinblue_assigned_provider(
+            line_id=self.line.pk, provider_code="PRINTIFY",
+            source_reference="PRODUCT-BASE-16301",
+            actor=self.staff, confirmed=True,
+        )
+        save_staging_routing_draft(
+            line_id=self.line.pk, mode="ORIGINAL", selected_provider="",
+            reason="", actor=self.staff, confirmed=True,
+        )
+        gate = assess_pilot_gates(self.line)
+        self.assertTrue(gate["hard_blocked"])
+        self.assertFalse(gate["can_send"])
+        self.assertTrue(any("Teeinblue Seller API" in item for item in gate["issues"]))
+        with self.assertRaises(PilotGateError):
+            request_pilot_review(
+                line_id=self.line.pk, actor=self.staff,
+                rationale="Kiểm tra trạng thái nhưng không gửi đơn",
+                confirmed=True,
+            )
+        readiness = build_production_readiness(self.order)
+        self.assertTrue(readiness["teeinblue_reconciled"])
+        self.assertEqual(readiness["teeinblue_seller_fulfillment"], "fulfilled")
+        self.assertIn("TEEINBLUE_FULFILLED", [x["code"] for x in readiness["blockers"]])
+        self.assertFalse(PilotDispatchIntent.objects.exists())
