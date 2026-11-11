@@ -181,7 +181,11 @@ class SellerReconciliationTests(TestCase):
                 actor=self.guest, shop_name="demo.myshopify.com",
             )
 
+    @patch.dict(os.environ, {"SHOPIFY_SHOP": "demo.myshopify.com"})
     def test_staff_web_ui_no_get_network_and_csrf(self):
+        # Real developers have different SHOPIFY_SHOP in their .env.
+        # Keep the fixture shop deterministic without disabling the
+        # runtime's important cross-store validation.
         url = reverse("routing:teeinblue_reconcile", args=[self.order.pk])
         self.assertEqual(self.client.get(url).status_code, 302)
         self.client.force_login(self.guest)
@@ -210,6 +214,22 @@ class SellerReconciliationTests(TestCase):
         strict = Client(enforce_csrf_checks=True)
         strict.force_login(self.staff)
         self.assertEqual(strict.post(url, {"action": "search"}).status_code, 403)
+
+    @patch.dict(os.environ, {"SHOPIFY_SHOP": "different-store.myshopify.com"})
+    def test_staff_web_ui_rejects_cross_store_evidence(self):
+        # A real SHOPIFY_SHOP mismatch must still fail closed, even if
+        # the synthetic order ID, display name and token otherwise match.
+        self.client.force_login(self.staff)
+        url = reverse("routing:teeinblue_reconcile", args=[self.order.pk])
+        with patch("routing.teeinblue_reconciliation.fetch_order_detail", return_value=ORDER):
+            res = self.client.post(url, {
+                "action": "save", "teeinblue_id": "54555012",
+                "explicit_save": "yes",
+            })
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Đơn thuộc shop khác Shopify đang cấu hình")
+        self.assertFalse(TeeinblueOrderReconciliation.objects.exists())
+        self.assertFalse(TeeinblueReconciliationEvent.objects.exists())
 
     def test_search_filters_by_shopify_id_and_link_visible(self):
         self.client.force_login(self.staff)
