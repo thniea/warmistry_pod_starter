@@ -1,0 +1,69 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warmistry POD – API Connections</title><style>
+:root{--navy:#123e54;--teal:#0b7189;--line:#dce7ed;--ink:#1c3444}
+*{box-sizing:border-box}body{font:14px/1.55 Arial,"Segoe UI",sans-serif;background:#f3f7f9;margin:0;color:var(--ink)}
+header{background:var(--navy);padding:24px max(18px,calc((100vw - 1130px)/2));color:white}
+header h1{font-size:26px;margin:0}header p{margin:4px 0;color:#cfe5ef}
+main{max-width:1130px;margin:24px auto 50px;padding:0 16px}a{color:var(--teal)}
+.panel{background:white;border:1px solid var(--line);padding:21px;border-radius:10px;margin:16px 0}
+h2{font-size:19px;margin:0 0 11px}.notice{padding:13px;background:#fff0d5;border-radius:7px;color:#765022}
+.ok{padding:13px;background:#e6f3eb;border-radius:7px;color:#276542}
+.fail{padding:13px;background:#fce6e3;border-radius:7px;color:#943f38}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.provider{border:1px solid var(--line);border-radius:9px;padding:17px;background:#fafcfd}
+.provider h3{margin:0 0 5px;font-size:18px}.muted{font-size:12px;color:#607987}
+label{display:block;font-weight:bold;margin:9px 0 5px}
+input{width:100%;padding:10px;border:1px solid #b3cbd5;border-radius:6px}
+button{padding:10px 15px;border:0;border-radius:6px;background:var(--teal);color:white;font:inherit;cursor:pointer}
+.status{display:inline-block;border-radius:5px;background:#edf2f5;padding:5px 8px;font-size:12px;font-weight:bold}
+ul{padding-left:20px}li{margin:5px 0}
+</style></head><body>
+<header><h1>API Connection Center – Warmistry POD</h1>
+<p>Kiểm tra kết nối chỉ đọc · Chỉ chạy khi nhân viên bấm thử · Không gửi đơn thật</p></header>
+<main><p><a href="{% url 'routing:dashboard' %}">← Operations Dashboard</a> · <a href="{% url 'routing:pilot_center' %}">Controlled Pilot</a></p>
+<section class="panel">
+<h2>1. Trạng thái cấu hình local</h2>
+<p class="notice"><strong>API key đã có ≠ kết nối được, có quyền Create Order hoặc nhà in phù hợp.</strong>
+Các ô trạng thái phía dưới chỉ cho biết biến môi trường có tồn tại. Nút thử bên dưới thực hiện duy nhất một GET tới endpoint nhà cung cấp. Chưa có lệnh POST/DELETE sản xuất, tracking, email hoặc ghi database.</p>
+{% if checked %}
+<div class="{% if result %}ok{% else %}fail{% endif %}" role="status">
+<strong>{{ checked }} — {% if result %}Kiểm tra GET hoàn thành{% else %}Kiểm tra chưa thành công{% endif %}</strong>
+{% if result %}<p>{{ result.summary }}</p><p>{{ result.metadata }}</p>
+<p><b>Không chứng minh quyền gửi sản xuất hoặc tương thích sản phẩm.</b></p>
+{% else %}<p>{{ error }}</p>{% endif %}
+</div>
+{% endif %}
+</section>
+<section class="panel"><h2>2. Kiểm tra từng kết nối</h2>
+<div class="grid">
+{% for item in connections %}
+<div class="provider"><h3>{{ item.provider }}</h3>
+<p><span class="status">{% if item.configured_locally %}LOCAL CONFIG PRESENT{% else %}NOT CONFIGURED{% endif %}</span></p>
+<p class="muted">Cấu hình: {{ item.variables }}</p>
+{% if item.has_live_check %}
+<form method="post" action="{% url 'routing:api_connections' %}">
+{% csrf_token %}
+<input type="hidden" name="provider" value="{{ item.code }}">
+{% if item.code == "TEEINBLUE" %}
+<label for="id_order_ref">Mã đơn Teeinblue cần kiểm tra (không nhập dữ liệu khách)</label>
+<input id="id_order_ref" type="text" name="order_ref" maxlength="65" pattern="[A-Za-z0-9#_-]+" required placeholder="Ví dụ WIT...">
+<p class="muted">Cần cấu hình endpoint Seller API đã xác minh; chỉ trả tóm tắt cấu trúc, không hiển thị JSON khách hàng.</p>
+{% endif %}
+<button type="submit">Thử kết nối GET — không gửi đơn</button>
+</form>
+{% else %}
+<p class="muted">Shopify Staging có công cụ đồng bộ/đối soát riêng. Trang này không gọi Shopify API.</p>
+{% endif %}
+</div>
+{% endfor %}
+</div></section>
+<section class="panel"><h2>3. Điều kiện trước khi sản xuất thật</h2>
+<ul>
+<li>Teeinblue vẫn là nguồn thiết kế và nhà in gốc; nhân viên phải xác minh đúng Product Base, không suy đoán từ SKU.</li>
+<li>Luồng mặc định ORIGINAL giữ nhà in Teeinblue; OVERRIDE chỉ dùng khi nhân viên chủ động thay đổi.</li>
+<li>Đơn kinh doanh thông thường vẫn gửi qua Teeinblue. Đơn pilot Warmistry phải chứng minh chưa gửi bằng Teeinblue.</li>
+<li>Trước khi tạo đơn thật cần xác minh catalog, vùng in, file, giá vận chuyển, quyền API và cách xử lý timeout/gửi trùng.</li>
+<li><strong>Đặc biệt:</strong> Printify có thể tự duyệt đơn theo cấu hình shop; phải kiểm tra chế độ Manual trước khi thử Create Order.</li>
+</ul>
+<p class="notice">LIVE SEND DISABLED — kiểm tra GET không làm thay đổi khóa này.</p>
+</section></main></body></html>
