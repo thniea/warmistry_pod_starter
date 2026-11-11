@@ -195,3 +195,22 @@ class PilotWorkflowTests(TestCase):
         strict = Client(enforce_csrf_checks=True)
         strict.force_login(self.owner)
         self.assertEqual(strict.post(url, {"action": "revoke"}).status_code, 403)
+
+
+    def test_staff_pilot_center_and_offline_cli_do_not_mutate_data(self):
+        from io import StringIO
+        from django.core.management import call_command
+        url = reverse("routing:pilot_center")
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.staff)
+        with patch("requests.get") as get, patch("requests.post") as post:
+            page = self.client.get(url)
+            output = StringIO()
+            call_command("pilot_audit", stdout=output)
+            get.assert_not_called()
+            post.assert_not_called()
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Controlled Pilot")
+        self.assertContains(page, "0/2")
+        self.assertIn("LIVE SEND DISABLED", output.getvalue())
+        self.assertFalse(PilotDispatchIntent.objects.exists())
