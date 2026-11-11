@@ -13,11 +13,15 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
 from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
-from .models import ProviderManualVerification
+from .models import ProviderManualVerification, PilotDispatchIntent, PilotDispatchReservation
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .artwork_routing_review import build_artwork_routing_review
 from .production_readiness import build_production_readiness
+from .pilot_control import (
+    PilotGateError, request_pilot_review, review_pilot_offline,
+    reserve_pilot_offline, revoke_pilot, pilot_status,
+)
 from .staging_routing import (
     record_teeinblue_assigned_provider, save_staging_routing_draft,
     evaluate_staging_routing_line, StagingRoutingError,
@@ -409,4 +413,55 @@ def staging_routing_choice(request, order_id, line_id):
         "order": order, "line": line, "evaluation": evaluation,
         "providers": ProviderManualVerification.PROVIDER_CHOICES,
         "events": list(line.staging_routing_events.select_related("actor").all()[:30]),
+    })
+
+
+
+@staff_member_required
+def pilot_review(request, order_id, line_id):
+    """Explicit 2-line pilot approval and idempotency workflow; offline only."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    line = get_object_or_404(ShopifyLineStaging, pk=line_id, order_id=order.pk)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "request":
+                request_pilot_review(
+                    line_id=line.pk, actor=request.user,
+                    rationale=request.POST.get("rationale", ""),
+                    confirmed=request.POST.get("confirmed_request") == "on",
+                )
+                messages.success(request, "Đã yêu cầu pilot để rà soát nội bộ; chưa gửi đơn.")
+            elif action == "review":
+                intent = get_object_or_404(PilotDispatchIntent, line=line)
+                review_pilot_offline(
+                    intent_id=intent.pk, actor=request.user,
+                    confirmed=request.POST.get("confirmed_review") == "on",
+                )
+                messages.success(request, "Owner đã rà soát OFFLINE. Chưa duyệt sản xuất.")
+            elif action == "reserve":
+                intent = get_object_or_404(PilotDispatchIntent, line=line)
+                _, created = reserve_pilot_offline(
+                    intent_id=intent.pk, actor=request.user,
+                    confirmed=request.POST.get("confirmed_reserve") == "on",
+                )
+                messages.success(request, (
+                    "Đã tạo mã chống trùng OFFLINE, không gửi API."
+                    if created else "Đã có mã chống trùng; không tạo thêm."
+                ))
+            elif action == "revoke":
+                intent = get_object_or_404(PilotDispatchIntent, line=line)
+                revoke_pilot(intent_id=intent.pk, actor=request.user)
+                messages.success(request, "Đã thu hồi; không tái sử dụng slot pilot.")
+            else:
+                raise PilotGateError("Tác vụ pilot không hợp lệ.")
+        except PilotGateError as exc:
+            messages.error(request, str(exc))
+        return redirect("routing:pilot_review", order_id=order.pk, line_id=line.pk)
+    status = pilot_status(line)
+    if status["has_reservation"]:
+        status["reservation"] = PilotDispatchReservation.objects.get(line=line)
+    return render(request, "routing/pilot_review.html", {
+        "order": order, "line": line, "status": status,
+        "events": list(status["intent"].events.all()[:30]) if status["intent"] else [],
     })

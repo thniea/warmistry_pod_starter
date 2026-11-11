@@ -4,6 +4,7 @@ from .models import (
     ProviderDispatchAttempt, ProviderProductMapping,
     ProviderRoute, ProviderRouteEvent, ProviderManualVerification,
     TeeinblueProviderAssignment, StagingRoutingPlan, StagingRoutingEvent,
+    PilotDispatchIntent, PilotDispatchReservation, PilotDispatchEvent,
 )
 
 
@@ -129,5 +130,38 @@ class StagingRoutingEventAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+
+@admin.register(PilotDispatchIntent)
+class PilotDispatchIntentAdmin(admin.ModelAdmin):
+    list_display = ("reference", "line", "mode", "provider", "status", "created_at")
+    list_filter = ("status", "provider", "mode")
+    search_fields = ("reference", "line__order__order_name")
+    readonly_fields = [field.name for field in PilotDispatchIntent._meta.fields]
+    def has_add_permission(self, request):
+        return False
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PilotDispatchReservation)
+class PilotDispatchReservationAdmin(admin.ModelAdmin):
+    list_display = ("idempotency_key", "line", "status", "created_at")
+    readonly_fields = [field.name for field in PilotDispatchReservation._meta.fields]
+    def has_add_permission(self, request):
+        return False
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PilotDispatchEvent)
+class PilotDispatchEventAdmin(admin.ModelAdmin):
+    list_display = ("event_type", "intent", "actor", "created_at")
+    readonly_fields = [field.name for field in PilotDispatchEvent._meta.fields]
+    def has_add_permission(self, request):
+        return False
     def has_delete_permission(self, request, obj=None):
         return False
