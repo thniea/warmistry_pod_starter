@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warmistry POD – Production Readiness</title>
+<style>
+*{box-sizing:border-box}body{font:14px/1.5 "Segoe UI",Arial,sans-serif;color:#19394b;background:#f3f7f9;margin:0}
+header{background:#123e54;color:white;padding:24px max(20px,calc((100vw - 1160px)/2))}
+h1{font-size:25px;margin:0}header p{color:#d4e7ef}
+main{max-width:1160px;margin:22px auto;padding:0 16px 45px}a{color:#096e86}
+section{border:1px solid #dce8ee;background:white;padding:20px;border-radius:9px;margin-bottom:17px}
+h2{font-size:19px;margin:0 0 13px}.warning{padding:13px;background:#fff0d5;border-radius:7px;color:#754b20}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:11px}
+.card{border:1px solid #dce8ee;background:#f5fafb;border-radius:8px;padding:14px}
+.card b{display:block}.muted{font-size:12px;color:#627988}
+.badge{display:inline-block;padding:5px 8px;border-radius:5px;font-size:12px;background:#fce2df;color:#933e36;font-weight:bold}
+table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #dce8ee;text-align:left;padding:10px}th{background:#e9f3f7;font-size:12px}
+.scroll{overflow:auto}ul{padding-left:20px}li{margin:6px 0}
+</style></head>
+<body><header><h1>Production Readiness – Warmistry POD</h1>
+<p>Đơn {{ report.order_name }} · chỉ đọc dữ liệu local · tuyệt đối chưa gửi đơn thật</p></header>
+<main>
+<p><a href="{% url 'routing:dashboard' %}">← Dashboard</a> ·
+<a href="{% url 'routing:artwork_review' report.order_id %}">Artwork & nhà in</a> ·
+<a href="{% url 'routing:staging_review' report.order_id %}">Xác minh xưởng gốc</a></p>
+<section><h2>Trạng thái tổng hợp</h2>
+<div class="grid">
+<div class="card"><span class="muted">Shopify</span><b>{{ report.state_label }}</b></div>
+<div class="card"><span class="muted">Số dòng hàng</span><b>{{ report.line_count }}</b></div>
+<div class="card"><span class="muted">Điều kiện còn chặn</span><b>{{ report.blockers|length }}</b></div>
+<div class="card"><span class="muted">Production</span><b><span class="badge">LIVE SEND LOCKED</span></b></div>
+</div>
+<p class="warning"><strong>Chính sách hiện tại do chủ dự án cung cấp:</strong> Teeinblue yêu cầu nhân viên nhấn xác nhận trước khi gửi. Điều này không chứng minh một đơn cụ thể chưa được gửi thủ công. Warmistry và Teeinblue không được cùng gửi một đơn cho hai nhà in.</p>
+</section>
+<section><h2>1. Trạng thái cấu hình API trên máy</h2>
+<p class="muted">Chỉ kiểm tra biến cấu hình có hay không, KHÔNG gọi nhà in và KHÔNG xác nhận quyền token. Không hiển thị khóa bí mật.</p>
+<div class="grid">{% for c in report.connector_inventory %}
+<div class="card">
+<b>{{ c.provider }}</b>
+<p>{% if c.configured_locally %}Đã thấy biến cấu hình local{% else %}Chưa có đủ biến cấu hình local{% endif %}</p>
+<p class="muted">{{ c.variables }}</p>
+<span class="badge">Chưa xác thực API / Write locked</span>
+</div>{% endfor %}</div></section>
+<section><h2>2. Điều kiện bắt buộc trước khi Go-Live</h2>
+<ul>{% for gate in report.blockers %}
+<li><strong>{{ gate.code }}</strong> — {{ gate.detail }}</li>
+{% endfor %}</ul>
+</section>
+<section><h2>3. Đối chiếu theo từng dòng Shopify</h2>
+<div class="scroll"><table>
+<thead><tr><th>SKU / Biến thể</th><th>Xưởng gốc ghi nhận</th><th>Printify</th><th>Dreamship</th><th>Printway</th></tr></thead>
+<tbody>{% for item in report.lines %}
+<tr>
+<td><strong>{{ item.sku|default:"Thiếu SKU" }}</strong><br>{{ item.variant|default:"Thiếu variant" }}</td>
+<td>{{ item.original_provider|default:"Chưa có" }}<br><span class="muted">{{ item.source_state_recorded }} — chưa xác minh bằng API</span></td>
+{% for m in item.mappings %}<td>{{ m.quality }}</td>{% endfor %}
+</tr>{% empty %}<tr><td colspan="5">Chưa có dòng Shopify đồng bộ.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section><h2>4. Tiêu chí triển khai production</h2>
+<p>Chỉ cho phép phê duyệt thật khi đã xác minh API, tắt hoặc phân quyền một nguồn gửi duy nhất, có dispatch ledger chống trùng, xác nhận dừng xưởng gốc, file print-ready, webhook có xác thực và owner approval. Trang này là bản rà soát, không có nút gửi đơn.</p>
+</section>
+</main></body></html>
