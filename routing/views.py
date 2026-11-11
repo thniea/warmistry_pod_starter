@@ -17,6 +17,7 @@ from .models import ProviderManualVerification
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .artwork_routing_review import build_artwork_routing_review
+from .production_readiness import build_production_readiness
 from .artwork_file_checks import ArtworkCheckForm, inspect_uploaded_artwork, ArtworkInspectionError
 from .routing_decision_engine import build_all_provider_decisions
 from .mapping_matrix import build_mapping_matrix
@@ -349,4 +350,14 @@ def artwork_file_check(request, order_id, line_id):
     return render(request, "routing/artwork_file_check.html", {
         "order": order, "line": line, "form": form,
         "result": result, "error": error, "decisions": decisions,
+    })
+
+
+@staff_member_required
+@require_GET
+def production_readiness_review(request, order_id):
+    """Fail-closed production gate — never approves or calls an API."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    return render(request, "routing/production_readiness.html", {
+        "report": build_production_readiness(order),
     })

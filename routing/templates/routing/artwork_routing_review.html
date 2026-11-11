@@ -36,7 +36,8 @@ hr{border:0;border-top:1px solid var(--border);margin:17px 0}
 <nav>
 <a href="{% url 'routing:dashboard' %}">← Operations Dashboard</a>
 <a href="{% url 'routing:staging_review' report.order.pk %}">Đối soát Shopify</a>
-<a href="{% url 'routing:mapping_matrix' %}">Ma trận mapping</a>
+<a href="{% url 'routing:mapping_matrix' %}">Ma trận mapping</a> ·
+<a href="{% url 'routing:production_readiness' report.order.pk %}">Production Readiness</a>
 </nav>
 <section class="panel">
 <h2>Tình trạng kiểm tra</h2>
