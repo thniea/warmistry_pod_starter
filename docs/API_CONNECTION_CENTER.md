@@ -31,7 +31,7 @@ remain hard-disabled.
 
 CLI (opt-in, not executed by automated QA):
 
-    python manage.py check_dreamship
+    python manage.py check_dreamship_connection
 
 Visit Dashboard > API Connections (GET). Normal orders continue through
 Teeinblue. Only 1-2 new, explicitly isolated pilot lines could eventually

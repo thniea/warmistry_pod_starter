@@ -72,7 +72,7 @@ class DreamshipReadProbeTests(SimpleTestCase):
     def test_check_dreamship_command_has_no_token_in_output(self, get):
         get.return_value = response([{"secret": "SECRET-DREAMSHIP"}])
         output = StringIO()
-        call_command("check_dreamship", stdout=output)
+        call_command("check_dreamship_connection", stdout=output)
         self.assertIn("READ ENDPOINT OK", output.getvalue())
         self.assertNotIn("SECRET-DREAMSHIP", output.getvalue())
 
