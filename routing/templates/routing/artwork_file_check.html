@@ -1,0 +1,48 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Warmistry POD – Artwork Technical Check</title>
+<style>
+body{font:14px/1.5 "Segoe UI",Arial,sans-serif;background:#f3f7f9;color:#183b50;margin:0}
+header{background:#123e54;color:white;padding:25px max(20px,calc((100vw - 1100px)/2))}
+header h1{margin:0 0 5px;font-size:24px}main{max-width:1100px;margin:24px auto;padding:0 16px}
+a{color:#096f89}.box{background:white;border:1px solid #d6e4eb;border-radius:9px;margin:16px 0;padding:20px}
+h2{font-size:18px;margin:0 0 12px}.warn{background:#fff0d5;border-radius:6px;padding:13px}
+.error{background:#fee4e2;color:#8d302d;padding:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:13px}
+.grid>div{border:1px solid #dce8ee;background:#f6fafb;border-radius:7px;padding:13px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;align-items:end}
+label{display:block;font-weight:bold;margin-bottom:5px}input,select{padding:10px;width:100%;box-sizing:border-box;border:1px solid #bed1db;border-radius:6px}
+button{background:#096f89;color:white;border:none;padding:11px 17px;border-radius:6px;cursor:pointer}
+small{color:#657c8b}summary{cursor:pointer;font-weight:bold}ul{padding-left:20px}li{margin:5px 0}
+</style></head><body>
+<header><h1>Artwork Technical Check</h1><p>Warmistry POD · Đọc file local · Chỉ kiểm tra kỹ thuật cơ bản</p></header>
+<main><p><a href="{% url 'routing:artwork_review' order.pk %}">← Artwork & nhà in</a> · <a href="{% url 'routing:dashboard' %}">Dashboard</a></p>
+<section class="box"><h2>{{ order.order_name }} · {{ line.product_title }}</h2>
+<p>SKU {{ line.fulfilled_sku|default:"Chưa có" }} · {{ line.variant_title|default:"Chưa có" }} · SL {{ line.quantity }}</p>
+<p class="warn"><b>Không phải xác minh print-ready.</b> Chiều rộng, chiều cao và DPI do bạn nhập là ngưỡng tham chiếu, chưa phải tiêu chuẩn được nhà in chấp thuận. Không tải link Teeinblue, không lưu file lâu dài, không gửi đơn. Django có thể dùng file tạm trong lúc xử lý upload.</p></section>
+<section class="box"><h2>1. Tải file và nhập ngưỡng kỹ thuật tham chiếu</h2>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<div><label for="{{ form.artwork.id_for_label }}">{{ form.artwork.label }}</label>{{ form.artwork }}{{ form.artwork.errors }}</div>
+<div><label for="{{ form.provider.id_for_label }}">Nhà in đối chiếu</label>{{ form.provider }}{{ form.provider.errors }}</div>
+<div><label for="{{ form.target_width_mm.id_for_label }}">Rộng (mm) – tham chiếu</label>{{ form.target_width_mm }}{{ form.target_width_mm.errors }}</div>
+<div><label for="{{ form.target_height_mm.id_for_label }}">Cao (mm) – tham chiếu</label>{{ form.target_height_mm }}{{ form.target_height_mm.errors }}</div>
+<div><label for="{{ form.min_dpi.id_for_label }}">DPI tham chiếu</label>{{ form.min_dpi }}{{ form.min_dpi.errors }}</div>
+<div><button type="submit">Kiểm tra file một lần</button></div></form>
+<p><small>PNG / JPEG / PDF · Tối đa 8 MB · 40 triệu pixel (ảnh) · PDF một trang. Hệ thống kiểm tra chữ ký file, không tin đuôi file. Kết quả chỉ tồn tại trong phản hồi hiện tại.</small></p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}</section>
+{% if result %}<section class="box"><h2>2. Kết quả kiểm tra</h2>
+<div class="grid">
+<div>Định dạng: <b>{{ result.format }}</b></div>
+<div>Đánh giá pixel: <b>{{ result.basic_pixel_check }}</b></div>
+<div>Pixel: <b>{% if result.width_px %}{{ result.width_px }} × {{ result.height_px }}{% else %}Không có dữ liệu raster{% endif %}</b></div>
+<div>DPI hiệu dụng: <b>{% if result.effective_dpi_x %}{{ result.effective_dpi_x }} × {{ result.effective_dpi_y }}{% else %}Cần kiểm tra thủ công{% endif %}</b></div>
+<div>Kích thước mục tiêu: <b>{{ result.target_width_mm }} × {{ result.target_height_mm }} mm</b></div>
+<div>PDF pages: <b>{{ result.page_count|default:"Không áp dụng" }}</b></div>
+</div>
+<details open><summary>Lưu ý kỹ thuật</summary><ul>{% for note in result.notes %}<li>{{ note }}</li>{% endfor %}</ul></details>
+<p class="warn">Kết quả PASS_BASIC chỉ nghĩa là đủ pixel tại kích thước tham chiếu. Không chứng minh vùng in, chất liệu, bleed, bản quyền, ICC hoặc file in đã được nhà in duyệt.</p>
+</section>{% endif %}
+<section class="box"><h2>3. Routing Decision Engine – ba nhà in</h2>
+<div class="grid">{% for d in decisions %}<div><b>{{ d.provider }}</b><p>{{ d.label }} – {{ d.priority }}</p>
+<p>Mapping: {{ d.mapping_label }}<br>Artwork: {{ d.artwork_status }}</p>
+<details><summary>{{ d.issue_count }} điều kiện cần đối soát</summary><ul>{% for issue in d.issues %}<li>{{ issue }}</li>{% endfor %}</ul></details>
+</div>{% endfor %}</div>
+<p class="warn"><b>LIVE SEND DISABLED.</b> Không có đề xuất gửi tự động, kể cả khi pixel đủ. Đơn đã Fulfilled vẫn bị chặn chuyển xưởng.</p></section>
+</main></body></html>
