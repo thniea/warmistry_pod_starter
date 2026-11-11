@@ -94,7 +94,12 @@ Mã tham chiếu: {{ evaluation.source.source_reference }} · Phiên bản {{ ev
 </section>
 
 <section class="panel">
-<h2>3. Kết quả rà soát điều kiện</h2>
+<h2>3. Pilot 1–2 đơn (chưa gửi thật)</h2>
+<p>Chỉ dành cho những dòng được chọn để quay video minh chứng. Nhân viên đăng ký, chủ sở hữu rà soát, sau đó hệ thống có thể giữ mã idempotency nội bộ. Không có API Create Order tại bước này.</p>
+<p><a href="{% url 'routing:pilot_review' order.pk line.pk %}" style="display:inline-block;background:#0b738b;color:white;padding:12px 16px;border-radius:6px;font-weight:bold;text-decoration:none">Mở Pilot Control &amp; Approval</a></p>
+</section>
+<section class="panel">
+<h2>4. Kết quả rà soát điều kiện</h2>
 <div class="grid">
 <div class="stat"><small>Nhà in gốc</small><strong>{{ evaluation.source_provider|default:"Chưa xác minh" }}</strong></div>
 <div class="stat"><small>Nhà in được chọn</small><strong>{{ evaluation.selected_provider|default:"Chưa chọn" }}</strong></div>
@@ -106,7 +111,7 @@ Mã tham chiếu: {{ evaluation.source.source_reference }} · Phiên bản {{ ev
 <p class="notice"><b>Chưa có chức năng gửi thật.</b> Không dùng đơn cũ đã có Fulfilled/tracking để thử gửi lại. Hai luồng Teeinblue Confirm & Send và Warmistry API không được cùng xử lý một đơn.</p>
 </section>
 <section class="panel">
-<h2>4. Lịch sử điều phối</h2>
+<h2>5. Lịch sử điều phối</h2>
 <ul>{% for event in events %}
 <li>{{ event.created_at|date:"d/m/Y H:i" }} · <b>{{ event.event_type }}</b> ·
 {{ event.original_provider }}{% if event.selected_provider %} → {{ event.selected_provider }}{% endif %} · {{ event.description }}</li>

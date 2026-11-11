@@ -1,0 +1,94 @@
+<!doctype html><html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Warmistry POD – Pilot Control</title>
+<style>
+:root{--navy:#123e54;--teal:#096f85;--line:#d6e6ed;--text:#1b3b4b}
+*{box-sizing:border-box}body{font:14px/1.55 Arial,"Segoe UI",sans-serif;background:#f3f7f9;color:var(--text);margin:0}
+header{background:var(--navy);color:white;padding:22px max(17px,calc((100vw - 1050px)/2))}
+header h1{margin:0;font-size:24px}header p{margin:4px 0;color:#d5e8ef}
+main{max-width:1050px;margin:24px auto;padding:0 16px 38px}a{color:var(--teal)}
+section{padding:19px;background:white;border:1px solid var(--line);border-radius:9px;margin:15px 0}
+h2{font-size:19px;margin:0 0 10px}h3{font-size:15px}
+.warning{background:#ffefd1;border-radius:7px;padding:13px;color:#80501d}
+.ok{background:#e7f3eb;border-radius:7px;padding:12px;color:#23643d}
+.error{background:#fce4e1;border-radius:7px;padding:12px;color:#893a32}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.kpi{padding:13px;background:#edf5f8;border-radius:7px;border:1px solid #dce8ed}
+.kpi small{color:#5d7889}.kpi strong{display:block}
+label{font-weight:bold;display:block;margin:7px 0}
+input[type=text]{width:100%;max-width:580px;padding:10px;border:1px solid #9fbfcc;border-radius:5px}
+input[type=checkbox]{margin-right:6px}button{border:0;background:var(--teal);padding:10px 16px;color:white;border-radius:6px;font:inherit;cursor:pointer}
+button.danger{background:#8b4640}ul{padding-left:21px}li{margin:6px 0}
+.badge{background:#f9e0df;color:#943a35;padding:5px 9px;border-radius:6px;font-weight:bold;font-size:12px}
+small{font-size:12px;color:#647988}
+</style></head><body>
+<header><h1>Controlled Pilot — Warmistry POD</h1>
+<p>1–2 dòng đơn thử nghiệm · Phê duyệt nội bộ · Không tạo đơn nhà in thật</p></header>
+<main><p><a href="{% url 'routing:staging_routing_choice' order.pk line.pk %}">← Giữ/Đổi nhà in</a> ·
+<a href="{% url 'routing:staging_review' order.pk %}">Đối soát Shopify</a> ·
+<a href="{% url 'routing:dashboard' %}">Dashboard</a></p>
+<section>
+<h2>{{ order.order_name }} · {{ line.product_title }}</h2>
+<div class="grid">
+<div class="kpi"><small>SKU</small><strong>{{ line.fulfilled_sku|default:"Thiếu" }}</strong></div>
+<div class="kpi"><small>Biến thể</small><strong>{{ line.variant_title|default:"Thiếu" }}</strong></div>
+<div class="kpi"><small>Nhà in Teeinblue</small><strong>{% if status.gate.source %}{{ status.gate.source.assigned_provider }}{% else %}Chưa ghi nhận{% endif %}</strong></div>
+<div class="kpi"><small>Nhà in đích</small><strong>{% if status.gate.plan %}{{ status.gate.plan.selected_provider }}{% else %}Chưa chọn{% endif %}</strong></div>
+<div class="kpi"><small>Trạng thái Shopify</small><strong>{{ status.gate.shopify_state }}</strong></div>
+<div class="kpi"><small>Live Create/Cancel</small><strong><span class="badge">HARD DISABLED</span></strong></div>
+</div>
+<p class="warning"><b>Phân biệt ba cấp:</b> nhân viên đề nghị thử → chủ sở hữu rà soát nội bộ → tạo reservation chống gửi trùng. Kể cả hoàn thành cả ba, hệ thống KHÔNG gửi HTTP đến Printify/Dreamship/Printway và KHÔNG phát sinh đơn sản xuất. Việc gửi 1–2 đơn thật cần xét duyệt chi phí, file in và đơn cụ thể ở giai đoạn kích hoạt riêng.</p>
+{% for message in messages %}<p class="{% if 'error' in message.tags %}error{% else %}ok{% endif %}">{{ message }}</p>{% endfor %}
+</section>
+<section>
+<h2>1. Yêu cầu dành riêng một dòng pilot</h2>
+{% if status.intent %}
+<p class="ok"><b>Slot {{ status.intent.slot_number }} — {{ status.intent.reference }}</b> · Trạng thái: {{ status.intent.get_status_display }}<br>
+Mã điều phối cố định: {{ status.intent.route_fingerprint|slice:":16" }}…<br>
+Nhà in: {{ status.intent.provider }} · Chế độ {{ status.intent.mode }}</p>
+{% else %}
+<form method="post">{% csrf_token %}
+<input name="action" type="hidden" value="request">
+<label for="pilot_rationale">Mục đích thử nghiệm (không ghi thông tin khách)</label>
+<input name="rationale" id="pilot_rationale" type="text" minlength="12" maxlength="200" required placeholder="Ví dụ: Kiểm thử khả năng điều phối giữ nhà in Teeinblue">
+<p><label><input type="checkbox" name="confirmed_request" required> Tôi xác nhận đây là yêu cầu thử nghiệm nội bộ, không gửi sản xuất.</label></p>
+<button type="submit">Đăng ký 1 dòng pilot (chưa gửi)</button>
+</form>
+{% endif %}
+</section>
+<section>
+<h2>2. Chủ sở hữu rà soát độc lập</h2>
+{% if status.intent %}
+<p>Người yêu cầu: {{ status.intent.requested_by.username }} ·
+Người rà soát: {% if status.intent.reviewed_by %}{{ status.intent.reviewed_by.username }}{% else %}Chưa có{% endif %}</p>
+{% if status.intent.status == "REQUESTED" and request.user.is_superuser %}
+<form method="post">{% csrf_token %}
+<input name="action" type="hidden" value="review">
+<p><label><input type="checkbox" name="confirmed_review" required> Tôi đã đối chiếu bằng chứng; chỉ phê duyệt hồ sơ nội bộ, KHÔNG duyệt thanh toán hay sản xuất.</label></p>
+<button type="submit">Rà soát hồ sơ offline</button></form>
+{% endif %}
+{% if status.intent.status == "REVIEWED_OFFLINE" and request.user.is_superuser %}
+<form method="post">{% csrf_token %}
+<input name="action" type="hidden" value="reserve">
+<p><label><input type="checkbox" name="confirmed_reserve" required> Chỉ tạo mã idempotency trong database; không gửi đơn.</label></p>
+<button type="submit">Giữ mã chống trùng (OFFLINE)</button></form>
+{% endif %}
+{% if status.has_reservation %}
+<p class="ok">Đã có reservation: <code>{{ status.reservation.idempotency_key }}</code> ·
+Không phải mã đơn tại nhà in.</p>
+{% endif %}
+{% if request.user.is_superuser and status.intent.status != "REVOKED" %}
+<form method="post" style="margin-top:17px">{% csrf_token %}
+<input name="action" type="hidden" value="revoke">
+<button class="danger" type="submit">Thu hồi pilot (không tái sử dụng slot)</button>
+</form>
+{% endif %}
+{% else %}<p>Chưa có yêu cầu pilot. Hãy đăng ký sau khi kiểm tra nhà in gốc và lựa chọn tuyến.</p>{% endif %}
+</section>
+<section><h2>3. Điều kiện phải kiểm tra trước khi gửi thật</h2>
+{% if status.fresh %}<p class="ok">Thông tin điều phối hiện khớp với hồ sơ pilot nội bộ. Điều này KHÔNG có nghĩa sẵn sàng sản xuất.</p>{% else %}<p class="warning">Thông tin pilot chưa đủ hoặc đã thay đổi; không thể tiếp tục giữ reservation.</p>{% endif %}
+<ul>{% for issue in status.gate.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+</section>
+<section><h2>4. Nhật ký pilot</h2>
+<ul>{% for ev in events %}<li>{{ ev.created_at|date:"d/m/Y H:i" }} · <b>{{ ev.event_type }}</b> · {{ ev.description }}</li>{% empty %}<li>Chưa có sự kiện.</li>{% endfor %}</ul>
+</section>
+</main></body></html>
