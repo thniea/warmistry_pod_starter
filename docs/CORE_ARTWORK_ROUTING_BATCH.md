@@ -28,7 +28,7 @@ After Pull main on Windows, in the directory containing manage.py:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify_and_start.ps1
 
-The script checks Django and schema drift, runs the routing tests, audits
+The script installs requirements (including Pillow and pypdf), checks Django and schema drift, runs the routing tests, audits
 100 locally synced orders, reviews mappings, prints core readiness and starts
 the Django development server. No migrations are required for this release.
 

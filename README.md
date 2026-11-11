@@ -1,3 +1,21 @@
+## Core Artwork & Routing Preflight (one-command update)
+
+The latest safe MVP adds PNG/JPEG/PDF staff upload analysis and a
+fail-closed three-printer routing decision screen. From the staff
+Operations Dashboard, open a Shopify order's "Artwork & nhà in" screen,
+then select the Technical Check link for a line. Target dimensions and
+DPI entered by the operator are UNVERIFIED reference thresholds, not
+confirmed provider print specifications. No real Send, Cancel, Shopify
+update or artwork URL download is enabled.
+
+On Windows, after pulling main, run the existing single command:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify_and_start.ps1
+
+It installs requirements (Pillow/pypdf as needed), checks Django and schema
+drift, runs every routing regression test, generates local operational
+reports, and starts the server. Details: docs/CORE_ARTWORK_ROUTING_BATCH.md
+
 > **Kiểm tra toàn bộ routing chỉ bằng một lệnh (Windows):** sau khi Pull main, chạy `powershell -ExecutionPolicy Bypass -File .\scripts\verify_and_start.ps1`. Script tự chạy Django check → kiểm tra migrations → bộ test routing → xuất báo cáo CSV an toàn → khởi động máy chủ. Trang tổng hợp: `/routing/audit/`. [Chi tiết](docs/BATCH_ROUTING_AUDIT.md). Không gửi đơn thật.
 
 > **Mapping Matrix dùng chung:** [Ma trận SKU Teeinblue + biến thể cho Printify/Dreamship/Printway](docs/REUSABLE_PRODUCT_MAPPING_MATRIX.md). Trang mới: `/routing/mapping-matrix/`. Với Printify lưu riêng Print Provider ID, không tạo đơn thật.\n\n> **Printify Shipping V2 (chỉ GET):** [Kiểm tra Economy/Standard/Priority/Express cho đúng Variant và US](docs/PRINTIFY_V2_US_SHIPPING_METHODS.md) bằng `python manage.py inspect_printify_shipping_methods --blueprint-id 2769 --provider-id 39 --variant-id 407765`. Không tạo đơn.\n\n> **Printify Heart variant & US Shipping (read-only):** [Kiểm tra Variant 112437 – Heart, Blueprint 1611](docs/PRINTIFY_VARIANT_US_SHIPPING_REVIEW.md) bằng `python manage.py inspect_printify_readiness --blueprint-id 1611 --provider-id 332 --variant-id 112437`. Đọc Size Guide/Shipping, không tạo đơn.

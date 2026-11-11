@@ -12,6 +12,12 @@ if (-not (Test-Path $python)) {
         throw "Chua tim thay Python. Hay tao .venv va pip install -r requirements.txt."
     }
 }
+# Install any new runtime dependencies as part of the ONE requested command.
+Write-Host ">>> python -m pip install -r requirements.txt" -ForegroundColor Cyan
+& $python -m pip install -r requirements.txt
+if ($LASTEXITCODE -ne 0) {
+    throw "Dependency install failed. Khong khoi dong Django khi chua du goi."
+}
 function Invoke-Django {
     param([string[]]$Parameters)
     Write-Host ">>> python manage.py $($Parameters -join ' ')" -ForegroundColor Cyan

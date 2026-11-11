@@ -322,10 +322,12 @@ def artwork_file_check(request, order_id, line_id):
     line = get_object_or_404(ShopifyLineStaging, pk=line_id, order_id=order.pk)
     result = None
     error = ""
+    selected = None
     if request.method == "POST":
         form = ArtworkCheckForm(request.POST, request.FILES)
         if form.is_valid():
             values = form.cleaned_data
+            selected = values["provider"]
             try:
                 result = inspect_uploaded_artwork(
                     values["artwork"],
@@ -337,15 +339,13 @@ def artwork_file_check(request, order_id, line_id):
                 error = str(exc)
     else:
         form = ArtworkCheckForm()
-    selected = form.cleaned_data.get("provider") if form.is_valid() else None
-    decisions = []
-    for candidate in build_all_provider_decisions(line):
-        if result is not None and candidate["provider"] == selected:
-            decisions.append(build_all_provider_decisions(line, result)[
-                {"PRINTIFY": 0, "DREAMSHIP": 1, "PRINTWAY": 2}[selected]
-            ])
-        else:
-            decisions.append(candidate)
+    decisions = build_all_provider_decisions(line)
+    if result is not None and selected is not None:
+        updated = build_all_provider_decisions(line, result)
+        decisions = [
+            updated[i] if entry["provider"] == selected else entry
+            for i, entry in enumerate(decisions)
+        ]
     return render(request, "routing/artwork_file_check.html", {
         "order": order, "line": line, "form": form,
         "result": result, "error": error, "decisions": decisions,
