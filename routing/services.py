@@ -191,7 +191,11 @@ def simulate_dispatch_order(order_id, selection_by_item, staff):
             route.decided_by = staff
             route.decided_at = when
             route.sent_at = when
-            route.reason = "Mô phỏng đổi nhà in trong Django; không gửi API thật"
+            route.reason = (
+                "Mô phỏng giữ nhà in gốc; không gửi API thật"
+                if original.pk == selected_provider.pk
+                else "Mô phỏng đổi nhà in; không gửi API thật"
+            )
             route.save()
             ProviderRouteEvent.objects.create(
                 route=route,

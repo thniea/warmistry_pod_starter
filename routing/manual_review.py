@@ -28,8 +28,9 @@ def record_verification(
     allowed_provider = {"PRINTIFY", "DREAMSHIP", "PRINTWAY"}
     if original_provider not in allowed_provider or requested_provider not in allowed_provider:
         raise ProviderManualReviewError("Nhà in gốc và nhà in thay thế không hợp lệ.")
-    if original_provider == requested_provider:
-        raise ProviderManualReviewError("Nhà in mới phải khác nhà in gốc.")
+    # ORIGINAL mode may intentionally keep the Teeinblue-assigned provider.
+    # Equal source/destination is no longer an error: only an explicit
+    # OVERRIDE routing draft must target a different provider.
     states = {value for value, _ in ProviderManualVerification.SOURCE_STATE_CHOICES}
     if source_state not in states:
         raise ProviderManualReviewError("Trạng thái nhà in gốc không hợp lệ.")
