@@ -8,7 +8,10 @@ import os
 from .audit import LABELS, classify_staging_order
 from .mapping_matrix import PROVIDER_CODES
 from .mapping_quality import assess_mapping
-from .models import ProviderManualVerification, ProviderProductMapping
+from .models import (
+    ProviderManualVerification, ProviderProductMapping,
+    TeeinblueProviderAssignment, StagingRoutingPlan,
+)
 
 CREDENTIALS = {
     "Shopify": ("SHOPIFY_SHOP", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"),
@@ -52,9 +55,29 @@ def build_production_readiness(order):
     for line in lines:
         sku, variant = line.fulfilled_sku.strip(), line.variant_title.strip()
         note = evidence.get(line.pk)
+        assigned = TeeinblueProviderAssignment.objects.filter(line=line).first()
+        plan = StagingRoutingPlan.objects.filter(line=line).first()
+        valid_plan = bool(
+            assigned and plan and plan.status == StagingRoutingPlan.DRAFT
+            and plan.assignment_version == assigned.version
+            and plan.original_provider == assigned.assigned_provider
+        )
         rows.append({
             "id": line.pk, "sku": sku, "variant": variant,
-            "original_provider": note.original_provider if note else "",
+            "original_provider": (
+                assigned.assigned_provider if assigned else
+                note.original_provider if note else ""
+            ),
+            "teeinblue_assigned_provider": assigned.assigned_provider if assigned else "",
+            "teeinblue_assignment_method": assigned.source_method if assigned else "",
+            "routing_mode": (
+                plan.routing_mode if valid_plan else
+                StagingRoutingPlan.ORIGINAL if assigned else "UNASSIGNED"
+            ),
+            "selected_provider": (
+                plan.selected_provider if valid_plan else
+                assigned.assigned_provider if assigned else ""
+            ),
             "source_state_recorded": note.source_state if note else "UNKNOWN",
             "source_cancellation_api_verified": False,
             "artwork_print_ready": False,
@@ -71,6 +94,11 @@ def build_production_readiness(order):
         ("IDEMPOTENCY", "Chưa có production dispatch ledger, reconciliation khi timeout và chống gửi trùng xuyên hệ thống."),
         ("APPROVAL", "Chưa có owner approval độc lập, audit và webhook production."),
     ]
+    if any(not row["teeinblue_assigned_provider"] for row in rows):
+        blockers.insert(0, (
+            "TEEINBLUE_ASSIGNMENT",
+            "Có dòng chưa ghi nhận nhà in Product Base Teeinblue; không suy đoán từ SKU."
+        ))
     if state in ("FULFILLED", "FULFILLED_STAGING"):
         blockers.insert(0, ("ALREADY_FULFILLED", "Có dấu hiệu Fulfilled/tracking: tuyệt đối không gửi lại."))
     elif state != "STAFF_REVIEW":

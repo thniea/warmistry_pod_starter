@@ -30,6 +30,9 @@ function Invoke-Django {
 Invoke-Django -Parameters @("check")
 Invoke-Django -Parameters @("makemigrations", "--check", "--dry-run")
 Invoke-Django -Parameters @("test", "routing", "--verbosity", "2")
+# This release introduces Teeinblue assignment and routing plan tables.
+# Apply migrations before the read-only audits and start of the local server.
+Invoke-Django -Parameters @("migrate", "--noinput")
 $reportDir = Join-Path $root ".local-reports"
 New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $report = Join-Path $reportDir "routing_audit.csv"

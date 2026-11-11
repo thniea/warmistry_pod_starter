@@ -3,6 +3,7 @@ from django.contrib import admin
 from .models import (
     ProviderDispatchAttempt, ProviderProductMapping,
     ProviderRoute, ProviderRouteEvent, ProviderManualVerification,
+    TeeinblueProviderAssignment, StagingRoutingPlan, StagingRoutingEvent,
 )
 
 
@@ -78,6 +79,55 @@ class ProviderManualVerificationAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return request.user.is_staff
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+
+@admin.register(TeeinblueProviderAssignment)
+class TeeinblueProviderAssignmentAdmin(admin.ModelAdmin):
+    list_display = (
+        "line", "assigned_provider", "source_method",
+        "version", "recorded_by", "observed_at",
+    )
+    list_filter = ("assigned_provider", "source_method")
+    search_fields = ("line__order__order_name", "line__fulfilled_sku", "source_reference")
+    readonly_fields = [field.name for field in TeeinblueProviderAssignment._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(StagingRoutingPlan)
+class StagingRoutingPlanAdmin(admin.ModelAdmin):
+    list_display = (
+        "line", "original_provider", "selected_provider",
+        "routing_mode", "status", "selected_by", "updated_at",
+    )
+    list_filter = ("routing_mode", "status", "selected_provider")
+    search_fields = ("line__order__order_name", "line__fulfilled_sku")
+    readonly_fields = [field.name for field in StagingRoutingPlan._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(StagingRoutingEvent)
+class StagingRoutingEventAdmin(admin.ModelAdmin):
+    list_display = ("line", "event_type", "original_provider", "selected_provider", "created_at")
+    list_filter = ("event_type",)
+    search_fields = ("line__order__order_name", "line__fulfilled_sku")
+    readonly_fields = [field.name for field in StagingRoutingEvent._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False

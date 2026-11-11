@@ -18,6 +18,10 @@ from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .artwork_routing_review import build_artwork_routing_review
 from .production_readiness import build_production_readiness
+from .staging_routing import (
+    record_teeinblue_assigned_provider, save_staging_routing_draft,
+    evaluate_staging_routing_line, StagingRoutingError,
+)
 from .artwork_file_checks import ArtworkCheckForm, inspect_uploaded_artwork, ArtworkInspectionError
 from .routing_decision_engine import build_all_provider_decisions
 from .mapping_matrix import build_mapping_matrix
@@ -360,4 +364,49 @@ def production_readiness_review(request, order_id):
     order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
     return render(request, "routing/production_readiness.html", {
         "report": build_production_readiness(order),
+    })
+
+
+@staff_member_required
+def staging_routing_choice(request, order_id, line_id):
+    """Staff-only local Product Base assignment and default/override draft."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    line = get_object_or_404(ShopifyLineStaging, pk=line_id, order_id=order.pk)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "record_source":
+                record_teeinblue_assigned_provider(
+                    line_id=line.pk,
+                    provider_code=request.POST.get("assigned_provider", ""),
+                    source_reference=request.POST.get("source_reference", ""),
+                    actor=request.user,
+                    confirmed=request.POST.get("confirmed_source") == "on",
+                )
+                messages.success(
+                    request, "Đã ghi nhận nhà in gốc từ Teeinblue Product Base. "
+                    "Đây là xác minh thủ công; chưa tạo đơn thật."
+                )
+            elif action == "save_draft":
+                save_staging_routing_draft(
+                    line_id=line.pk,
+                    mode=request.POST.get("routing_mode", ""),
+                    selected_provider=request.POST.get("selected_provider", ""),
+                    reason=request.POST.get("reason", ""),
+                    actor=request.user,
+                    confirmed=request.POST.get("confirmed_draft") == "on",
+                )
+                messages.success(
+                    request, "Đã lưu lựa chọn điều phối NHÁP (không gửi API)."
+                )
+            else:
+                raise StagingRoutingError("Thao tác điều phối không được hỗ trợ.")
+        except StagingRoutingError as exc:
+            messages.error(request, str(exc))
+        return redirect("routing:staging_routing_choice", order_id=order.pk, line_id=line.pk)
+    evaluation = evaluate_staging_routing_line(line)
+    return render(request, "routing/staging_routing_choice.html", {
+        "order": order, "line": line, "evaluation": evaluation,
+        "providers": ProviderManualVerification.PROVIDER_CHOICES,
+        "events": list(line.staging_routing_events.select_related("actor").all()[:30]),
     })

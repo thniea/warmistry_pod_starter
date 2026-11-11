@@ -9,7 +9,10 @@ No real provider, Shopify or email writes; no customer contact details.
 from datetime import timedelta
 from django.utils import timezone
 
-from .models import ProviderManualVerification, ProviderProductMapping
+from .models import (
+    ProviderManualVerification, ProviderProductMapping, StagingRoutingPlan,
+    TeeinblueProviderAssignment,
+)
 from .mapping_matrix import PROVIDER_CODES, _mapping_status
 from shopify_staging.models import ShopifyFulfillmentSnapshot
 
@@ -44,8 +47,27 @@ def preview_staged_order(order):
     for line in order.lines.all().order_by("pk"):
         issues = list(blockers)
         latest = line.manual_verifications.select_related("verified_by").first()
-        selected = latest.requested_provider if latest else ""
-        original = latest.original_provider if latest else ""
+        assignment = TeeinblueProviderAssignment.objects.filter(line=line).first()
+        draft = StagingRoutingPlan.objects.filter(line=line).first()
+        original = (
+            assignment.assigned_provider if assignment
+            else latest.original_provider if latest else ""
+        )
+        draft_current = bool(
+            assignment and draft
+            and draft.assignment_version == assignment.version
+            and draft.original_provider == assignment.assigned_provider
+            and draft.status == StagingRoutingPlan.DRAFT
+        )
+        selected = (
+            draft.selected_provider if draft_current
+            else original if assignment
+            else latest.requested_provider if latest else ""
+        )
+        mode = (
+            draft.routing_mode if draft_current else
+            StagingRoutingPlan.ORIGINAL if assignment else "UNASSIGNED"
+        )
         matched = None
         candidate = None
         # Expose already-saved mappings even when they are inactive or the
@@ -66,8 +88,14 @@ def preview_staged_order(order):
                 "code": code, "mapping": record, "status": state,
                 "label": label, "reviewed": reviewed,
             })
+        if not assignment:
+            issues.append("Chưa có bản ghi nhà in Product Base Teeinblue theo từng dòng.")
+        elif assignment.source_method != TeeinblueProviderAssignment.TEEINBLUE_API:
+            issues.append("Nhà in Product Base mới được nhân viên xác nhận, chưa xác minh API.")
+        if draft and not draft_current:
+            issues.append("Lựa chọn nhà in nháp đã cũ; cần chọn lại.")
         if not latest:
-            issues.append("Chưa có xác minh nhà in gốc của nhân viên.")
+            issues.append("Chưa có nhật ký xác minh trạng thái đã gửi/chưa gửi ở xưởng gốc.")
         elif latest.source_state not in (
             ProviderManualVerification.NOT_SENT,
             ProviderManualVerification.CANCELLED,
@@ -85,7 +113,7 @@ def preview_staged_order(order):
         if not line.design_url:
             issues.append("Thiếu link file thiết kế Teeinblue.")
         if not selected:
-            issues.append("Chưa chọn nhà in muốn chuyển.")
+            issues.append("Chưa có nhà in đích. Mặc định là nhà in đã gắn trong Teeinblue.")
         elif line.fulfilled_sku and line.variant_title:
             candidate = by_provider.get(selected)
             state, _, reviewed = _mapping_status(candidate, selected)
@@ -111,6 +139,9 @@ def preview_staged_order(order):
             "line": line,
             "original": original,
             "target": selected,
+            "routing_mode": mode,
+            "source_method": assignment.source_method if assignment else "",
+            "source_assignment_confirmed": bool(assignment),
             "manual": latest,
             "mapping": matched,
             "candidate": candidate,

@@ -63,8 +63,8 @@ def build_demo_payload_preview(order, selection_by_item):
         if len(defaults) != 1:
             raise RoutingError("Chưa xác minh duy nhất một nhà in gốc cho dòng demo.")
         original = defaults[0]
-        if original.provider_id == mapping.provider_id:
-            raise RoutingError("Nhà in thay thế phải khác nhà in gốc.")
+        # ORIGINAL is a valid route: do not force a change of provider.
+        # A verified mapping and print file are still required for demo.
         if item.quantity < 1:
             raise RoutingError("Số lượng dòng demo không hợp lệ.")
         grouped[mapping.provider.code].append({
@@ -72,6 +72,10 @@ def build_demo_payload_preview(order, selection_by_item):
             "source_variant": item.variant_label or "",
             "quantity": item.quantity,
             "original_provider": original.provider.code,
+            "routing_mode": (
+                "ORIGINAL" if original.provider_id == mapping.provider_id
+                else "OVERRIDE"
+            ),
             "catalog_item_id": mapping.catalog_item_id,
             "provider_variant_id": mapping.variant_id,
             "print_provider_id": (

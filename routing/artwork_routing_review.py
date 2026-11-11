@@ -12,7 +12,7 @@ from shopify_staging.models import ShopifyLineStaging
 from .audit import LABELS, classify_staging_order
 from .mapping_matrix import PROVIDER_CODES
 from .mapping_quality import assess_mapping
-from .models import ProviderProductMapping
+from .models import ProviderProductMapping, TeeinblueProviderAssignment, StagingRoutingPlan
 
 
 ARTWORK_STATES = {
@@ -92,15 +92,29 @@ def build_artwork_routing_review(order):
         variant = line.variant_title.strip()
         evidence = list(line.manual_verifications.all())
         latest = evidence[0] if evidence else None
+        assigned = TeeinblueProviderAssignment.objects.filter(line=line).first()
+        plan = StagingRoutingPlan.objects.filter(line=line).first()
+        source_provider = assigned.assigned_provider if assigned else (
+            latest.original_provider if latest else ""
+        )
+        plan_valid = bool(
+            assigned and plan and plan.status == StagingRoutingPlan.DRAFT
+            and plan.assignment_version == assigned.version
+            and plan.original_provider == assigned.assigned_provider
+        )
+        chosen_provider = plan.selected_provider if plan_valid else source_provider
+        chosen_mode = plan.routing_mode if plan_valid else (
+            "ORIGINAL" if assigned else "UNASSIGNED"
+        )
         artwork = inspect_artwork_reference(line)
         provider_choices = []
         for code in PROVIDER_CODES:
             record = by_key.get((sku, variant, code)) if sku and variant else None
             result = assess_mapping(record, code)
             issues = list(result["issues"])
-            if latest and latest.original_provider == code:
+            if source_provider == code:
                 issues.append(
-                    "Là nhà in gốc theo bản ghi nhân viên; không đề xuất đổi sang chính nhà in gốc."
+                    "Đây là nhà in gốc: có thể giữ nguyên, nhưng không tính là một nhà in thay thế."
                 )
             provider_choices.append({
                 "code": code,
@@ -114,8 +128,12 @@ def build_artwork_routing_review(order):
         local_candidates = [
             option["code"] for option in provider_choices
             if option["local_fields_complete"]
-            and (not latest or option["code"] != latest.original_provider)
+            and option["code"] != source_provider
         ]
+        original_local_complete = next(
+            (option["local_fields_complete"] for option in provider_choices
+             if option["code"] == source_provider), False
+        )
         blockers = []
         if state in ("FULFILLED", "FULFILLED_STAGING"):
             blockers.append("Shopify có tín hiệu Fulfilled/tracking: chặn đổi nhà in.")
@@ -130,22 +148,29 @@ def build_artwork_routing_review(order):
         blockers.append(
             "File thiết kế chưa được kiểm định thực tế; link không phải bằng chứng print-ready."
         )
+        if assigned is None:
+            blockers.append("Chưa có bản ghi xác nhận nhà in Product Base Teeinblue.")
         if latest is None:
-            blockers.append("Chưa có nhật ký nhân viên về nhà in gốc.")
+            blockers.append("Chưa có nhật ký nhân viên về tình trạng nhà in gốc.")
         else:
             blockers.append(
                 "Nhật ký nhân viên không thay thế xác minh độc lập việc hủy/dừng đơn ở nhà in gốc."
             )
-        if not local_candidates:
+        if chosen_mode == "OVERRIDE" and not local_candidates:
             blockers.append("Chưa có nhà in thay thế với đủ trường mapping nội bộ.")
+        if chosen_mode == "ORIGINAL" and not original_local_complete:
+            blockers.append("Mapping nhà in gốc chưa đủ trường nội bộ để đối chiếu.")
         blockers.append("Chưa có cơ chế gửi thật, kiểm soát trùng và xác nhận nhà in.")
         review_rows.append({
             "pk": line.pk, "product_title": line.product_title,
             "sku": sku, "variant": variant,
             "quantity": line.quantity,
             "artwork": artwork, "providers": provider_choices,
-            "latest_source": latest.original_provider if latest else "",
-            "latest_target": latest.requested_provider if latest else "",
+            "latest_source": source_provider,
+            "latest_target": chosen_provider,
+            "routing_mode": chosen_mode,
+            "source_method": assigned.source_method if assigned else "",
+            "default_locally_complete": original_local_complete,
             "local_candidates": local_candidates,
             "candidate_count": len(local_candidates),
             "blockers": blockers,
@@ -153,7 +178,11 @@ def build_artwork_routing_review(order):
             "recommendation": (
                 "Không đề xuất chuyển xưởng: trạng thái Shopify đã Fulfilled."
                 if state in ("FULFILLED", "FULFILLED_STAGING")
-                else "Chỉ đối chiếu thủ công, chưa chọn nhà in tự động."
+                else (
+                    "Ưu tiên giữ nhà in Teeinblue đã gắn; có thể đổi thủ công nếu đủ điều kiện."
+                    if assigned else
+                    "Chưa xác minh nhà in được Teeinblue gắn; cần đối chiếu Product Base."
+                )
             ),
         })
     return {
