@@ -3,6 +3,7 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
+import os
 from django.views.decorators.http import require_GET
 import json
 from .dry_run_payload import build_demo_payload_preview, demo_default_selections
@@ -13,13 +14,18 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from pod.models import CustomerOrder
 from shopify_staging.models import ShopifyOrderStaging, ShopifyLineStaging
-from .models import ProviderManualVerification, PilotDispatchIntent, PilotDispatchReservation
+from .models import ProviderManualVerification, PilotDispatchIntent, PilotDispatchReservation, TeeinblueOrderReconciliation
 from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .artwork_routing_review import build_artwork_routing_review
 from .production_readiness import build_production_readiness
 from .connection_center import connection_status, run_readonly_probe
 from .provider_api import ProviderProbeError
+from .teeinblue_seller import search_orders_by_display_name
+from .teeinblue_readonly import TeeinblueReadError
+from .teeinblue_reconciliation import (
+    TeeinblueReconcileError, preview_teeinblue_order,
+)
 from .pilot_control import (
     PilotGateError, request_pilot_review, review_pilot_offline,
     reserve_pilot_offline, revoke_pilot, pilot_status,
@@ -510,4 +516,47 @@ def api_connections(request):
     return render(request, "routing/api_connections.html", {
         "connections": connection_status(),
         "checked": checked, "result": result, "error": error,
+    })
+
+
+
+@staff_member_required
+def teeinblue_reconcile_order(request, order_id):
+    """On-demand Seller GET + strict ID link, never a supplier order write."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    result, error, matches = None, "", []
+    did_search = False
+    submitted_id = ""
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        try:
+            if action == "search":
+                did_search = True
+                records = search_orders_by_display_name(order.order_name)
+                # Never show orders with the same display name from other shops.
+                gid = order.shopify_order_gid
+                shopify_id = gid.rsplit("/", 1)[-1] if gid.startswith("gid://shopify/Order/") else ""
+                matches = [r for r in records if r["platform_order_id"] == shopify_id]
+            elif action in ("preview", "save"):
+                submitted_id = (request.POST.get("teeinblue_id") or "").strip()
+                if action == "save" and request.POST.get("explicit_save") != "yes":
+                    raise TeeinblueReconcileError(
+                        "Phải xác nhận lưu bằng chứng trước khi ghi database."
+                    )
+                result = preview_teeinblue_order(
+                    order=order, teeinblue_id=submitted_id,
+                    persist=action == "save", actor=request.user,
+                    shop_name=os.getenv("SHOPIFY_SHOP", "").strip(),
+                )
+            else:
+                raise TeeinblueReconcileError("Thao tác không được hỗ trợ.")
+        except (TeeinblueReadError, TeeinblueReconcileError) as exc:
+            error = str(exc)
+    stored = TeeinblueOrderReconciliation.objects.filter(order=order).select_related(
+        "checked_by"
+    ).first()
+    return render(request, "routing/teeinblue_reconcile.html", {
+        "order": order, "result": result, "error": error,
+        "matches": matches, "did_search": did_search,
+        "submitted_id": submitted_id, "stored": stored,
     })

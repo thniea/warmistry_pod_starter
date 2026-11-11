@@ -1,0 +1,90 @@
+<!doctype html><html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warmistry POD – Teeinblue & Shopify Reconciliation</title>
+<style>
+:root{--navy:#123e54;--ink:#1c3544;--teal:#0c7289;--line:#d6e6ed}
+*{box-sizing:border-box}body{font:14px/1.55 Arial,"Segoe UI",sans-serif;background:#f3f7f9;margin:0;color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:24px max(20px,calc((100vw - 1080px)/2))}
+header h1{margin:0;font-size:25px}header p{margin:4px 0;color:#d4e8ef}
+main{max-width:1080px;margin:25px auto;padding:0 18px 50px}
+a{color:var(--teal)}section{padding:20px;background:white;border:1px solid var(--line);border-radius:10px;margin:14px 0}
+h2{font-size:19px;margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:11px}
+.stat{background:#edf5f8;border-radius:7px;padding:12px;border:1px solid #daeaef}
+.stat small{display:block;color:#5f7b88}.stat strong{display:block;font-size:16px}
+.notice{background:#fff1d7;border-radius:7px;padding:13px;color:#79511e;margin:10px 0}
+.success{background:#e4f4eb;border-radius:7px;padding:13px;color:#23623b}
+.error{background:#fde6e3;border-radius:7px;padding:13px;color:#893b34}
+label{display:block;font-weight:700;margin-bottom:5px}
+input[type=text]{padding:11px;border:1px solid #adc6d2;border-radius:7px;width:100%;max-width:430px}
+button{background:var(--teal);color:#fff;font:inherit;border:0;padding:11px 15px;border-radius:7px;cursor:pointer}
+button.secondary{background:#35677a}
+form{margin:10px 0 18px}ul{padding-left:21px}li{margin:4px 0}
+small{font-size:12px;color:#647e8c}.code{font-family:ui-monospace,Consolas,monospace}
+</style></head><body>
+<header><h1>Đối chiếu Teeinblue Seller API ↔ Shopify</h1>
+<p>Chỉ đọc dữ liệu đơn · Ghép theo ID chính xác · Không tạo đơn nhà in hoặc thay đổi Shopify</p></header>
+<main>
+<p><a href="{% url 'routing:staging_review' order.pk %}">← Đơn {{ order.order_name }}</a> ·
+<a href="{% url 'routing:api_connections' %}">API Connections</a> ·
+<a href="{% url 'routing:dashboard' %}">Dashboard</a></p>
+<section>
+<h2>1. Đơn Shopify cần đối chiếu</h2>
+<div class="grid">
+<div class="stat"><small>Mã hiển thị</small><strong>{{ order.order_name }}</strong></div>
+<div class="stat"><small>Shopify Order GID</small><strong class="code">{{ order.shopify_order_gid }}</strong></div>
+<div class="stat"><small>Trạng thái Shopify</small><strong>{{ order.fulfillment_status|default:"Chưa có" }}</strong></div>
+<div class="stat"><small>Gửi đơn thật</small><strong>DISABLED</strong></div>
+</div>
+<p class="notice"><b>Teeinblue đã kết nối thành công ở màn hình GET.</b> Trang này cho phép tra cứu đơn theo mã hiển thị, xem tóm tắt, sau đó nhân viên xác nhận lưu bằng chứng liên kết. Hệ thống chỉ ghép khi <b>platform_order_id</b> trùng Shopify GID và mã hiển thị phù hợp. Không tự gắn nhà in Product Base.</p>
+</section>
+<section>
+<h2>2. Tra cứu Seller API theo mã hiển thị</h2>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="search">
+<button type="submit" class="secondary">Tìm đơn {{ order.order_name }} (GET /orders?s=...)</button>
+</form>
+{% if matches %}
+<p class="success">Tìm thấy đơn trùng cả mã hiển thị và Shopify platform ID:</p>
+<ul>{% for match in matches %}
+<li>Đơn <b>{{ match.order_name }}</b> · Teeinblue ID <b>{{ match.id }}</b> · Shopify ID {{ match.platform_order_id }}</li>
+{% endfor %}</ul>
+{% elif did_search %}
+<p class="notice">Chưa thấy bản ghi trùng ở trang API trả về. Không suy đoán ID hoặc xem đơn khác.</p>
+{% endif %}
+</section>
+<section>
+<h2>3. Đọc và lưu bằng chứng liên kết</h2>
+<p>Nhập <b>ID số</b> của đơn Teeinblue (ví dụ từ URL <span class="code">portal.teeinblue.com/orders/54555012</span> → <span class="code">54555012</span>).</p>
+<form method="post">{% csrf_token %}
+<label for="teeinblue_id">ID Teeinblue hoặc platform order ID (chỉ số)</label>
+<input id="teeinblue_id" type="text" name="teeinblue_id" pattern="[0-9]{1,20}" maxlength="20" required value="{{ submitted_id }}" placeholder="Nhập ID số">
+<p><button type="submit" name="action" value="preview">1. Đọc &amp; đối chiếu — không lưu</button></p>
+<p><label><input type="checkbox" name="explicit_save" value="yes">
+Tôi đã kiểm tra đúng đơn Shopify/Teeinblue và đồng ý lưu <b>chỉ dữ liệu đã lọc</b>.</label></p>
+<button type="submit" name="action" value="save">2. Đọc lại và lưu bằng chứng (không gửi)</button>
+</form>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if result %}
+<p class="success">GET thành công; ID và mã đơn khớp với Shopify. {% if result.saved %}Đã ghi bằng chứng (không lưu JSON gốc).{% else %}Mới xem trước; chưa lưu vào database.{% endif %}</p>
+<div class="grid">
+<div class="stat"><small>Teeinblue ID</small><strong>{{ result.summary.teeinblue_order_id }}</strong></div>
+<div class="stat"><small>Shopify ID</small><strong>{{ result.summary.platform_order_id }}</strong></div>
+<div class="stat"><small>Mã đơn</small><strong>{{ result.summary.teeinblue_order_name }}</strong></div>
+<div class="stat"><small>Fulfillment theo Teeinblue</small><strong>{{ result.summary.fulfillment_status|default:"Không có" }}</strong></div>
+<div class="stat"><small>Số dòng Teeinblue</small><strong>{{ result.summary.item_count|default_if_none:"Không có trường line_items" }}</strong></div>
+<div class="stat"><small>Thiết kế trong cấu trúc</small><strong>{% if result.summary.design_structure_present %}Có trường được nhận diện{% else %}Chưa nhận diện{% endif %}</strong></div>
+</div>
+<p><b>Các khóa schema đã nhận diện:</b> {{ result.summary.known_order_fields|join:", " }}</p>
+<p><b>Các khóa dòng hàng nhận diện:</b> {{ result.summary.known_item_fields|join:", " }}</p>
+<p class="notice">Đây là dữ liệu cấu trúc và trạng thái, không chứng minh file print-ready, nhà in gốc hay đơn chưa từng được gửi tới xưởng.</p>
+{% endif %}
+</section>
+<section><h2>4. Bằng chứng đã lưu</h2>
+{% if stored %}
+<p class="success"><b>Teeinblue ID {{ stored.teeinblue_order_id }}</b> ↔ {{ order.order_name }} · ghi nhận {{ stored.checked_at|date:"d/m/Y H:i" }} bởi {{ stored.checked_by.username }}.</p>
+<p>Trạng thái Teeinblue: {{ stored.fulfillment_status|default:"Không rõ" }} · Nhà in Product Base qua API: <b>CHƯA XÁC MINH</b>.</p>
+<p><small>Fingerprint nội bộ: {{ stored.evidence_fingerprint|slice:":16" }}… · {{ stored.events.count }} sự kiện thay đổi.</small></p>
+{% else %}<p>Chưa lưu liên kết Teeinblue – Shopify.</p>{% endif %}
+<p class="notice"><b>Nguyên tắc điều phối:</b> mặc định giữ nhà in gắn tại Teeinblue; chỉ đổi khi nhân viên chủ động chọn OVERRIDE. Kết nối GET đơn hàng này không cung cấp chứng cứ đủ để tự điền nhà in gốc. LIVE SEND vẫn khóa.</p>
+</section>
+</main></body></html>

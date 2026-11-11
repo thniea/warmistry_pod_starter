@@ -33,8 +33,14 @@ ul{line-height:1.8}
 <p>Giữ nhà in đã gắn trong Teeinblue hoặc đổi theo lựa chọn nhân viên; không gửi API từ trang này</p></header>
 <main><p><a href="{% url 'routing:dashboard' %}">← Danh sách đơn</a> ·
 <a href="{% url 'routing:artwork_review' order.pk %}">Kiểm tra Artwork &amp; Routing</a> ·
+<a href="{% url 'routing:teeinblue_reconcile' order.pk %}"><b>Đối chiếu Teeinblue API ↔ Shopify</b></a> ·
 <a href="/admin/">Django Admin</a></p>
 {% for message in messages %}<div class="msg">{{ message }}</div>{% endfor %}
+<section class="panel">
+<h2>Đối chiếu Seller API Teeinblue</h2>
+<p>Đã có kết nối đọc đơn Teeinblue. Đối chiếu đúng Shopify ID, xem trường fulfillment và cấu trúc thiết kế trước khi chọn tuyến nhà in. Chỉ lưu bằng chứng đã lọc, không tự gắn nhà in gốc.</p>
+<p><a class="routing-action" href="{% url 'routing:teeinblue_reconcile' order.pk %}">Đọc &amp; đối chiếu đơn Teeinblue</a></p>
+</section>
 <section class="panel routing-lead" aria-labelledby="routing-choice-title">
 <h2 id="routing-choice-title">Điều phối nhà in theo Teeinblue — Chức năng mới</h2>
 <p class="routing-hint">Nhà in gắn tại Product Base Teeinblue được giữ làm mặc định. Nhân viên có thể chọn giữ nguyên (ORIGINAL) hoặc đổi sang nhà in khác (OVERRIDE). Mỗi dòng hàng có màn hình riêng.</p>

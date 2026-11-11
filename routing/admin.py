@@ -5,6 +5,7 @@ from .models import (
     ProviderRoute, ProviderRouteEvent, ProviderManualVerification,
     TeeinblueProviderAssignment, StagingRoutingPlan, StagingRoutingEvent,
     PilotDispatchIntent, PilotDispatchReservation, PilotDispatchEvent,
+    TeeinblueOrderReconciliation, TeeinblueReconciliationEvent,
 )
 
 
@@ -161,6 +162,29 @@ class PilotDispatchReservationAdmin(admin.ModelAdmin):
 class PilotDispatchEventAdmin(admin.ModelAdmin):
     list_display = ("event_type", "intent", "actor", "created_at")
     readonly_fields = [field.name for field in PilotDispatchEvent._meta.fields]
+    def has_add_permission(self, request):
+        return False
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+
+@admin.register(TeeinblueOrderReconciliation)
+class TeeinblueOrderReconciliationAdmin(admin.ModelAdmin):
+    list_display = ("order", "teeinblue_order_id", "platform_order_id", "fulfillment_status", "checked_at")
+    list_filter = ("fulfillment_status",)
+    search_fields = ("order__order_name", "teeinblue_order_id", "platform_order_id")
+    readonly_fields = [field.name for field in TeeinblueOrderReconciliation._meta.fields]
+    def has_add_permission(self, request):
+        return False
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(TeeinblueReconciliationEvent)
+class TeeinblueReconciliationEventAdmin(admin.ModelAdmin):
+    list_display = ("evidence", "event_type", "created_at")
+    readonly_fields = [field.name for field in TeeinblueReconciliationEvent._meta.fields]
     def has_add_permission(self, request):
         return False
     def has_delete_permission(self, request, obj=None):
