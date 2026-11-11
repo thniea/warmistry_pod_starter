@@ -12,6 +12,12 @@ if (-not (Test-Path $python)) {
         throw "Chua tim thay Python. Hay tao .venv va pip install -r requirements.txt."
     }
 }
+# Install any new runtime dependencies as part of the ONE requested command.
+Write-Host ">>> python -m pip install -r requirements.txt" -ForegroundColor Cyan
+& $python -m pip install -r requirements.txt
+if ($LASTEXITCODE -ne 0) {
+    throw "Dependency install failed. Khong khoi dong Django khi chua du goi."
+}
 function Invoke-Django {
     param([string[]]$Parameters)
     Write-Host ">>> python manage.py $($Parameters -join ' ')" -ForegroundColor Cyan
@@ -29,7 +35,8 @@ New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $report = Join-Path $reportDir "routing_audit.csv"
 Invoke-Django -Parameters @("audit_routing_readiness", "--limit", "100", "--csv", $report)
 Invoke-Django -Parameters @("review_mapping_catalog", "--limit", "100")
+Invoke-Django -Parameters @("core_readiness_report")
 Write-Host "Audit CSV (no PII): $report" -ForegroundColor Green
-Write-Host "Starting local Django at http://127.0.0.1:8000/routing/audit/" -ForegroundColor Green
+Write-Host "Starting local Django at http://127.0.0.1:8000/routing/" -ForegroundColor Green
 Write-Host "No Shopify/provider production API writes are executed." -ForegroundColor Yellow
 & $python manage.py runserver

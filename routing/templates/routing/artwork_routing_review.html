@@ -55,6 +55,7 @@ Không có thao tác gửi đơn, tải file hoặc xác minh tự động.</p>
 {% for line in report.lines %}
 <section class="panel line">
 <h2>{{ forloop.counter }}. {{ line.product_title }}</h2>
+<p><a class="action" href="{% url 'routing:artwork_file_check' report.order.pk line.pk %}">Kiểm tra file PNG/JPEG/PDF &amp; 3 nhà in (chỉ đọc)</a></p>
 <p><strong>SKU:</strong> {{ line.sku|default:"Thiếu SKU" }} ·
 <strong>Biến thể:</strong> {{ line.variant|default:"Thiếu biến thể" }} ·
 <strong>Số lượng:</strong> {{ line.quantity }}</p>
