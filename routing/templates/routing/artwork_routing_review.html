@@ -67,13 +67,15 @@ Không có thao tác gửi đơn, tải file hoặc xác minh tự động.</p>
 <strong>{{ line.artwork.label }}</strong>
 <p class="metric">Không truy cập file, không xuất URL thiết kế hoặc thông tin khách.</p>
 </div>
-<div class="stat"><span>Xưởng gốc theo ghi nhận nhân viên</span>
+<div class="stat"><span>Nhà in gốc Teeinblue (ghi nhận)</span>
 <strong>{{ line.latest_source|default:"Chưa xác minh" }}</strong>
-<p class="metric">Nhà in muốn chuyển: {{ line.latest_target|default:"Chưa chọn" }}</p>
+<p class="metric">Nguồn: {{ line.source_method|default:"Chưa có bản ghi Product Base" }}</p>
+<p class="metric">Chế độ: {{ line.routing_mode }} · Chọn: {{ line.latest_target|default:"Chưa chọn" }}</p>
 </div>
-<div class="stat"><span>Mapping đủ trường nội bộ để đối chiếu</span>
+<div class="stat"><span>Nhà in thay thế có mapping đủ trường nội bộ</span>
 <strong>{{ line.candidate_count }}</strong>
-<p class="metric">Chưa kiểm tra năng lực sản xuất, artwork hoặc phí giao hàng.</p>
+<p class="metric">Nhà in gốc đủ trường nội bộ: {% if line.default_locally_complete %}Có{% else %}Chưa{% endif %}.</p>
+<p class="metric">Chưa kiểm định sản xuất, artwork hoặc phí giao hàng.</p>
 </div>
 </div>
 <h3 style="margin-top:18px">So sánh ba nhà in</h3>

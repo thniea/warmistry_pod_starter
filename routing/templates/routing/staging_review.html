@@ -17,8 +17,8 @@ button{background:#12748a;border:none;padding:11px 18px;border-radius:6px;color:
 code{background:#f0f4f7;padding:2px 5px}.msg{padding:13px;background:#dcebf2;margin-bottom:12px}
 ul{line-height:1.8}
 </style>
-</head><body><header><h1>Kiểm tra đổi nhà in — {{ order.order_name }}</h1>
-<p>Shopify làm nguồn đơn hàng; nhân viên xác minh xưởng gốc trước khi chuyển</p></header>
+</head><body><header><h1>Kiểm tra gửi / đổi nhà in — {{ order.order_name }}</h1>
+<p>Giữ nhà in đã gắn trong Teeinblue hoặc đổi theo lựa chọn nhân viên; không gửi API từ trang này</p></header>
 <main><p><a href="{% url 'routing:dashboard' %}">← Danh sách đơn</a> ·
 <a href="{% url 'routing:artwork_review' order.pk %}">Kiểm tra Artwork &amp; Routing</a> ·
 <a href="/admin/">Django Admin</a></p>
@@ -46,7 +46,7 @@ Teeinblue chưa gửi lệnh in sang Printify, Dreamship hoặc Printway. Xác m
 trong Teeinblue/nhà in và thống nhất quy trình bàn giao trước khi xử lý đơn.</div></div>
 
 <div class="panel">
-<h2>Bước tiếp theo — Xem trước ánh xạ SKU/Variant và nhà in thay thế</h2>
+<h2>Bước tiếp theo — Xem nhà in được gắn và ánh xạ SKU/Variant</h2>
 <p>Không tự đoán xưởng theo tên sản phẩm hoặc Shopify Collections. Với mỗi dòng,
 Django dùng <strong>SKU Teeinblue + biến thể Shopify tại thời điểm đặt + nhà in đã chọn</strong>
 để tìm mapping tương thích đã xác minh.</p>
@@ -57,7 +57,9 @@ Django dùng <strong>SKU Teeinblue + biến thể Shopify tại thời điểm �
 <strong>SKU Shopify:</strong> {{ entry.line.shopify_sku|default:"Chưa có" }}<br>
 <strong>Biến thể đã mua:</strong> {{ entry.line.variant_title|default:"Chưa đồng bộ / không có" }}<br>
 <strong>Nhà in gốc:</strong> {{ entry.original|default:"Chưa xác nhận" }} →
-<strong>Nhà in muốn chuyển:</strong> {{ entry.target|default:"Chưa chọn" }}</p>
+<strong>Nhà in được chọn:</strong> {{ entry.target|default:"Chưa chọn" }}<br>
+<strong>Chế độ:</strong> {{ entry.routing_mode }} |
+<strong>Nguồn nhà in gốc:</strong> {{ entry.source_method|default:"Chưa đọc từ Teeinblue" }}</p>
 <p><strong>Mapping đã có theo SKU/biến thể (mọi nhà in):</strong></p>
 <ul>{% for option in entry.provider_options %}
 <li>{{ option.code }} — <strong>{{ option.label }}</strong>

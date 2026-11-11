@@ -46,11 +46,14 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #dce8ee;
 </section>
 <section><h2>3. Đối chiếu theo từng dòng Shopify</h2>
 <div class="scroll"><table>
-<thead><tr><th>SKU / Biến thể</th><th>Xưởng gốc ghi nhận</th><th>Printify</th><th>Dreamship</th><th>Printway</th></tr></thead>
+<thead><tr><th>SKU / Biến thể</th><th>Nhà in Teeinblue / Tuyến được chọn</th><th>Printify</th><th>Dreamship</th><th>Printway</th></tr></thead>
 <tbody>{% for item in report.lines %}
 <tr>
 <td><strong>{{ item.sku|default:"Thiếu SKU" }}</strong><br>{{ item.variant|default:"Thiếu variant" }}</td>
-<td>{{ item.original_provider|default:"Chưa có" }}<br><span class="muted">{{ item.source_state_recorded }} — chưa xác minh bằng API</span></td>
+<td>Gốc: <b>{{ item.teeinblue_assigned_provider|default:"Chưa ghi nhận Product Base" }}</b><br>
+Chọn: <b>{{ item.selected_provider|default:"Chưa chọn" }}</b> ({{ item.routing_mode }})<br>
+<span class="muted">{{ item.source_state_recorded }} — chưa xác minh bằng API</span><br>
+<a href="{% url 'routing:staging_routing_choice' report.order_id item.id %}">Giữ nguyên / Đổi nhà in</a></td>
 {% for m in item.mappings %}<td>{{ m.quality }}</td>{% endfor %}
 </tr>{% empty %}<tr><td colspan="5">Chưa có dòng Shopify đồng bộ.</td></tr>{% endfor %}
 </tbody></table></div></section>

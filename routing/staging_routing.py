@@ -125,8 +125,8 @@ def save_staging_routing_draft(
         )
     original = source.assigned_provider
     if mode == StagingRoutingPlan.ORIGINAL:
-        if selected_provider and selected_provider != original:
-            raise StagingRoutingError("Chế độ giữ nguyên không được chọn nhà in khác.")
+        # An old OVERRIDE selection left in the browser must never change
+        # the default destination; ORIGINAL always means the source provider.
         chosen = original
         comment = "Giữ nhà in đã gắn trong Product Base."
     else:
