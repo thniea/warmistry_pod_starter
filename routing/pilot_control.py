@@ -18,7 +18,7 @@ from .mapping_quality import assess_mapping
 from .models import (
     PilotDispatchEvent, PilotDispatchIntent, PilotDispatchReservation,
     ProviderManualVerification, ProviderProductMapping,
-    StagingRoutingPlan, TeeinblueProviderAssignment,
+    StagingRoutingPlan, TeeinblueProviderAssignment, TeeinblueOrderReconciliation,
 )
 
 
@@ -73,6 +73,10 @@ def route_fingerprint(line, source=None, plan=None, mapping=None):
         "mapping_active": mapping.is_active if mapping else False,
         "mapping_verified": mapping.is_verified if mapping else False,
         "provider_active": mapping.provider.active if mapping else False,
+        "teeinblue_evidence_fingerprint": (
+            TeeinblueOrderReconciliation.objects.filter(order=line.order)
+            .values_list("evidence_fingerprint", flat=True).first() or ""
+        ),
     }
     payload = json.dumps(info, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -86,7 +90,16 @@ def assess_pilot_gates(line):
     latest = line.manual_verifications.order_by("-verified_at", "-pk").first()
     snapshot = getattr(order, "fulfillment_snapshot", None)
     state = classify_staging_order(order, snapshot)
+    teeinblue = TeeinblueOrderReconciliation.objects.filter(order=order).first()
+    teeinblue_fulfilled = bool(
+        teeinblue and teeinblue.fulfillment_status.strip().lower()
+        in ("fulfilled", "partially_fulfilled", "shipped")
+    )
     failures = []
+    if teeinblue_fulfilled:
+        failures.append(
+            "Teeinblue Seller API báo đơn Fulfilled/Shipped: khóa pilot để tránh gửi trùng."
+        )
     if state != "STAFF_REVIEW":
         failures.append(f"Shopify không đủ bằng chứng đối soát an toàn: {state}.")
     if source is None:
@@ -148,7 +161,7 @@ def assess_pilot_gates(line):
         "latest_evidence": latest, "fingerprint": fp,
         "issues": failures,
         "hard_blocked": bool(
-            state != "STAFF_REVIEW" or not source or not plan
+            teeinblue_fulfilled or state != "STAFF_REVIEW" or not source or not plan
             or plan.status != StagingRoutingPlan.DRAFT
             or (source and plan and (
                 plan.assignment_version != source.version
@@ -197,6 +210,10 @@ def request_pilot_review(*, line_id, actor, rationale, confirmed):
     gate = assess_pilot_gates(line)
     if gate["shopify_state"] in ("FULFILLED", "FULFILLED_STAGING"):
         raise PilotGateError("Đơn đã có bằng chứng Fulfilled/tracking; không tạo pilot.")
+    if TeeinblueOrderReconciliation.objects.filter(
+        order=line.order, fulfillment_status__iexact="fulfilled"
+    ).exists():
+        raise PilotGateError("Teeinblue Seller API đã báo Fulfilled; không tạo pilot.")
     if not gate["source"] or not gate["plan"]:
         raise PilotGateError("Cần xác nhận Product Base và lưu lựa chọn ORIGINAL/OVERRIDE trước.")
     if gate["plan"].status != StagingRoutingPlan.DRAFT:

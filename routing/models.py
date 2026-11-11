@@ -356,3 +356,52 @@ class PilotDispatchEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+
+class TeeinblueOrderReconciliation(models.Model):
+    """Sanitized read-only Seller API evidence linked to a verified Shopify ID.
+
+    NEVER stores raw Teeinblue JSON, customer name, address, design URLs,
+    shipping instructions, API tokens, or an inferred Product Base printer.
+    This evidence does NOT certify that Teeinblue has not sent a print job.
+    """
+    order = models.OneToOneField(
+        "shopify_staging.ShopifyOrderStaging",
+        on_delete=models.PROTECT,
+        related_name="teeinblue_reconciliation",
+    )
+    teeinblue_order_id = models.CharField(max_length=80, unique=True)
+    platform_order_id = models.CharField(max_length=120)
+    teeinblue_order_name = models.CharField(max_length=80, blank=True)
+    shop_domain = models.CharField(max_length=180, blank=True)
+    financial_status = models.CharField(max_length=40, blank=True)
+    fulfillment_status = models.CharField(max_length=40, blank=True)
+    teeinblue_status = models.CharField(max_length=40, blank=True)
+    item_count = models.PositiveIntegerField(null=True, blank=True)
+    known_order_fields = models.JSONField(default=list, blank=True)
+    known_item_fields = models.JSONField(default=list, blank=True)
+    design_structure_present = models.BooleanField(default=False)
+    provider_assignment_verified = models.BooleanField(default=False)
+    evidence_fingerprint = models.CharField(max_length=64)
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    checked_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.order.order_name} / Teeinblue {self.teeinblue_order_id}"
+
+
+class TeeinblueReconciliationEvent(models.Model):
+    """Append-only non-PII change record, no remote event/webhook claim."""
+    evidence = models.ForeignKey(
+        TeeinblueOrderReconciliation, on_delete=models.PROTECT,
+        related_name="events",
+    )
+    event_type = models.CharField(max_length=30)
+    previous_fingerprint = models.CharField(max_length=64, blank=True)
+    current_fingerprint = models.CharField(max_length=64)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]

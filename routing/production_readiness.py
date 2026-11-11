@@ -10,7 +10,7 @@ from .mapping_matrix import PROVIDER_CODES
 from .mapping_quality import assess_mapping
 from .models import (
     ProviderManualVerification, ProviderProductMapping,
-    TeeinblueProviderAssignment, StagingRoutingPlan,
+    TeeinblueProviderAssignment, StagingRoutingPlan, TeeinblueOrderReconciliation,
 )
 
 CREDENTIALS = {
@@ -35,6 +35,7 @@ def build_production_readiness(order):
     """All production dispatch gates remain blocked by design."""
     snapshot = getattr(order, "fulfillment_snapshot", None)
     state = classify_staging_order(order, snapshot)
+    teeinblue = TeeinblueOrderReconciliation.objects.filter(order=order).first()
     lines = list(order.lines.all().order_by("pk"))
     mappings = {}
     sku_set = {x.fulfilled_sku.strip() for x in lines if x.fulfilled_sku.strip()}
@@ -94,6 +95,13 @@ def build_production_readiness(order):
         ("IDEMPOTENCY", "Chưa có production dispatch ledger, reconciliation khi timeout và chống gửi trùng xuyên hệ thống."),
         ("APPROVAL", "Chưa có owner approval độc lập, audit và webhook production."),
     ]
+    if teeinblue and teeinblue.fulfillment_status.strip().lower() in (
+        "fulfilled", "partially_fulfilled", "shipped"
+    ):
+        blockers.insert(0, (
+            "TEEINBLUE_FULFILLED",
+            "Teeinblue đã có dấu hiệu Fulfilled/Shipped; không được gửi lại xưởng."
+        ))
     if any(not row["teeinblue_assigned_provider"] for row in rows):
         blockers.insert(0, (
             "TEEINBLUE_ASSIGNMENT",
@@ -107,6 +115,10 @@ def build_production_readiness(order):
         "order_id": order.pk, "order_name": order.order_name,
         "state": state, "state_label": LABELS[state],
         "lines": rows, "line_count": len(rows),
+        "teeinblue_reconciled": bool(teeinblue),
+        "teeinblue_seller_fulfillment": (
+            teeinblue.fulfillment_status if teeinblue else "NOT_CHECKED"
+        ),
         "connector_inventory": connector_inventory(),
         "teeinblue_manual_send_reported": True,
         "manual_send_proves_not_sent": False,
