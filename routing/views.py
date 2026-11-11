@@ -465,3 +465,26 @@ def pilot_review(request, order_id, line_id):
         "order": order, "line": line, "status": status,
         "events": list(status["intent"].events.all()[:30]) if status["intent"] else [],
     })
+
+
+
+@staff_member_required
+@require_GET
+def pilot_control_center(request):
+    """Combined two-slot pilot work queue, offline and staff-only."""
+    intents = list(PilotDispatchIntent.objects.select_related(
+        "line__order", "requested_by", "reviewed_by"
+    ).order_by("slot_number"))
+    records = [
+        {"intent": intent, **{
+            "fresh": pilot_status(intent.line)["fresh"],
+            "has_reservation": PilotDispatchReservation.objects.filter(intent=intent).exists(),
+        }}
+        for intent in intents
+    ]
+    return render(request, "routing/pilot_center.html", {
+        "pilots": records, "allocated": len(records),
+        "requested": sum(x["intent"].status == PilotDispatchIntent.REQUESTED for x in records),
+        "reviewed": sum(x["intent"].status == PilotDispatchIntent.REVIEWED for x in records),
+        "reserved": sum(x["has_reservation"] for x in records),
+    })

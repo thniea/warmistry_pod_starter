@@ -1,0 +1,60 @@
+<!doctype html><html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warmistry POD – Pilot Control Center</title>
+<style>
+:root{--navy:#123e54;--ink:#193a4c;--teal:#0b7088;--line:#d8e5ed}
+*{box-sizing:border-box}body{font:14px/1.5 Arial,"Segoe UI",sans-serif;margin:0;background:#f3f7f9;color:var(--ink)}
+header{padding:25px max(20px,calc((100vw - 1100px)/2));background:var(--navy);color:white}
+header h1{font-size:24px;margin:0}header p{color:#cfe4ee;margin:5px 0}
+main{max-width:1100px;margin:24px auto;padding:0 16px 45px}a{color:var(--teal)}
+.panel{background:white;border:1px solid var(--line);border-radius:9px;padding:19px;margin-bottom:16px}
+h2{font-size:19px;margin:0 0 13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.stat{background:#edf5f9;border:1px solid #d3e4ed;border-radius:7px;padding:14px}
+.stat span{display:block;color:#5d7889;font-size:12px}.stat b{font-size:24px}
+.notice{background:#fff0d5;padding:13px;border-radius:7px;color:#795022}
+table{width:100%;border-collapse:collapse}th,td{padding:12px 9px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:#e9f3f7;font-size:12px}.scroll{overflow:auto}
+.badge{font-size:12px;display:inline-block;background:#fbe4e1;color:#903d35;padding:5px 8px;border-radius:5px;font-weight:bold}
+.action{display:inline-block;background:#0a7188;color:#fff;padding:8px 12px;border-radius:6px;text-decoration:none;font-weight:bold}
+.action:hover{color:#fff}
+small{color:#607887}
+</style></head><body>
+<header><h1>Controlled Pilot – Operations Center</h1><p>Tối đa 2 dòng thử nghiệm · Phân quyền · Khóa chống trùng · Không gửi API thật</p></header>
+<main>
+<p><a href="{% url 'routing:dashboard' %}">← Operations Dashboard</a> ·
+<a href="{% url 'routing:mapping_matrix' %}">SKU &amp; Mapping</a></p>
+<section class="panel"><h2>Tình trạng pilot</h2>
+<div class="grid">
+<div class="stat"><span>Đã phân bổ</span><b>{{ allocated }}/2</b></div>
+<div class="stat"><span>Chờ chủ sở hữu rà soát</span><b>{{ requested }}</b></div>
+<div class="stat"><span>Đã rà soát OFFLINE</span><b>{{ reviewed }}</b></div>
+<div class="stat"><span>Đã giữ mã chống trùng</span><b>{{ reserved }}</b></div>
+</div>
+<p class="notice"><b>Phân biệt rõ:</b> hồ sơ đã được duyệt nội bộ hay có mã reservation không có nghĩa nhà in đã nhận đơn, không phải xác nhận thanh toán và không mở quyền Live Send. Các đơn kinh doanh thông thường vẫn gửi thủ công qua Teeinblue. Chỉ dành riêng đơn mới cho pilot sau khi bảo đảm Teeinblue chưa gửi.</p>
+</section>
+<section class="panel"><h2>Hai slot được chọn</h2>
+<div class="scroll"><table>
+<thead><tr><th>Slot</th><th>Đơn / SKU</th><th>Nhà in</th><th>Trạng thái</th><th>Bằng chứng / giới hạn</th><th>Thao tác</th></tr></thead>
+<tbody>
+{% for p in pilots %}
+<tr>
+<td><b>{{ p.intent.slot_number }}</b></td>
+<td><b>{{ p.intent.line.order.order_name }}</b><br>
+{{ p.intent.line.fulfilled_sku|default:"Thiếu SKU" }}<br><small>{{ p.intent.line.variant_title|default:"Thiếu biến thể" }}</small></td>
+<td>{{ p.intent.provider }} · {{ p.intent.mode }}</td>
+<td>{{ p.intent.get_status_display }}<br>
+<small>Người yêu cầu: {{ p.intent.requested_by.username }}<br>
+{% if p.intent.reviewed_by %}Đã rà soát: {{ p.intent.reviewed_by.username }}{% endif %}</small></td>
+<td>{% if p.fresh %}Dữ liệu nguồn/route hiện khớp{% else %}<span class="badge">Bị chặn hoặc thay đổi dữ liệu</span>{% endif %}<br>
+{% if p.has_reservation %}<small>Đã giữ reservation (NO NETWORK)</small>{% else %}<small>Chưa giữ reservation</small>{% endif %}</td>
+<td><a class="action" href="{% url 'routing:pilot_review' p.intent.line.order.pk p.intent.line.pk %}">Xem hồ sơ</a></td>
+</tr>
+{% empty %}
+<tr><td colspan="6">Chưa phân bổ dòng pilot. Chọn một đơn Shopify mới trong Dashboard, xác minh Product Base và chọn ORIGINAL hoặc OVERRIDE trước.</td></tr>
+{% endfor %}
+</tbody></table></div>
+</section>
+<section class="panel"><h2>Quy trình chính</h2>
+<p>Chọn đơn Shopify mới → Ghi nhận nhà in Product Base Teeinblue → Giữ hoặc đổi nhà in → Xác minh chưa gửi nhà in gốc, Shopify snapshot và mapping → Đăng ký pilot → Owner rà soát → Giữ mã chống trùng offline → Kiểm thử API theo tài liệu nhà in.</p>
+<p><b>Live API Create, Cancel, Shopify fulfillment updates vẫn bị khóa.</b> Không sử dụng đơn đã Fulfilled/tracking như #WIT1099 để gửi lại.</p>
+</section></main></body></html>

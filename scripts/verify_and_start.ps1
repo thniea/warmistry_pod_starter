@@ -40,6 +40,7 @@ Invoke-Django -Parameters @("audit_routing_readiness", "--limit", "100", "--csv"
 Invoke-Django -Parameters @("review_mapping_catalog", "--limit", "100")
 Invoke-Django -Parameters @("core_readiness_report")
 Invoke-Django -Parameters @("production_readiness")
+Invoke-Django -Parameters @("pilot_audit")
 Write-Host "Audit CSV (no PII): $report" -ForegroundColor Green
 Write-Host "Starting local Django at http://127.0.0.1:8000/routing/" -ForegroundColor Green
 Write-Host "No Shopify/provider production API writes are executed." -ForegroundColor Yellow
