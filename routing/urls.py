@@ -7,6 +7,7 @@ urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("operations/export/", views.operations_csv, name="operations_csv"),
     path("pilot/", views.pilot_control_center, name="pilot_center"),
+    path("connections/", views.api_connections, name="api_connections"),
     path("order/<int:order_id>/", views.order_route, name="order"),
     path("shopify/<int:order_id>/", views.staging_order_review, name="staging_review"),
     path("shopify/<int:order_id>/artwork-review/", views.artwork_routing_review, name="artwork_review"),

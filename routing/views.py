@@ -18,6 +18,8 @@ from .manual_review import record_verification, ProviderManualReviewError
 from .shopify_mapping_preview import preview_staged_order
 from .artwork_routing_review import build_artwork_routing_review
 from .production_readiness import build_production_readiness
+from .connection_center import connection_status, run_readonly_probe
+from .provider_api import ProviderProbeError
 from .pilot_control import (
     PilotGateError, request_pilot_review, review_pilot_offline,
     reserve_pilot_offline, revoke_pilot, pilot_status,
@@ -487,4 +489,25 @@ def pilot_control_center(request):
         "requested": sum(x["intent"].status == PilotDispatchIntent.REQUESTED for x in records),
         "reviewed": sum(x["intent"].status == PilotDispatchIntent.REVIEWED for x in records),
         "reserved": sum(x["has_reservation"] for x in records),
+    })
+
+
+
+@staff_member_required
+def api_connections(request):
+    """Staff opted-in single read-only API GET; no stored results or writes."""
+    checked = ""
+    result = None
+    error = ""
+    if request.method == "POST":
+        checked = (request.POST.get("provider") or "").strip().upper()
+        try:
+            result = run_readonly_probe(
+                checked, order_ref=request.POST.get("order_ref", "")
+            )
+        except ProviderProbeError as exc:
+            error = str(exc)
+    return render(request, "routing/api_connections.html", {
+        "connections": connection_status(),
+        "checked": checked, "result": result, "error": error,
     })
