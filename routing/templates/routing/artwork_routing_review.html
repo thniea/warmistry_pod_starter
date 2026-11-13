@@ -38,9 +38,11 @@ hr{border:0;border-top:1px solid var(--border);margin:17px 0}
 <a href="{% url 'routing:staging_review' report.order.pk %}">Đối soát Shopify</a>
 <a href="{% url 'routing:mapping_matrix' %}">Ma trận mapping</a> ·
 <a href="{% url 'routing:production_readiness' report.order.pk %}">Production Readiness</a>
+<a class="action" href="{% url 'routing:teeinblue_artwork_sync' report.order.pk %}"><b>Customization &amp; Artwork Sync</b></a>
 </nav>
 <section class="panel">
 <h2>Tình trạng kiểm tra</h2>
+{% if report.teeinblue_artwork %}<p><b>Đối chiếu dòng Teeinblue:</b> {{ report.teeinblue_artwork.remote_count }} dòng từ Seller API · {% if report.teeinblue_artwork.stale %}Bản lưu đã cũ — cần đọc lại{% else %}Đã lưu lúc {{ report.teeinblue_artwork.snapshot.checked_at|date:"d/m/Y H:i" }}{% endif %}. <a href="{% url 'routing:teeinblue_artwork_sync' report.order.pk %}">Xem từng dòng</a>.</p>{% else %}<p>Chưa đối chiếu customization từ Seller API. <a href="{% url 'routing:teeinblue_artwork_sync' report.order.pk %}">Đọc &amp; đồng bộ metadata</a>.</p>{% endif %}
 <div class="grid">
 <div class="stat"><span>Trạng thái Shopify</span><strong>{{ report.state_label }}</strong></div>
 <div class="stat"><span>Số dòng hàng</span><strong>{{ report.line_count }}</strong></div>

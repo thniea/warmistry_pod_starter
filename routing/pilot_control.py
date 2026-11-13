@@ -15,6 +15,7 @@ from django.utils import timezone
 from shopify_staging.models import ShopifyLineStaging
 from .audit import classify_staging_order
 from .mapping_quality import assess_mapping
+from .teeinblue_artwork_sync import stored_artwork_report
 from .models import (
     PilotDispatchEvent, PilotDispatchIntent, PilotDispatchReservation,
     ProviderManualVerification, ProviderProductMapping,
@@ -78,6 +79,16 @@ def route_fingerprint(line, source=None, plan=None, mapping=None):
             .values_list("evidence_fingerprint", flat=True).first() or ""
         ),
     }
+    artwork = stored_artwork_report(line.order)
+    if artwork:
+        # Include new comparison facts without changing old fingerprints for
+        # orders that have not yet used this feature.
+        info["artwork_comparison"] = {
+            "stale": artwork["stale"],
+            "rows": artwork["rows"],
+            "remote_count": artwork["remote_count"],
+            "unmatched_remote_count": artwork["unmatched_remote_count"],
+        }
     payload = json.dumps(info, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -96,6 +107,19 @@ def assess_pilot_gates(line):
         in ("fulfilled", "partially_fulfilled", "shipped")
     )
     failures = []
+    artwork = stored_artwork_report(order)
+    artwork_conflict = False
+    if artwork:
+        row = next((x for x in artwork["rows"] if x["line_pk"] == line.pk), None)
+        artwork_conflict = bool(
+            artwork["stale"] or artwork["unmatched_remote_count"]
+            or not row or row["match"] != "MATCHED_CUSTOMIZATION"
+            or row["sku_status"] == "MISMATCH"
+            or row["quantity_status"] == "MISMATCH"
+            or row["variant_status"] == "MISMATCH"
+        )
+        if artwork_conflict:
+            failures.append("Đối chiếu customization/SKU/số lượng/biến thể chưa khớp hoặc đã cũ.")
     if teeinblue_fulfilled:
         failures.append(
             "Teeinblue Seller API báo đơn Fulfilled/Shipped: khóa pilot để tránh gửi trùng."
@@ -161,7 +185,7 @@ def assess_pilot_gates(line):
         "latest_evidence": latest, "fingerprint": fp,
         "issues": failures,
         "hard_blocked": bool(
-            teeinblue_fulfilled or state != "STAFF_REVIEW" or not source or not plan
+            teeinblue_fulfilled or artwork_conflict or state != "STAFF_REVIEW" or not source or not plan
             or plan.status != StagingRoutingPlan.DRAFT
             or (source and plan and (
                 plan.assignment_version != source.version

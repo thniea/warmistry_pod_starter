@@ -22,6 +22,7 @@ from .production_readiness import build_production_readiness
 from .connection_center import connection_status, run_readonly_probe
 from .provider_api import ProviderProbeError
 from .teeinblue_seller import search_orders_by_display_name
+from .teeinblue_artwork_sync import sync_artwork, stored_artwork_report
 from .teeinblue_readonly import TeeinblueReadError
 from .teeinblue_reconciliation import (
     TeeinblueReconcileError, preview_teeinblue_order,
@@ -559,4 +560,30 @@ def teeinblue_reconcile_order(request, order_id):
         "order": order, "result": result, "error": error,
         "matches": matches, "did_search": did_search,
         "submitted_id": submitted_id, "stored": stored,
+    })
+
+
+
+@staff_member_required
+def teeinblue_artwork_sync(request, order_id):
+    """One staff-initiated Seller GET; optional safe local snapshot."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    result, error = None, ""
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action not in ("preview", "save"):
+                raise TeeinblueReconcileError("Thao tác không hợp lệ.")
+            if action == "save" and request.POST.get("confirm_save") != "yes":
+                raise TeeinblueReconcileError("Cần xác nhận lưu metadata đối chiếu.")
+            result = sync_artwork(
+                order=order, actor=request.user, persist=action == "save",
+                shop_name=os.getenv("SHOPIFY_SHOP", "").strip(),
+            )
+        except (TeeinblueReadError, TeeinblueReconcileError) as exc:
+            error = str(exc)
+    stored = stored_artwork_report(order)
+    return render(request, "routing/teeinblue_artwork_sync.html", {
+        "order": order, "result": result, "error": error, "stored": stored,
+        "rows": result["rows"] if result else stored["rows"] if stored else [],
     })

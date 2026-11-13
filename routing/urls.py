@@ -11,6 +11,7 @@ urlpatterns = [
     path("order/<int:order_id>/", views.order_route, name="order"),
     path("shopify/<int:order_id>/", views.staging_order_review, name="staging_review"),
     path("shopify/<int:order_id>/teeinblue/", views.teeinblue_reconcile_order, name="teeinblue_reconcile"),
+    path("shopify/<int:order_id>/teeinblue-artwork/", views.teeinblue_artwork_sync, name="teeinblue_artwork_sync"),
     path("shopify/<int:order_id>/artwork-review/", views.artwork_routing_review, name="artwork_review"),
     path("shopify/<int:order_id>/production-readiness/", views.production_readiness_review, name="production_readiness"),
     path("shopify/<int:order_id>/line/<int:line_id>/route/", views.staging_routing_choice, name="staging_routing_choice"),

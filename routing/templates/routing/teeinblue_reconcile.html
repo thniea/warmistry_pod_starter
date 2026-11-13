@@ -26,6 +26,7 @@ small{font-size:12px;color:#647e8c}.code{font-family:ui-monospace,Consolas,monos
 <main>
 <p><a href="{% url 'routing:staging_review' order.pk %}">← Đơn {{ order.order_name }}</a> ·
 <a href="{% url 'routing:api_connections' %}">API Connections</a> ·
+<a href="{% url 'routing:teeinblue_artwork_sync' order.pk %}"><b>Customization &amp; Artwork Sync</b></a> ·
 <a href="{% url 'routing:dashboard' %}">Dashboard</a></p>
 <section>
 <h2>1. Đơn Shopify cần đối chiếu</h2>

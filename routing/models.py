@@ -405,3 +405,20 @@ class TeeinblueReconciliationEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+
+class TeeinblueArtworkSnapshot(models.Model):
+    """Latest per-line comparison from Seller GET; no customer content or file URL."""
+    order = models.OneToOneField(
+        "shopify_staging.ShopifyOrderStaging", on_delete=models.PROTECT,
+        related_name="teeinblue_artwork_snapshot",
+    )
+    teeinblue_order_id = models.CharField(max_length=80)
+    source_fingerprint = models.CharField(max_length=64)
+    local_fingerprint = models.CharField(max_length=64)
+    rows = models.JSONField(default=list)
+    unmatched_remote_count = models.PositiveIntegerField(default=0)
+    remote_count = models.PositiveIntegerField(default=0)
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    checked_at = models.DateTimeField(auto_now=True)
