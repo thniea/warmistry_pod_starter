@@ -76,7 +76,10 @@ def _file_kind(blob):
     )
 
 
-def _inspect_image(blob, kind, width_mm, height_mm, min_dpi):
+def inspect_raster_metadata(blob, kind):
+    """Decode a bounded single-frame PNG/JPEG, independent of print dimensions."""
+    if kind not in ("PNG", "JPEG") or not blob or len(blob) > MAX_BYTES:
+        raise ArtworkInspectionError("File ảnh không hợp lệ hoặc vượt giới hạn.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -104,6 +107,21 @@ def _inspect_image(blob, kind, width_mm, height_mm, min_dpi):
             "Không đọc được ảnh hoặc dữ liệu ảnh bị hỏng/không an toàn."
         ) from exc
 
+    return {
+        "format": kind, "width_px": width_px, "height_px": height_px,
+        "image_mode": mode, "metadata_dpi": (
+            [round(float(x), 1) for x in dpi_info[:2]]
+            if isinstance(dpi_info, (tuple, list)) and len(dpi_info) >= 2
+            else None
+        ),
+        "icc_present": has_icc,
+    }
+
+
+def _inspect_image(blob, kind, width_mm, height_mm, min_dpi):
+    metadata = inspect_raster_metadata(blob, kind)
+    width_px, height_px = metadata["width_px"], metadata["height_px"]
+    mode, has_icc = metadata["image_mode"], metadata["icc_present"]
     # mm per inch 25.4. Compute the *effective* DPI of actual pixels
     # at the user-entered target size; never trust metadata-only DPI.
     effective_x = Decimal(width_px) * Decimal("25.4") / width_mm
@@ -121,13 +139,7 @@ def _inspect_image(blob, kind, width_mm, height_mm, min_dpi):
         "Các ngưỡng kỹ thuật do người kiểm tra nhập, KHÔNG phải spec nhà in được xác minh.",
     ])
     return {
-        "format": kind, "width_px": width_px, "height_px": height_px,
-        "image_mode": mode, "metadata_dpi": (
-            [round(float(x), 1) for x in dpi_info[:2]]
-            if isinstance(dpi_info, (tuple, list)) and len(dpi_info) >= 2
-            else None
-        ),
-        "icc_present": has_icc,
+        **metadata,
         "effective_dpi_x": round(float(effective_x), 1),
         "effective_dpi_y": round(float(effective_y), 1),
         "page_count": None,
