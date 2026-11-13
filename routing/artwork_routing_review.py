@@ -13,6 +13,7 @@ from .audit import LABELS, classify_staging_order
 from .mapping_matrix import PROVIDER_CODES
 from .mapping_quality import assess_mapping
 from .models import ProviderProductMapping, TeeinblueProviderAssignment, StagingRoutingPlan
+from .teeinblue_artwork_sync import stored_artwork_report
 
 
 ARTWORK_STATES = {
@@ -187,6 +188,7 @@ def build_artwork_routing_review(order):
         })
     return {
         "order": order,
+        "teeinblue_artwork": stored_artwork_report(order),
         "state": state, "state_label": LABELS[state],
         "lines": review_rows,
         "line_count": len(review_rows),
