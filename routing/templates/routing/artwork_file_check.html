@@ -17,6 +17,7 @@ small{color:#657c8b}summary{cursor:pointer;font-weight:bold}ul{padding-left:20px
 <section class="box"><h2>{{ order.order_name }} · {{ line.product_title }}</h2>
 <p>SKU {{ line.fulfilled_sku|default:"Chưa có" }} · {{ line.variant_title|default:"Chưa có" }} · SL {{ line.quantity }}</p>
 <p class="warn"><b>Không phải xác minh print-ready.</b> Chiều rộng, chiều cao và DPI do bạn nhập là ngưỡng tham chiếu, chưa phải tiêu chuẩn được nhà in chấp thuận. Không tải link Teeinblue, không lưu file lâu dài, không gửi đơn. Django có thể dùng file tạm trong lúc xử lý upload.</p></section>
+<section class="box"><h2>Kiểm tra tự động từ dữ liệu đơn</h2><p>Không cần tải file thủ công nếu URL thiết kế đã đồng bộ. <a href="{% url 'routing:automatic_artwork' order.pk line.pk %}"><b>Mở Artwork &amp; Catalog Preflight</b></a>.</p></section>
 <section class="box"><h2>1. Tải file và nhập ngưỡng kỹ thuật tham chiếu</h2>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
 <div><label for="{{ form.artwork.id_for_label }}">{{ form.artwork.label }}</label>{{ form.artwork }}{{ form.artwork.errors }}</div>
