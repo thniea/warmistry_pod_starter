@@ -3,3 +3,7 @@ python-dotenv>=1.0,<2.0
 requests>=2.31,<3.0
 Pillow>=11,<13
 pypdf>=6,<7
+
+# Direct TLS connection for bounded artwork retrieval (no proxy/redirect).
+urllib3>=2,<3
+certifi

@@ -36,6 +36,7 @@ from .staging_routing import (
     evaluate_staging_routing_line, StagingRoutingError,
 )
 from .artwork_file_checks import ArtworkCheckForm, inspect_uploaded_artwork, ArtworkInspectionError
+from .automatic_artwork import AutoArtworkError, line_context, run_preflight
 from .routing_decision_engine import build_all_provider_decisions
 from .mapping_matrix import build_mapping_matrix
 from .mapping_quality import build_mapping_quality
@@ -586,4 +587,31 @@ def teeinblue_artwork_sync(request, order_id):
     return render(request, "routing/teeinblue_artwork_sync.html", {
         "order": order, "result": result, "error": error, "stored": stored,
         "rows": result["rows"] if result else stored["rows"] if stored else [],
+    })
+
+
+
+@staff_member_required
+def automatic_artwork_preflight(request, order_id, line_id):
+    """Explicit, transient catalog/artwork read; never mutates a route."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    line = get_object_or_404(ShopifyLineStaging, pk=line_id, order_id=order.pk)
+    context = line_context(line)
+    result, error = None, ""
+    provider = context["selected_provider"]
+    if request.method == "POST":
+        provider = request.POST.get("provider", "")
+        action = request.POST.get("action", "")
+        try:
+            if action not in ("catalog", "file", "both"):
+                raise AutoArtworkError("Thao tác không hợp lệ.")
+            result = run_preflight(
+                line, provider, check_file=action in ("file", "both"),
+                check_catalog=action in ("catalog", "both"),
+            )
+        except AutoArtworkError as exc:
+            error = str(exc)
+    return render(request, "routing/automatic_artwork.html", {
+        "order": order, "line": line, "context": context, "provider": provider,
+        "result": result, "error": error,
     })
