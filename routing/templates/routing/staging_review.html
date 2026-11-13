@@ -53,7 +53,7 @@ ul{line-height:1.8}
 Nhà in đang chọn: <b>{{ entry.target|default:"Chưa có lựa chọn" }}</b> · Chế độ: <b>{{ entry.routing_mode }}</b></p>
 {% if entry.source_method %}<p class="routing-meta">Nguồn xác minh: {{ entry.source_method }} (chưa tự động xác minh API nhà in).</p>{% endif %}
 </div>
-<a class="routing-action" href="{% url 'routing:staging_routing_choice' order.pk entry.line.pk %}">Mở Giữ nhà in / Đổi nhà in</a>
+<div><a class="routing-action" href="{% url 'routing:automatic_artwork' order.pk entry.line.pk %}">Artwork &amp; Catalog Preflight</a><p><a href="{% url 'routing:staging_routing_choice' order.pk entry.line.pk %}">Giữ nhà in / Đổi nhà in</a></p></div>
 </div>
 {% empty %}
 <p class="warn">Đơn chưa có dòng hàng Shopify đồng bộ nên chưa thể mở điều phối.</p>
