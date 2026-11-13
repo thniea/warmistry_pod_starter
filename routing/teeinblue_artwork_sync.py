@@ -10,7 +10,6 @@ import re
 from collections import Counter
 
 from django.db import transaction
-from django.utils import timezone
 
 from shopify_staging.models import ShopifyOrderStaging
 from .models import TeeinblueArtworkSnapshot, TeeinblueOrderReconciliation
@@ -81,6 +80,9 @@ def compare_lines(lines, payload):
         row = {
             "line_pk": line.pk, "customization_id": cid,
             "remote_line_id": "", "match": "MISSING_ID",
+            "local_sku": _identifier(line.fulfilled_sku),
+            "local_shopify_sku": _identifier(line.shopify_sku),
+            "local_quantity": line.quantity, "remote_sku": "",
             "sku_status": "NOT_CHECKED", "quantity_status": "NOT_CHECKED",
             "variant_status": "NOT_CHECKED", "remote_quantity": None,
             "shopify_artwork": _ref_state(line),
@@ -104,6 +106,7 @@ def compare_lines(lines, payload):
                     row["match"] = "MATCHED_CUSTOMIZATION"
                     row["remote_line_id"] = remote_id
                     sku = _identifier(item.get("sku"))
+                    row["remote_sku"] = sku
                     fulfilled = _identifier(line.fulfilled_sku)
                     shopify = _identifier(line.shopify_sku)
                     row["sku_status"] = (

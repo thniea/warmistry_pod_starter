@@ -586,5 +586,4 @@ def teeinblue_artwork_sync(request, order_id):
     return render(request, "routing/teeinblue_artwork_sync.html", {
         "order": order, "result": result, "error": error, "stored": stored,
         "rows": result["rows"] if result else stored["rows"] if stored else [],
-        "local_lines": {x.pk: x for x in order.lines.all()},
     })
