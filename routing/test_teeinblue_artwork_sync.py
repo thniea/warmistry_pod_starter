@@ -19,8 +19,8 @@ from routing.pilot_control import assess_pilot_gates
 from pod.models import FulfillmentOrder
 
 ORDER = {
-    "id": 53516246, "platform_order_id": "7552774603035",
-    "order_name": "#WIT1099", "platform_domain": "demo.myshopify.com",
+    "id": 91000001, "platform_order_id": "990000001",
+    "order_name": "#SYNTH-ARTWORK", "platform_domain": "demo.myshopify.com",
     "financial_status": "paid", "fulfillment_status": "fulfilled",
     "email": "PRIVATE@MAIL.EXAMPLE",
     "line_items": [
@@ -41,8 +41,8 @@ class TeeinblueArtworkSyncTests(TestCase):
         cls.guest = get_user_model().objects.create_user(
             "art-sync-guest", password="TEST_ONLY")
         cls.order = ShopifyOrderStaging.objects.create(
-            shopify_order_gid="gid://shopify/Order/7552774603035",
-            order_name="#WIT1099", fulfillment_status="FULFILLED")
+            shopify_order_gid="gid://shopify/Order/990000001",
+            order_name="#SYNTH-ARTWORK", fulfillment_status="FULFILLED")
         cls.first = ShopifyLineStaging.objects.create(
             order=cls.order, shopify_line_gid="gid://shopify/LineItem/1",
             product_title="Synthetic Heart", quantity=1, customization_id="CUST-ONE",
@@ -55,13 +55,12 @@ class TeeinblueArtworkSyncTests(TestCase):
             customization_image_url="https://example.test/PRIVATE-PREVIEW.png")
 
     def run_sync(self, data=ORDER, persist=False):
+        known = TeeinblueOrderReconciliation.objects.filter(order=self.order).first()
+        expected = known.teeinblue_order_id if known else "990000001"
         with patch("routing.teeinblue_artwork_sync.fetch_order_detail", return_value=data) as get:
             result = sync_artwork(order=self.order, actor=self.staff,
                                   shop_name="demo.myshopify.com", persist=persist)
-        get.assert_called_once_with(
-            "53516246" if TeeinblueOrderReconciliation.objects.filter(
-                order=self.order).exists() and not persist else "7552774603035",
-            include_customization=True)
+        get.assert_called_once_with(expected, include_customization=True)
         return result
 
     def test_unique_customization_matches_even_reversed_order(self):
@@ -122,7 +121,7 @@ class TeeinblueArtworkSyncTests(TestCase):
         with patch("routing.teeinblue_artwork_sync.fetch_order_detail", return_value=ORDER) as get:
             sync_artwork(order=self.order, actor=self.staff,
                          shop_name="demo.myshopify.com", persist=True)
-            get.assert_called_once_with("53516246", include_customization=True)
+            get.assert_called_once_with("91000001", include_customization=True)
         self.assertEqual(TeeinblueArtworkSnapshot.objects.count(), 1)
         self.first.quantity = 2
         self.first.save(update_fields=["quantity"])
@@ -179,3 +178,44 @@ class TeeinblueArtworkSyncTests(TestCase):
             self.assertContains(self.client.get(reverse(
                 "routing:artwork_review", args=[self.order.pk])), url)
             get.assert_not_called()
+
+
+    def test_reference_change_changes_pilot_fingerprint_without_storing_url(self):
+        from routing.staging_routing import (
+            record_teeinblue_assigned_provider, save_staging_routing_draft,
+        )
+        from routing.pilot_control import route_fingerprint
+        self.order.fulfillment_status = "UNFULFILLED"
+        self.order.save(update_fields=["fulfillment_status"])
+        record_teeinblue_assigned_provider(
+            line_id=self.first.pk, provider_code="PRINTIFY",
+            source_reference="PB-SYNTH-ARTWORK", actor=self.staff, confirmed=True,
+        )
+        save_staging_routing_draft(
+            line_id=self.first.pk, mode="ORIGINAL", selected_provider="",
+            reason="", actor=self.staff, confirmed=True,
+        )
+        order_data = dict(ORDER, fulfillment_status="unfulfilled")
+        self.run_sync(order_data, persist=True)
+        first = route_fingerprint(self.first)
+        digest = TeeinblueArtworkSnapshot.objects.get(order=self.order).rows[0]["seller_reference_digest"]
+        updated = dict(order_data, line_items=[
+            dict(ORDER["line_items"][0], design_url="https://example.test/PRIVATE-NEW.png"),
+            ORDER["line_items"][1],
+        ])
+        self.run_sync(updated, persist=True)
+        snapshot = TeeinblueArtworkSnapshot.objects.get(order=self.order)
+        self.assertNotEqual(snapshot.rows[0]["seller_reference_digest"], digest)
+        self.assertNotEqual(route_fingerprint(self.first), first)
+        self.assertNotIn("PRIVATE-NEW", str(snapshot.rows))
+        self.assertFalse(assess_pilot_gates(self.first)["can_send"])
+
+    def test_conflict_report_is_a_pilot_gate(self):
+        changed = dict(ORDER, line_items=[
+            dict(ORDER["line_items"][0], quantity=5), ORDER["line_items"][1],
+        ])
+        self.run_sync(changed, persist=True)
+        gate = assess_pilot_gates(self.first)
+        self.assertTrue(gate["hard_blocked"])
+        self.assertTrue(any("Đối chiếu customization" in issue for issue in gate["issues"]))
+        self.assertFalse(gate["can_send"])

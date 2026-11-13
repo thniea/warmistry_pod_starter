@@ -87,6 +87,7 @@ def compare_lines(lines, payload):
             "variant_status": "NOT_CHECKED", "remote_quantity": None,
             "shopify_artwork": _ref_state(line),
             "seller_design_reference_present": False,
+            "seller_reference_digest": "",
             "seller_customization_structure": False,
             "seller_design_structure": False,
         }
@@ -131,10 +132,14 @@ def compare_lines(lines, payload):
                     )
                     # Presence flags only; do not treat arbitrary customization
                     # images or nested URLs as production-ready artwork.
-                    row["seller_design_reference_present"] = any(
-                        isinstance(item.get(k), str) and bool(item[k].strip())
-                        for k in ("design_url", "artwork_url")
-                    )
+                    refs = {
+                        k: item[k].strip() for k in ("design_url", "artwork_url")
+                        if isinstance(item.get(k), str) and item[k].strip()
+                    }
+                    row["seller_design_reference_present"] = bool(refs)
+                    # Detect changed explicit references without retaining URL
+                    # values. This is NOT a hash of the rendered file bytes.
+                    row["seller_reference_digest"] = _hash(refs) if refs else ""
                     row["seller_customization_structure"] = any(
                         isinstance(item.get(k), (dict, list)) and bool(item[k])
                         for k in ("customization", "customizations")
