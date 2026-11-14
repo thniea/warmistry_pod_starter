@@ -342,6 +342,11 @@ def reserve_pilot_offline(*, intent_id, actor, confirmed):
 def revoke_pilot(*, intent_id, actor):
     _owner(actor)
     intent = PilotDispatchIntent.objects.select_for_update().get(pk=intent_id)
+    from .models import PrintifyPilotSubmission
+    if PrintifyPilotSubmission.objects.filter(intent=intent).exclude(
+        state__in=(PrintifyPilotSubmission.PREPARED, PrintifyPilotSubmission.APPROVED)
+    ).exists():
+        raise PilotGateError("Đã có lần Create; không thu hồi thay cho hủy đơn. Cần đối soát Printify.")
     if intent.status == PilotDispatchIntent.REVOKED:
         return intent
     intent.status = PilotDispatchIntent.REVOKED

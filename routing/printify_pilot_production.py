@@ -99,8 +99,8 @@ def _check_local(intent, *, own_observation=None):
             "Pilot thật chỉ nhận dòng đã xác minh CHƯA GỬI nhà in gốc. "
             "Đơn đã gửi/hủy cần đối soát riêng."
         )
-    if line.quantity != 1:
-        raise ProviderProbeError("Pilot Printify chỉ hỗ trợ số lượng 1.")
+    if line.quantity != 1 or line.order.lines.count() != 1:
+        raise ProviderProbeError("Pilot Printify chỉ hỗ trợ đơn có đúng một dòng, số lượng 1.")
     return gate
 
 
@@ -261,7 +261,11 @@ def _claim(record, actor, *, expected, next_state, event, own_observation=None):
         current = PrintifyPilotSubmission.objects.select_for_update().select_related("intent").get(pk=record.pk)
         if current.state != expected or current.payload_digest != record.payload_digest:
             raise ProviderProbeError("Trạng thái hồ sơ đã đổi; không gửi lại.")
-        if current.approved_by_id != actor.pk or not current.approved_at:
+        if (current.approved_by_id != actor.pk or not current.approved_at
+                or not _fresh(current) or current.cost_ceiling_minor is None
+                or current.cost_ceiling_minor != record.cost_ceiling_minor
+                or current.approved_at != record.approved_at
+                or current.prepared_at != record.prepared_at):
             raise ProviderProbeError("Chỉ owner đã duyệt hồ sơ được gửi.")
         _check_local(_intent(current.intent_id), own_observation=own_observation)
         count = PrintifyPilotSubmission.objects.filter(
@@ -403,7 +407,8 @@ def send_pilot_to_production(*, intent_id, actor, typed_reference, confirmed):
     item = raw["line_items"][0]
     if (summary["provider_status"] != "on-hold" or item.get("status") != "on-hold"
             or raw.get("sent_to_production_at") or item.get("sent_to_production_at")
-            or summary["shipment_count"] or total is None or total > record.cost_ceiling_minor
+            or summary["shipment_count"] or total is None or record.cost_ceiling_minor is None
+            or total > record.cost_ceiling_minor
             or raw.get("shipping_method") != 1
             or not _same_recipient(prepared["payload"]["address_to"], raw.get("address_to"))):
         raise ProviderProbeError("Đơn Printify, địa chỉ, trạng thái hoặc chi phí không khớp phê duyệt.")
@@ -417,7 +422,7 @@ def send_pilot_to_production(*, intent_id, actor, typed_reference, confirmed):
         if not 200 <= response.status_code < 300:
             return _finish(record, actor, expected=record.SEND_IN_FLIGHT,
                            state=record.SEND_UNKNOWN, code=f"HTTP_{response.status_code}")
-    except requests.RequestException:
+    except (requests.RequestException, ProviderProbeError):
         return _finish(record, actor, expected=record.SEND_IN_FLIGHT,
                        state=record.SEND_UNKNOWN, code="UNKNOWN_RESPONSE")
     return _finish(record, actor, expected=record.SEND_IN_FLIGHT,

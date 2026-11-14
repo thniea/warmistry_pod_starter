@@ -27,6 +27,14 @@ def _require_staff(actor):
         raise StagingRoutingError("Chỉ nhân viên đã đăng nhập được lưu lựa chọn điều phối.")
 
 
+def _guard_live_line(line):
+    from .models import PrintifyPilotSubmission
+    if PrintifyPilotSubmission.objects.filter(intent__line=line).exclude(
+        state__in=(PrintifyPilotSubmission.PREPARED, PrintifyPilotSubmission.APPROVED)
+    ).exists():
+        raise StagingRoutingError("Đã có lần Create Printify; khóa sửa tuyến để tránh gửi trùng. Cần đối soát.")
+
+
 def _validate_reference(value):
     ref = (value or "").strip()
     # Deliberately only opaque product-base evidence reference, not a URL,
@@ -58,6 +66,7 @@ def record_teeinblue_assigned_provider(
         raise StagingRoutingError("Nhà in gốc không hợp lệ.")
     reference = _validate_reference(source_reference)
     line = ShopifyLineStaging.objects.select_for_update().get(pk=line_id)
+    _guard_live_line(line)
     if not line.order.shopify_order_gid:
         raise StagingRoutingError("Thiếu Shopify Order GID.")
     existing = TeeinblueProviderAssignment.objects.select_for_update().filter(
@@ -108,6 +117,7 @@ def save_staging_routing_draft(
     if confirmed is not True:
         raise StagingRoutingError("Nhân viên phải xác nhận lựa chọn trước khi lưu.")
     line = ShopifyLineStaging.objects.select_for_update().select_related("order").get(pk=line_id)
+    _guard_live_line(line)
     source = TeeinblueProviderAssignment.objects.select_for_update().filter(line=line).first()
     if source is None:
         raise StagingRoutingError(

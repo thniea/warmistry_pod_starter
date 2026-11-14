@@ -2,7 +2,7 @@
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseForbidden
 import os
 from django.views.decorators.http import require_GET
 import json
@@ -24,6 +24,11 @@ from .provider_api import ProviderProbeError
 from .teeinblue_seller import search_orders_by_display_name
 from .product_base_diagnostics import inspect_staging_product_base
 from .printify_order_observation import observe_printify_order
+from .models import PrintifyPilotSubmission
+from .printify_pilot_production import (
+    live_enabled, prepare_pilot, approve_pilot, create_pilot_order,
+    reconcile_pilot, send_pilot_to_production,
+)
 from .teeinblue_artwork_sync import sync_artwork, stored_artwork_report
 from .teeinblue_readonly import TeeinblueReadError
 from .teeinblue_reconciliation import (
@@ -643,4 +648,64 @@ def automatic_artwork_preflight(request, order_id, line_id):
     return render(request, "routing/automatic_artwork.html", {
         "order": order, "line": line, "context": context, "provider": provider,
         "result": result, "error": error,
+    })
+
+
+@staff_member_required
+def printify_pilot(request, order_id, line_id):
+    """Owner-only separately approved single-unit pilot. No network on GET."""
+    order = get_object_or_404(ShopifyOrderStaging, pk=order_id)
+    line = get_object_or_404(ShopifyLineStaging, pk=line_id, order=order)
+    intent = get_object_or_404(PilotDispatchIntent, line=line, provider="PRINTIFY")
+    if not request.user.is_superuser:
+        return HttpResponseForbidden("Chỉ owner được truy cập hồ sơ Printify pilot.")
+    record = PrintifyPilotSubmission.objects.filter(intent=intent).first()
+    if request.method == "POST":
+        action = request.POST.get("action")
+        def checked(*names):
+            return all(request.POST.get(name) == "on" for name in names)
+        try:
+            if action == "prepare":
+                if not checked("confirm_quote"):
+                    raise ProviderProbeError("Cần xác nhận gửi dữ liệu giao hàng đến Printify để tính phí.")
+                prepare_pilot(intent_id=intent.pk, actor=request.user)
+                messages.success(request, "Đã chuẩn bị hồ sơ và phí vận chuyển; chưa tạo đơn.")
+            elif record is None:
+                raise ProviderProbeError("Cần chuẩn bị hồ sơ trước.")
+            elif action == "approve":
+                raw = request.POST.get("max_cost_minor", "")
+                if not raw.isascii() or not raw.isdigit() or len(raw) > 6:
+                    raise ProviderProbeError("Nhập trần chi phí bằng số nguyên USD cents.")
+                approve_pilot(intent_id=intent.pk, actor=request.user,
+                    max_cost_minor=int(raw),
+                    confirmed=checked("confirm_manual", "confirm_source", "confirm_artwork",
+                                      "confirm_cost", "confirm_recipient"))
+                messages.success(request, "Đã duyệt trần chi phí và hồ sơ; chưa Create.")
+            elif action == "create":
+                result = create_pilot_order(intent_id=intent.pk, actor=request.user,
+                    typed_reference=request.POST.get("typed_reference", "").strip(),
+                    confirmed=checked("confirm_create", "confirm_manual", "confirm_source"))
+                messages.success(request, "Kết quả Create: " + result.state + ". Cần GET đối soát, không retry.")
+            elif action == "reconcile":
+                result = reconcile_pilot(intent_id=intent.pk, actor=request.user,
+                    provider_order_id=request.POST.get("provider_order_id", ""))
+                messages.success(request, "Đã đọc trạng thái Printify: " + result.provider_status)
+            elif action == "send":
+                result = send_pilot_to_production(intent_id=intent.pk, actor=request.user,
+                    typed_reference=request.POST.get("typed_reference", "").strip(),
+                    confirmed=checked("confirm_send", "confirm_manual", "confirm_source",
+                                      "confirm_artwork", "confirm_cost"))
+                messages.success(request, "Kết quả Send: " + result.state + ". Cần GET xác nhận sản xuất.")
+            else:
+                raise ProviderProbeError("Tác vụ Printify không hợp lệ.")
+        except ProviderProbeError as exc:
+            messages.error(request, str(exc))
+        except PrintifyPilotSubmission.DoesNotExist:
+            messages.error(request, "Hồ sơ không còn tồn tại; tải lại.")
+        return redirect("routing:printify_pilot", order_id=order.pk, line_id=line.pk)
+    return render(request, "routing/printify_pilot.html", {
+        "order": order, "line": line, "intent": intent, "record": record,
+        "live": live_enabled(),
+        "readback": bool(record and record.state in record.READBACK_STATES),
+        "events": intent.events.all()[:30],
     })
