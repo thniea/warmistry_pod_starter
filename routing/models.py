@@ -422,3 +422,29 @@ class TeeinblueArtworkSnapshot(models.Model):
     remote_count = models.PositiveIntegerField(default=0)
     checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     checked_at = models.DateTimeField(auto_now=True)
+
+
+
+class PrintifyOrderObservation(models.Model):
+    """Verified order-level Printify readback; not a line allocation or cancellation."""
+    order = models.ForeignKey(
+        "shopify_staging.ShopifyOrderStaging", on_delete=models.PROTECT,
+        related_name="printify_observations",
+    )
+    shop_id = models.CharField(max_length=12)
+    provider_order_id = models.CharField(max_length=120)
+    matched_reference = models.CharField(max_length=120)
+    provider_status = models.CharField(max_length=48)
+    item_count = models.PositiveIntegerField(default=0)
+    shipment_count = models.PositiveIntegerField(default=0)
+    tracking_count = models.PositiveIntegerField(default=0)
+    shipments = models.JSONField(default=list, blank=True)
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    checked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["shop_id", "provider_order_id"],
+                                    name="routing_unique_printify_order_observation"),
+        ]
+        ordering = ["-checked_at", "-pk"]

@@ -11,18 +11,7 @@ from routing.teeinblue_reconciliation import (
 from routing.teeinblue_seller import TeeinblueReadError, fetch_order_detail
 
 
-# Candidates for investigation only. Presence does not validate semantics.
-CANDIDATE_FIELDS = (
-    "product_base_id", "product_base", "campaign_id", "product_id",
-    "variant_id", "print_provider_id", "print_provider", "fulfillment_provider",
-)
-
-
-def summarize_fields(items):
-    return {
-        field: sum(item.get(field) not in (None, "", [], {}) for item in items)
-        for field in CANDIDATE_FIELDS
-    }
+from routing.product_base_diagnostics import summarize_fields, inspect_payload
 
 
 class Command(BaseCommand):
@@ -42,12 +31,8 @@ class Command(BaseCommand):
         if evidence["teeinblue_order_id"] != order_id.strip():
             raise CommandError("ID phản hồi không khớp ID nội bộ được yêu cầu.")
 
-        items = _unwrap(payload).get("line_items")
-        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
-            raise CommandError("Phản hồi thiếu danh sách dòng hàng hợp lệ.")
-
-        self.stdout.write(json.dumps({
-            "line_count": len(items),
-            "candidate_field_counts": summarize_fields(items),
-            "provider_assignment_verified": False,
-        }, indent=2))
+        try:
+            report = inspect_payload(payload)
+        except TeeinblueReconcileError as exc:
+            raise CommandError(str(exc)) from exc
+        self.stdout.write(json.dumps(report, indent=2))
