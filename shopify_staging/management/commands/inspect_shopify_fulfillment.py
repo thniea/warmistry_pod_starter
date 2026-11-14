@@ -10,12 +10,12 @@ app lacks read_merchant_managed_fulfillment_orders / read_third_party...
 NEVER interprets UNFULFILLED as proof that Teeinblue has not sent to printer.
 """
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from shopify_staging.snapshot_service import save_snapshot
 
 from shopify_staging.fulfillment_api import (
     ShopifyFulfillmentReadError, get_fulfillment_snapshot
 )
-from shopify_staging.models import ShopifyOrderStaging, ShopifyFulfillmentSnapshot
+from shopify_staging.models import ShopifyOrderStaging
 
 
 class Command(BaseCommand):
@@ -78,25 +78,10 @@ class Command(BaseCommand):
             self.stdout.write("DRY RUN: chưa lưu SQLite, không thay đổi Shopify.")
             return
 
-        with transaction.atomic():
-            ShopifyFulfillmentSnapshot.objects.update_or_create(
-                order=stage,
-                defaults={
-                    "financial_status": info["financial_status"],
-                    "fulfillment_status": info["fulfillment_status"],
-                    "fulfillment_count": info["fulfillment_count"],
-                    "tracking_count": info["tracking_count"],
-                    "fulfillment_statuses": info["fulfillment_statuses"],
-                    "fulfillment_order_access": info["fulfillment_order_access"],
-                    "fulfillment_orders": info["fulfillment_orders"],
-                },
-            )
-            # Keep the staging status consistent with the verified snapshot.
-            stage.financial_status = info["financial_status"]
-            stage.fulfillment_status = info["fulfillment_status"]
-            stage.save(update_fields=[
-                "financial_status", "fulfillment_status", "last_synced_at"
-            ])
+        try:
+            save_snapshot(stage, info)
+        except ShopifyFulfillmentReadError as exc:
+            raise CommandError(str(exc)) from exc
         self.stdout.write(self.style.SUCCESS(
             "Đã lưu snapshot trạng thái KHÔNG CÓ PII vào SQLite. "
             "Chưa gửi đơn, chưa cập nhật tracking hay email."

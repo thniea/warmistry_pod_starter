@@ -133,7 +133,7 @@ class Command(BaseCommand):
         with transaction.atomic():
             for order, lines in candidates:
                 if opts["preserve_history"]:
-                    old = ShopifyOrderStaging.objects.filter(shopify_order_gid=order["id"]).first()
+                    old = ShopifyOrderStaging.objects.select_for_update().filter(shopify_order_gid=order["id"]).first()
                     if old and old.lines.exclude(shopify_line_gid__in=[x["id"] for x in lines]).exists():
                         self.stdout.write(self.style.WARNING("Bỏ qua đơn có dòng bị xóa; giữ lịch sử để đối soát."))
                         continue

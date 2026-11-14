@@ -6,6 +6,10 @@ from .models import ShopifyOrderStaging, ShopifyFulfillmentSnapshot
 
 def read_and_save_snapshot(order):
     info = get_fulfillment_snapshot(order.shopify_order_gid)
+    return save_snapshot(order, info)
+
+
+def save_snapshot(order, info):
     if info["name"] != order.order_name:
         raise ShopifyFulfillmentReadError("Mã đơn Shopify không trùng bản staging; không lưu.")
     with transaction.atomic():
