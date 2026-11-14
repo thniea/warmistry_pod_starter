@@ -94,7 +94,7 @@ def route_fingerprint(line, source=None, plan=None, mapping=None):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def assess_pilot_gates(line):
+def assess_pilot_gates(line, *, own_printify_observation=None):
     """Read only. OFFLINE-reviewed != production or print-ready authorization."""
     order = line.order
     source = TeeinblueProviderAssignment.objects.filter(line=line).first()
@@ -108,7 +108,10 @@ def assess_pilot_gates(line):
         in ("fulfilled", "partially_fulfilled", "shipped")
     )
     failures = []
-    provider_observed = PrintifyOrderObservation.objects.filter(order=order).exists()
+    observed = PrintifyOrderObservation.objects.filter(order=order)
+    if own_printify_observation:
+        observed = observed.exclude(shop_id=own_printify_observation[0], provider_order_id=own_printify_observation[1])
+    provider_observed = observed.exists()
     if provider_observed:
         failures.append("Đã có đơn Printify liên kết; cần đối soát từng dòng, khóa pilot để tránh gửi trùng.")
     artwork = stored_artwork_report(order)

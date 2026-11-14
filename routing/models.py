@@ -448,3 +448,49 @@ class PrintifyOrderObservation(models.Model):
                                     name="routing_unique_printify_order_observation"),
         ]
         ordering = ["-checked_at", "-pk"]
+
+
+
+class PrintifyPilotSubmission(models.Model):
+    """Single-unit, separately approved Printify pilot, no raw PII/payload."""
+    PREPARED = "PREPARED"
+    APPROVED = "APPROVED"
+    CREATE_IN_FLIGHT = "CREATE_IN_FLIGHT"
+    CREATE_UNKNOWN = "CREATE_UNKNOWN"
+    CREATE_REPORTED = "CREATE_REPORTED"
+    CREATED = "CREATED_VERIFIED"
+    SEND_IN_FLIGHT = "SEND_IN_FLIGHT"
+    SEND_UNKNOWN = "SEND_UNKNOWN"
+    SEND_REPORTED = "SEND_REPORTED"
+    PRODUCTION_CONFIRMED = "PRODUCTION_CONFIRMED"
+    READBACK_STATES = (
+        CREATE_IN_FLIGHT, CREATE_UNKNOWN, CREATE_REPORTED, CREATED,
+        SEND_IN_FLIGHT, SEND_UNKNOWN, SEND_REPORTED, PRODUCTION_CONFIRMED,
+    )
+    intent = models.OneToOneField(PilotDispatchIntent, on_delete=models.PROTECT,
+                                  related_name="printify_submission")
+    external_id = models.CharField(max_length=80, unique=True)
+    shop_id = models.CharField(max_length=12)
+    state = models.CharField(max_length=30, default=PREPARED)
+    payload_digest = models.CharField(max_length=64)
+    route_fingerprint = models.CharField(max_length=64)
+    file_sha256 = models.CharField(max_length=64)
+    shipping_minor = models.PositiveIntegerField()
+    cost_ceiling_minor = models.PositiveIntegerField(null=True, blank=True)
+    actual_total_minor = models.PositiveIntegerField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                     null=True, blank=True, related_name="printify_pilot_approvals")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    provider_order_id = models.CharField(max_length=120, blank=True)
+    provider_status = models.CharField(max_length=48, blank=True)
+    last_result = models.CharField(max_length=60, blank=True)
+    prepared_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["shop_id", "provider_order_id"],
+                                    condition=~models.Q(provider_order_id=""),
+                                    name="routing_unique_printify_pilot_remote"),
+        ]
