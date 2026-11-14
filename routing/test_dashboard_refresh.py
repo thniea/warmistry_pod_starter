@@ -83,3 +83,23 @@ class DashboardRefreshTests(TestCase):
         strict.force_login(self.staff)
         self.assertEqual(strict.post(url,{"action":"single","order_id":self.order.pk}).status_code,403)
         read.assert_not_called()
+
+
+    @patch("shopify_staging.fulfillment_api.requests.post")
+    def test_granted_scopes_read_only_and_write_implies_read(self,post):
+        from unittest.mock import Mock
+        from shopify_staging.fulfillment_api import check_granted_fulfillment_scopes
+        post.side_effect=[
+            Mock(status_code=200,json=lambda:{"access_token":"fake"}),
+            Mock(status_code=200,json=lambda:{"data":{"currentAppInstallation":{"accessScopes":[
+                {"handle":"read_orders"},{"handle":"write_merchant_managed_fulfillment_orders"}]}}}),
+        ]
+        with patch.dict("os.environ",{"SHOPIFY_SHOP":"demo.myshopify.com","SHOPIFY_CLIENT_ID":"fake",
+                "SHOPIFY_CLIENT_SECRET":"fake","SHOPIFY_API_VERSION":"2026-10"}):
+            scopes=check_granted_fulfillment_scopes()
+        self.assertTrue(scopes["read_orders"])
+        self.assertTrue(scopes["read_merchant_managed_fulfillment_orders"])
+        self.assertFalse(scopes["read_third_party_fulfillment_orders"])
+        self.assertFalse(scopes["read_assigned_fulfillment_orders"])
+        self.assertIn("currentAppInstallation",post.call_args.kwargs["json"]["query"])
+        self.assertFalse(post.call_args.kwargs["allow_redirects"])

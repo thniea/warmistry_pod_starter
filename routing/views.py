@@ -6,7 +6,7 @@ from django.http import HttpResponse, HttpResponseForbidden
 import os
 from django.views.decorators.http import require_GET, require_POST
 from shopify_staging.snapshot_service import read_and_save_snapshot
-from shopify_staging.fulfillment_api import ShopifyFulfillmentReadError
+from shopify_staging.fulfillment_api import ShopifyFulfillmentReadError, check_granted_fulfillment_scopes
 from .dashboard_sync import sync_latest, refresh_pending
 import json
 from .dry_run_payload import build_demo_payload_preview, demo_default_selections
@@ -721,6 +721,12 @@ def dashboard_refresh(request):
     try:
         if action == "sync":
             messages.success(request, sync_latest())
+        elif action == "scopes":
+            scopes = check_granted_fulfillment_scopes()
+            for name, granted in scopes.items():
+                (messages.success if granted else messages.warning)(
+                    request, name + (": đã cấp" if granted else ": chưa cấp"))
+            messages.info(request, "Quyền được cấp không chứng minh đọc đủ mọi Fulfillment Orders hoặc dữ liệu khách.")
         elif action == "pending":
             results = refresh_pending()
             if not results:
