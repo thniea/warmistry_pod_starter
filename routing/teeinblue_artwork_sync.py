@@ -151,6 +151,21 @@ def compare_lines(lines, payload):
     return {
         "rows": rows, "remote_count": len(remote),
         "unmatched_remote_count": len(remote) - len(matched),
+        # Fresh response diagnostics only: never persisted, never a line match.
+        "unmatched_remote_lines": [
+            {
+                "line_id": remote_line_ids[i],
+                "customization_id": remote_ids[i],
+                "customization_type": (
+                    "integer" if type(item.get("customization_id")) is int else
+                    "string" if isinstance(item.get("customization_id"), str) else
+                    "missing" if item.get("customization_id") is None else "other"
+                ),
+                "sku": _identifier(item.get("sku")),
+                "quantity": _qty(item.get("quantity")),
+            }
+            for i, item in enumerate(remote) if i not in matched
+        ],
         "local_fingerprint": _local_fingerprint(lines),
     }
 
