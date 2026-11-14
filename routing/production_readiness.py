@@ -11,6 +11,7 @@ from .mapping_quality import assess_mapping
 from .models import (
     ProviderManualVerification, ProviderProductMapping,
     TeeinblueProviderAssignment, StagingRoutingPlan, TeeinblueOrderReconciliation,
+    PrintifyOrderObservation,
 )
 
 CREDENTIALS = {
@@ -95,6 +96,9 @@ def build_production_readiness(order):
         ("IDEMPOTENCY", "Chưa có production dispatch ledger, reconciliation khi timeout và chống gửi trùng xuyên hệ thống."),
         ("APPROVAL", "Chưa có owner approval độc lập, audit và webhook production."),
     ]
+    if PrintifyOrderObservation.objects.filter(order=order).exists():
+        blockers.insert(0, ("PROVIDER_ORDER_EXISTS",
+                            "Đã có đơn Printify liên kết; phải đối soát từng dòng trước khi gửi lại."))
     if teeinblue and teeinblue.fulfillment_status.strip().lower() in (
         "fulfilled", "partially_fulfilled", "shipped"
     ):

@@ -22,6 +22,8 @@ from .production_readiness import build_production_readiness
 from .connection_center import connection_status, run_readonly_probe
 from .provider_api import ProviderProbeError
 from .teeinblue_seller import search_orders_by_display_name
+from .product_base_diagnostics import inspect_staging_product_base
+from .printify_order_observation import observe_printify_order
 from .teeinblue_artwork_sync import sync_artwork, stored_artwork_report
 from .teeinblue_readonly import TeeinblueReadError
 from .teeinblue_reconciliation import (
@@ -150,13 +152,36 @@ def order_route(request, order_id):
 def staging_order_review(request, order_id):
     """Display Shopify-only status + append signed staff verification per line.
 
-    All POSTs are database-only. No Shopify writes, no provider API send.
+    Explicit Product Base/Printify GET probes and local evidence only.
+    No Shopify writes, no provider API send.
     """
     order = get_object_or_404(
         ShopifyOrderStaging.objects.prefetch_related("lines"),
         pk=order_id,
     )
-    if request.method == "POST":
+    product_base_report = None
+    printify_result = None
+    integration_error = ""
+    action = request.POST.get("integration_action", "") if request.method == "POST" else ""
+    if action:
+        try:
+            if action == "product_base":
+                product_base_report = inspect_staging_product_base(
+                    order, os.getenv("SHOPIFY_SHOP", "").strip()
+                )
+            elif action in ("printify_preview", "printify_save"):
+                if action == "printify_save" and request.POST.get("confirm_observation") != "yes":
+                    raise ProviderProbeError("Cần xác nhận lưu bằng chứng Printify.")
+                printify_result = observe_printify_order(
+                    order=order, shop_id=request.POST.get("printify_shop_id", ""),
+                    provider_order_id=request.POST.get("printify_order_id", ""),
+                    actor=request.user, persist=action == "printify_save",
+                )
+            else:
+                raise ProviderProbeError("Thao tác tích hợp không hợp lệ.")
+        except (ProviderProbeError, TeeinblueReadError, TeeinblueReconcileError) as exc:
+            integration_error = str(exc)
+    elif request.method == "POST":
         raw_id = request.POST.get("line_id", "")
         if not raw_id.isdecimal():
             messages.error(request, "Chọn một dòng sản phẩm hợp lệ.")
@@ -200,6 +225,10 @@ def staging_order_review(request, order_id):
         "providers": ProviderManualVerification.PROVIDER_CHOICES,
         "source_states": ProviderManualVerification.SOURCE_STATE_CHOICES,
         "route_preview": preview_staged_order(order),
+        "product_base_report": product_base_report,
+        "printify_result": printify_result,
+        "integration_error": integration_error,
+        "printify_observations": order.printify_observations.all(),
     })
 
 

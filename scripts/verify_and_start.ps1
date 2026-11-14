@@ -29,7 +29,7 @@ function Invoke-Django {
 
 Invoke-Django -Parameters @("check")
 Invoke-Django -Parameters @("makemigrations", "--check", "--dry-run")
-Invoke-Django -Parameters @("test", "routing", "--verbosity", "2")
+Invoke-Django -Parameters @("test", "--verbosity", "2")
 # This release introduces Teeinblue assignment and routing plan tables.
 # Apply migrations before the read-only audits and start of the local server.
 Invoke-Django -Parameters @("migrate", "--noinput")
