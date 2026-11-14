@@ -20,6 +20,7 @@ from .models import (
     PilotDispatchEvent, PilotDispatchIntent, PilotDispatchReservation,
     ProviderManualVerification, ProviderProductMapping,
     StagingRoutingPlan, TeeinblueProviderAssignment, TeeinblueOrderReconciliation,
+    PrintifyOrderObservation,
 )
 
 
@@ -107,6 +108,9 @@ def assess_pilot_gates(line):
         in ("fulfilled", "partially_fulfilled", "shipped")
     )
     failures = []
+    provider_observed = PrintifyOrderObservation.objects.filter(order=order).exists()
+    if provider_observed:
+        failures.append("Đã có đơn Printify liên kết; cần đối soát từng dòng, khóa pilot để tránh gửi trùng.")
     artwork = stored_artwork_report(order)
     artwork_conflict = False
     if artwork:
@@ -185,7 +189,7 @@ def assess_pilot_gates(line):
         "latest_evidence": latest, "fingerprint": fp,
         "issues": failures,
         "hard_blocked": bool(
-            teeinblue_fulfilled or artwork_conflict or state != "STAFF_REVIEW" or not source or not plan
+            provider_observed or teeinblue_fulfilled or artwork_conflict or state != "STAFF_REVIEW" or not source or not plan
             or plan.status != StagingRoutingPlan.DRAFT
             or (source and plan and (
                 plan.assignment_version != source.version
@@ -234,6 +238,8 @@ def request_pilot_review(*, line_id, actor, rationale, confirmed):
     gate = assess_pilot_gates(line)
     if gate["shopify_state"] in ("FULFILLED", "FULFILLED_STAGING"):
         raise PilotGateError("Đơn đã có bằng chứng Fulfilled/tracking; không tạo pilot.")
+    if PrintifyOrderObservation.objects.filter(order=line.order).exists():
+        raise PilotGateError("Đã có đơn Printify liên kết; không tạo pilot mới.")
     if TeeinblueOrderReconciliation.objects.filter(
         order=line.order, fulfillment_status__iexact="fulfilled"
     ).exists():

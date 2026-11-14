@@ -112,9 +112,16 @@ def save_observation(*, order, summary, actor):
     )}
     try:
         with transaction.atomic():
-            obj, _ = PrintifyOrderObservation.objects.update_or_create(
+            obj, created = PrintifyOrderObservation.objects.select_for_update().get_or_create(
                 **key, defaults={"order": locked, "checked_by": actor, **defaults}
             )
+            if not created:
+                if obj.order_id != locked.pk:
+                    raise ProviderProbeError("Đơn Printify đã được liên kết với đơn Shopify khác.")
+                for name, value in defaults.items():
+                    setattr(obj, name, value)
+                obj.checked_by = actor
+                obj.save()
     except IntegrityError as exc:
         raise ProviderProbeError("Đối soát trùng đồng thời; tải lại trang.") from exc
     return obj

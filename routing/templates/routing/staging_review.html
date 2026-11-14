@@ -40,6 +40,25 @@ ul{line-height:1.8}
 <h2>Đối chiếu Seller API Teeinblue</h2>
 <p>Đã có kết nối đọc đơn Teeinblue. Đối chiếu đúng Shopify ID, xem trường fulfillment và cấu trúc thiết kế trước khi chọn tuyến nhà in. Chỉ lưu bằng chứng đã lọc, không tự gắn nhà in gốc.</p>
 <p><a class="routing-action" href="{% url 'routing:teeinblue_reconcile' order.pk %}">Đọc &amp; đối chiếu đơn Teeinblue</a></p>
+<form method="post">{% csrf_token %}<button name="integration_action" value="product_base">Kiểm tra trường Product Base từ Teeinblue</button></form>
+{% if product_base_report %}<p class="good">GET Teeinblue thành công · ID {{ product_base_report.teeinblue_order_id }} · {{ product_base_report.line_count }} dòng hàng.</p>
+<table><thead><tr><th>Trường cần xác minh</th><th>Số dòng có trường</th></tr></thead><tbody>{% for field,count in product_base_report.candidate_field_counts.items %}<tr><td><code>{{ field }}</code></td><td>{{ count }}</td></tr>{% endfor %}</tbody></table>
+<p class="warn">Chỉ kiểm tra sự hiện diện của trường. Không kết luận nhà in gốc; nếu chưa có bằng chứng Product Base, tiếp tục xác minh trong Teeinblue.</p>{% endif %}
+</section>
+<section class="panel" id="provider-readback">
+<h2>Đối soát đơn Printify &amp; tracking thực tế</h2>
+<p>Đọc đơn đã tồn tại từ API Printify bằng Shop ID và Order ID. Chỉ ghép khi metadata shop_order_id khớp ID Shopify hoặc mã pilot của chính đơn này. Không tạo đơn, không hủy, không cập nhật Shopify.</p>
+<form method="post">{% csrf_token %}
+<div class="grid"><div><label for="printify_shop_id">Printify Shop ID</label><input id="printify_shop_id" name="printify_shop_id" type="text" required maxlength="12" pattern="[0-9]+" value="{{ request.POST.printify_shop_id }}"></div>
+<div><label for="printify_order_id">Printify Order ID</label><input id="printify_order_id" name="printify_order_id" type="text" required maxlength="120" pattern="[A-Za-z0-9_-]+" value="{{ request.POST.printify_order_id }}"></div></div>
+<button name="integration_action" value="printify_preview">Đọc trạng thái (không lưu)</button>
+<p><label><input type="checkbox" name="confirm_observation" value="yes"> Tôi đồng ý lưu mã tracking và trạng thái đã đối soát vào hệ thống nội bộ.</label></p>
+<button name="integration_action" value="printify_save">Đọc lại và lưu trạng thái</button>
+</form>
+{% if integration_error %}<p class="warn">{{ integration_error }}</p>{% endif %}
+{% if printify_result %}<p class="good">Printify GET thành công · {{ printify_result.provider_order_id }} · {{ printify_result.provider_status }} · {{ printify_result.item_count }} dòng · {{ printify_result.shipment_count }} kiện · {{ printify_result.tracking_count }} mã tracking · {% if printify_result.saved %}Đã lưu{% else %}Chưa lưu{% endif %}.</p><ul>{% for shipment in printify_result.shipments %}<li>{{ shipment.carrier }}: {{ shipment.number|default:"Chưa có tracking" }}</li>{% endfor %}</ul>{% endif %}
+{% for observation in printify_observations %}<div class="stat"><b>Printify {{ observation.provider_order_id }}</b> · {{ observation.provider_status }} · {{ observation.checked_at|date:"d/m/Y H:i" }}<br>{{ observation.tracking_count }} mã tracking · {{ observation.shipment_count }} kiện<ul>{% for shipment in observation.shipments %}<li>{{ shipment.carrier }}: {{ shipment.number|default:"Chưa có tracking" }}</li>{% endfor %}</ul></div>{% empty %}<p>Chưa có bằng chứng Printify đã lưu cho đơn này.</p>{% endfor %}
+<p class="warn">Có đơn Printify liên kết là tín hiệu chống gửi trùng ở cấp đơn. Không xác nhận từng dòng đã sản xuất hoặc nhà in đã hủy. Dreamship/Printway cần hợp đồng API đọc đơn riêng.</p>
 </section>
 <section class="panel routing-lead" aria-labelledby="routing-choice-title">
 <h2 id="routing-choice-title">Điều phối nhà in theo Teeinblue — Chức năng mới</h2>
