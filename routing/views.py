@@ -4,7 +4,10 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse, HttpResponseForbidden
 import os
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
+from shopify_staging.snapshot_service import read_and_save_snapshot
+from shopify_staging.fulfillment_api import ShopifyFulfillmentReadError, check_granted_fulfillment_scopes
+from .dashboard_sync import sync_latest, refresh_pending
 import json
 from .dry_run_payload import build_demo_payload_preview, demo_default_selections
 from .provider_adapters import build_provider_contract_previews
@@ -709,3 +712,39 @@ def printify_pilot(request, order_id, line_id):
         "readback": bool(record and record.state in record.READBACK_STATES),
         "events": intent.events.all()[:30],
     })
+
+
+@staff_member_required
+@require_POST
+def dashboard_refresh(request):
+    action = request.POST.get("action")
+    try:
+        if action == "sync":
+            messages.success(request, sync_latest())
+        elif action == "scopes":
+            scopes = check_granted_fulfillment_scopes()
+            for name, granted in scopes.items():
+                (messages.success if granted else messages.warning)(
+                    request, name + (": đã cấp" if granted else ": chưa cấp"))
+            messages.info(request, "Quyền được cấp không chứng minh đọc đủ mọi Fulfillment Orders hoặc dữ liệu khách.")
+        elif action == "pending":
+            results = refresh_pending()
+            if not results:
+                messages.info(request, "Không có đơn PAID/UNFULFILLED thiếu hoặc cũ snapshot trong phạm vi.")
+            for row in results:
+                if "error" in row:
+                    messages.error(request, row["name"] + ": " + row["error"])
+                else:
+                    messages.success(request, f'{row["name"]}: {row["status"]} · FO {row["fo"]}')
+        elif action == "single":
+            raw = request.POST.get("order_id", "")
+            if not raw.isascii() or not raw.isdigit() or len(raw) > 12:
+                raise ShopifyFulfillmentReadError("Mã đơn nội bộ không hợp lệ.")
+            order = get_object_or_404(ShopifyOrderStaging, pk=int(raw))
+            info = read_and_save_snapshot(order)
+            messages.success(request, f'{order.order_name}: {info["fulfillment_status"]} · FO {info["fulfillment_order_access"]}')
+        else:
+            raise ShopifyFulfillmentReadError("Thao tác không hợp lệ.")
+    except ShopifyFulfillmentReadError as exc:
+        messages.error(request, str(exc))
+    return redirect("routing:dashboard")

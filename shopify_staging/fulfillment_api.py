@@ -6,6 +6,7 @@ are granted. It is NOT a Teeinblue production-state source.
 No PII is queried or returned, and no Shopify writes are made.
 """
 import os
+import re
 import requests
 
 
@@ -49,10 +50,10 @@ def _graphql(shop, version, token, query, order_gid):
                 "X-Shopify-Access-Token": token,
                 "Content-Type": "application/json",
             },
-            json={"query": query, "variables": {"id": order_gid}},
-            timeout=25,
+            json={"query": query, "variables": {"id": order_gid} if order_gid else {}},
+            timeout=25, allow_redirects=False,
         )
-        if not response.ok:
+        if not 200 <= response.status_code < 300:
             raise ShopifyFulfillmentReadError(
                 f"Shopify GraphQL HTTP {response.status_code}."
             )
@@ -66,14 +67,14 @@ def _graphql(shop, version, token, query, order_gid):
         ) from exc
 
 
-def get_fulfillment_snapshot(order_gid):
-    if not isinstance(order_gid, str) or not order_gid.startswith("gid://shopify/Order/"):
-        raise ShopifyFulfillmentReadError("Shopify Order GID không hợp lệ.")
+def _session_credentials():
     shop = os.getenv("SHOPIFY_SHOP", "").strip()
     client_id = os.getenv("SHOPIFY_CLIENT_ID", "").strip()
     client_secret = os.getenv("SHOPIFY_CLIENT_SECRET", "").strip()
     version = os.getenv("SHOPIFY_API_VERSION", "2026-10").strip()
-    if not (shop.endswith(".myshopify.com") and client_id and client_secret):
+    if not (re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com", shop)
+            and re.fullmatch(r"20[0-9]{2}-(01|04|07|10)", version)
+            and client_id and client_secret):
         raise ShopifyFulfillmentReadError("Thiếu cấu hình Shopify trong .env.")
     try:
         auth = requests.post(
@@ -82,9 +83,9 @@ def get_fulfillment_snapshot(order_gid):
                 "grant_type": "client_credentials",
                 "client_id": client_id,
                 "client_secret": client_secret,
-            }, timeout=20,
+            }, timeout=20, allow_redirects=False,
         )
-        if not auth.ok:
+        if not 200 <= auth.status_code < 300:
             raise ShopifyFulfillmentReadError(
                 f"Không xác thực được Shopify (HTTP {auth.status_code})."
             )
@@ -93,6 +94,14 @@ def get_fulfillment_snapshot(order_gid):
             raise ShopifyFulfillmentReadError("Shopify chưa cấp access token.")
     except (requests.RequestException, ValueError) as exc:
         raise ShopifyFulfillmentReadError("Lỗi kết nối xác thực Shopify.") from exc
+
+    return shop, version, token
+
+
+def get_fulfillment_snapshot(order_gid):
+    if not isinstance(order_gid, str) or not order_gid.startswith("gid://shopify/Order/"):
+        raise ShopifyFulfillmentReadError("Shopify Order GID không hợp lệ.")
+    shop, version, token = _session_credentials()
 
     base = _graphql(shop, version, token, BASE_QUERY, order_gid)
     if base.get("errors"):
@@ -155,3 +164,21 @@ def get_fulfillment_snapshot(order_gid):
         "fulfillment_order_access": fo_scope,
         "fulfillment_orders": fulfillment_orders,
     }
+
+
+def check_granted_fulfillment_scopes():
+    """Check actual grants, not declarations. No order/customer information."""
+    shop, version, token = _session_credentials()
+    result = _graphql(shop, version, token,
+        "query WarmistryAccessScopes { currentAppInstallation { accessScopes { handle } } }", None)
+    data = result.get("data")
+    app = data.get("currentAppInstallation") if isinstance(data, dict) else None
+    rows = app.get("accessScopes") if isinstance(app, dict) else None
+    if result.get("errors") or not isinstance(rows, list) or not all(
+        isinstance(x, dict) and isinstance(x.get("handle"), str) for x in rows
+    ):
+        raise ShopifyFulfillmentReadError("Không đọc được quyền app Shopify đã cấp.")
+    granted = {x["handle"] for x in rows}
+    keys = ("read_orders", "read_merchant_managed_fulfillment_orders",
+            "read_third_party_fulfillment_orders", "read_assigned_fulfillment_orders")
+    return {k: k in granted or ("write_" + k[5:]) in granted for k in keys}

@@ -38,6 +38,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=20, help="1–100 đơn gần đây")
         parser.add_argument("--save", action="store_true", help="Lưu SQLite staging, không lưu PII")
+        parser.add_argument("--preserve-history", action="store_true", help="Bỏ qua đơn có dòng bị xóa, giữ lịch sử")
 
     def handle(self, *args, **opts):
         limit = opts["limit"]
@@ -128,8 +129,18 @@ class Command(BaseCommand):
             ))
             return
 
+        saved_count = 0
         with transaction.atomic():
             for order, lines in candidates:
+                if opts["preserve_history"]:
+                    old = ShopifyOrderStaging.objects.select_for_update().filter(shopify_order_gid=order["id"]).first()
+                    if old and old.lines.exclude(shopify_line_gid__in=[x["id"] for x in lines]).exists():
+                        self.stdout.write(self.style.WARNING("Bỏ qua đơn có dòng bị xóa; giữ lịch sử để đối soát."))
+                        continue
+                    if old and old.fulfillment_status in ("FULFILLED", "PARTIALLY_FULFILLED") and order.get("displayFulfillmentStatus") not in ("FULFILLED", "PARTIALLY_FULFILLED"):
+                        self.stdout.write(self.style.WARNING("Bỏ qua đơn có trạng thái mâu thuẫn Fulfilled; giữ khóa."))
+                        continue
+                saved_count += 1
                 local_order, _ = ShopifyOrderStaging.objects.update_or_create(
                     shopify_order_gid=order["id"],
                     defaults={
@@ -165,10 +176,11 @@ class Command(BaseCommand):
                     )
                     incoming_ids.append(line["id"])
                 # Keep stage accurate if the order was edited in Shopify.
-                ShopifyLineStaging.objects.filter(order=local_order).exclude(
-                    shopify_line_gid__in=incoming_ids
-                ).delete()
+                if not opts["preserve_history"]:
+                    ShopifyLineStaging.objects.filter(order=local_order).exclude(
+                        shopify_line_gid__in=incoming_ids
+                    ).delete()
         self.stdout.write(self.style.SUCCESS(
-            f"Đã lưu/cập nhật {len(candidates)} đơn trong Staging. "
+            f"Đã lưu/cập nhật {saved_count} đơn trong Staging. "
             "Không tạo Fulfillment, không gửi email hoặc sửa Shopify."
         ))
