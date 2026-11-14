@@ -72,8 +72,8 @@ def normalize_pilot_order(payload, line):
         raise ProviderProbeError("Fulfillment Orders chưa ở trạng thái chưa gửi an toàn.")
     lines = _exact_connection(order.get("lineItems"), "dòng hàng")
     matched = [x for x in lines if x.get("id") == line.shopify_line_gid]
-    if len(matched) != 1:
-        raise ProviderProbeError("Không tìm thấy duy nhất dòng Shopify.")
+    if len(lines) != 1 or len(matched) != 1:
+        raise ProviderProbeError("Pilot yêu cầu Shopify chỉ có đúng một dòng khớp.")
     row = matched[0]
     if type(row.get("quantity")) is not int or type(row.get("currentQuantity")) is not int:
         raise ProviderProbeError("Shopify không trả số lượng hợp lệ.")

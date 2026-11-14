@@ -20,6 +20,7 @@ from .artwork_file_checks import (
     ArtworkInspectionError, MAX_BYTES, _file_kind, inspect_raster_metadata,
 )
 from .mapping_matrix import PROVIDER_CODES
+from .dreamship_catalog import inspect_dreamship_item
 from .mapping_quality import assess_mapping, inspect_mapping_catalog_readonly
 from .models import ProviderProductMapping
 from .printify_catalog import BASE, _headers, _positive_id, _safe
@@ -249,7 +250,7 @@ def run_preflight(line, provider_code, *, check_file=True, check_catalog=True):
                 # Printway's existing parser does not establish dimensional units.
                 # Never infer px or mm from its raw width/height fields.
             else:
-                raise ProviderProbeError("Chưa xác minh hợp đồng catalog Dreamship; cần kiểm tra thủ công.")
+                result["catalog"] = inspect_dreamship_item(mapping)
         except ProviderProbeError as exc:
             result["catalog_error"] = str(exc)
     if check_file:

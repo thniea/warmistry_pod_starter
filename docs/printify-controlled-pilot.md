@@ -7,3 +7,5 @@ Prepare reads Shopify recipient and current fulfillment, Seller API reconciliati
 Prerequisites: actual Shopify protected customer-data and Fulfillment Orders permissions, Seller API and exact per-line customization reconciliation, verified source Product Base, verified mapping, independently reviewed offline pilot with reservation, configured Printify shop/USD, token scopes and Manual approval. The generic provider API remains hard disabled. Historical #WIT1099 is not eligible. Never use a fulfilled order as a test. Product Base automatic identification and independent cancellation are not solved by this workflow. Draft test uses mocked HTTP only. No merchant write has been tested.
 
 Official Printify API: https://developers.printify.com/ (Orders, Calculate shipping, Send to production). Account-specific payload/readback compatibility remains a prerequisite to actual use.
+
+Dreamship catalog: read-only GET /v1/items/{id}/ (https://docs.dreamship.com/reference/retrieveitem). Exact item ID is verified; optional variant IDs and print-area keys are reported as observed only, and no pixel/physical size conversion is inferred. No Dreamship order transport is enabled.
