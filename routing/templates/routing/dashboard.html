@@ -66,6 +66,17 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 <a href="/admin/">Django Admin</a>
 </nav>
 
+{% for message in messages %}<div class="notice" role="status">{{ message }}</div>{% endfor %}
+<section class="panel">
+<h2>Đồng bộ &amp; làm mới Shopify</h2>
+<p class="muted">Đọc dữ liệu Shopify thật và lưu SQLite. Không gửi nhà in, không cập nhật Shopify. Đồng bộ đơn không thay thế snapshot. Làm mới tối đa 5 đơn PAID/UNFULFILLED thiếu hoặc cũ snapshot mỗi lần; dừng nếu API báo lỗi.</p>
+<form method="post" action="{% url 'routing:dashboard_refresh' %}" class="form">{% csrf_token %}
+<button name="action" value="sync">Đồng bộ 100 đơn gần nhất</button>
+<button name="action" value="pending">Làm mới 5 đơn cần kiểm tra</button>
+<a class="action subaction" href="{% url 'routing:dashboard' %}?state=STAFF_REVIEW">Ứng viên cần xác minh nhà in</a>
+<a class="action subaction" href="{% url 'routing:dashboard' %}?state=FO_UNAVAILABLE">Thiếu quyền đọc FO</a>
+</form>
+</section>
 <div class="cards">
 <div class="metric"><span>Đơn Staging trong phạm vi</span><strong>{{ overview.scope }}</strong><span>Tối đa {{ overview.sample_limit }} đơn đồng bộ mới nhất</span></div>
 <div class="metric"><span>Có tín hiệu Fulfilled / tracking</span><strong>{{ overview.blocked }}</strong><span>Khóa chuyển nhà in trong dashboard</span></div>
@@ -128,6 +139,7 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 <span class="inline-meta">Không thay thế việc kiểm tra thực tế xưởng gốc.</span>
 </td>
 <td><strong>{{ row.action }}</strong>
+<form method="post" action="{% url 'routing:dashboard_refresh' %}">{% csrf_token %}<input type="hidden" name="order_id" value="{{ row.pk }}"><button name="action" value="single" style="padding:6px 9px;margin:5px 0;font-size:12px">Làm mới trạng thái</button></form>
 <span class="inline-meta"><a href="{% url 'routing:staging_review' row.pk %}">Đối soát và xác minh</a> ·
 <a href="{% url 'routing:artwork_review' row.pk %}">Artwork &amp; nhà in</a> ·
 <a href="{% url 'routing:mapping_matrix' %}">Kiểm tra mapping</a></span></td>

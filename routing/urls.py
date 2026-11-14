@@ -5,6 +5,7 @@ app_name = "routing"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("operations/refresh/", views.dashboard_refresh, name="dashboard_refresh"),
     path("operations/export/", views.operations_csv, name="operations_csv"),
     path("pilot/", views.pilot_control_center, name="pilot_center"),
     path("connections/", views.api_connections, name="api_connections"),
