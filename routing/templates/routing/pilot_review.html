@@ -88,7 +88,12 @@ Không phải mã đơn tại nhà in.</p>
 {% if status.fresh %}<p class="ok">Thông tin điều phối hiện khớp với hồ sơ pilot nội bộ. Điều này KHÔNG có nghĩa sẵn sàng sản xuất.</p>{% else %}<p class="warning">Thông tin pilot chưa đủ hoặc đã thay đổi; không thể tiếp tục giữ reservation.</p>{% endif %}
 <ul>{% for issue in status.gate.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
 </section>
-<section><h2>4. Nhật ký pilot</h2>
+<section><h2>4. Hồ sơ Printify riêng</h2>
+{% if status.intent and status.intent.provider == "PRINTIFY" and request.user.is_superuser %}
+<p><a href="{% url 'routing:printify_pilot' order.pk line.pk %}">Mở hồ sơ Printify: chuẩn bị, duyệt chi phí và đối soát</a></p>
+<p>Luồng riêng mặc định khóa ghi API; không thay đổi luồng Teeinblue thông thường.</p>
+{% else %}<p>Chỉ owner có thể mở hồ sơ riêng cho pilot Printify đã đăng ký.</p>{% endif %}
+</section><section><h2>5. Nhật ký pilot</h2>
 <ul>{% for ev in events %}<li>{{ ev.created_at|date:"d/m/Y H:i" }} · <b>{{ ev.event_type }}</b> · {{ ev.description }}</li>{% empty %}<li>Chưa có sự kiện.</li>{% endfor %}</ul>
 </section>
 </main></body></html>

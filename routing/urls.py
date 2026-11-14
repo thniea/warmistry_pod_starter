@@ -15,6 +15,7 @@ urlpatterns = [
     path("shopify/<int:order_id>/artwork-review/", views.artwork_routing_review, name="artwork_review"),
     path("shopify/<int:order_id>/production-readiness/", views.production_readiness_review, name="production_readiness"),
     path("shopify/<int:order_id>/line/<int:line_id>/route/", views.staging_routing_choice, name="staging_routing_choice"),
+    path("shopify/<int:order_id>/line/<int:line_id>/printify-pilot/", views.printify_pilot, name="printify_pilot"),
     path("shopify/<int:order_id>/line/<int:line_id>/pilot/", views.pilot_review, name="pilot_review"),
     path("shopify/<int:order_id>/line/<int:line_id>/artwork-check/", views.artwork_file_check, name="artwork_file_check"),
     path("shopify/<int:order_id>/line/<int:line_id>/auto-artwork/", views.automatic_artwork_preflight, name="automatic_artwork"),

@@ -94,7 +94,7 @@ def route_fingerprint(line, source=None, plan=None, mapping=None):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def assess_pilot_gates(line):
+def assess_pilot_gates(line, *, own_printify_observation=None):
     """Read only. OFFLINE-reviewed != production or print-ready authorization."""
     order = line.order
     source = TeeinblueProviderAssignment.objects.filter(line=line).first()
@@ -108,7 +108,10 @@ def assess_pilot_gates(line):
         in ("fulfilled", "partially_fulfilled", "shipped")
     )
     failures = []
-    provider_observed = PrintifyOrderObservation.objects.filter(order=order).exists()
+    observed = PrintifyOrderObservation.objects.filter(order=order)
+    if own_printify_observation:
+        observed = observed.exclude(shop_id=own_printify_observation[0], provider_order_id=own_printify_observation[1])
+    provider_observed = observed.exists()
     if provider_observed:
         failures.append("Đã có đơn Printify liên kết; cần đối soát từng dòng, khóa pilot để tránh gửi trùng.")
     artwork = stored_artwork_report(order)
@@ -339,6 +342,11 @@ def reserve_pilot_offline(*, intent_id, actor, confirmed):
 def revoke_pilot(*, intent_id, actor):
     _owner(actor)
     intent = PilotDispatchIntent.objects.select_for_update().get(pk=intent_id)
+    from .models import PrintifyPilotSubmission
+    if PrintifyPilotSubmission.objects.filter(intent=intent).exclude(
+        state__in=(PrintifyPilotSubmission.PREPARED, PrintifyPilotSubmission.APPROVED)
+    ).exists():
+        raise PilotGateError("Đã có lần Create; không thu hồi thay cho hủy đơn. Cần đối soát Printify.")
     if intent.status == PilotDispatchIntent.REVOKED:
         return intent
     intent.status = PilotDispatchIntent.REVOKED
