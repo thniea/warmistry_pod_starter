@@ -1,0 +1,72 @@
+{% extends "routing/coursework_base.html" %}
+{% block content %}
+{% if portal %}
+<h1>Cổng xưởng</h1>
+<section><h2>Fulfillment được giao</h2>
+<ul>{% for f in queue %}<li><a href="{% url 'routing:coursework_workshop_order' f.pk %}">{{ f.code }}</a> · {{ f.workshop.name }} · {{ f.production_status }}</li>{% empty %}<li>Chưa có đơn được giao.</li>{% endfor %}</ul>
+</section>
+{% if fulfillment %}
+<section><h2>{{ fulfillment.code }}</h2><p>{{ fulfillment.production_status }}</p>
+<ul>{% for line in fulfillment.lines.all %}<li>{{ line.item.product_name }} × {{ line.item.quantity }} · <a href="{% url 'routing:coursework_artwork' line.item.pk %}">File PNG</a></li>{% endfor %}</ul>
+{% if fulfillment.shipment %}<p>Mã tracking demo <strong>{{ fulfillment.shipment.tracking_code }}</strong></p>{% endif %}
+{% if next_step %}
+<form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="{{ next_step.0 }}">
+{% if next_step.0 == "SHIP" %}<label>Mã tracking <input name="tracking" required placeholder="SIM-UAT-1001" maxlength="36"></label>{% endif %}
+<button>{% if next_step.0 == "ACCEPT" %}Xác nhận đã nhận{% elif next_step.0 == "PRODUCE" %}Bắt đầu sản xuất{% elif next_step.0 == "COMPLETE" %}Hoàn tất sản xuất{% else %}Lưu tracking và xuất xưởng{% endif %}</button></form>
+{% endif %}
+</section>
+{% endif %}
+{% elif order %}
+<h1>{{ order.order_number }}</h1>
+<p>{{ order.get_financial_status_display|default:order.financial_status }} · {{ order.order_status }} · {{ order.items.count }} dòng</p>
+<p>{{ order.customer_name }} · {{ order.shipping_address }} · {{ order.total_amount }} {{ order.currency_code }}</p>
+<section><h2>Kiểm file và duyệt xưởng</h2>
+{% for item, mappings, approval in items %}
+<div class="item"><h3>{{ item.product_name }} × {{ item.quantity }}</h3>
+<p>{{ item.product.sku }} · {{ item.variant_label }} · {{ item.demo_artwork.customization_id }}</p>
+<a href="{% url 'routing:coursework_artwork' item.pk %}">Mở file PNG</a>
+{% if item.design.file_valid %} · File đã duyệt{% endif %}
+{% if approval %} · Xưởng đã duyệt <strong>{{ approval.approved_workshop }}</strong>{% endif %}
+{% if not order.fulfillments.exists %}
+<form method="post">{% csrf_token %}<input type="hidden" name="item_id" value="{{ item.pk }}"><button class="secondary" name="action" value="approve_file">Xác nhận đúng file</button></form>
+{% if mappings %}
+<form method="post" class="row">{% csrf_token %}<input type="hidden" name="item_id" value="{{ item.pk }}">
+<label>Xưởng <select name="mapping">{% for mapping in mappings %}<option value="{{ mapping.pk }}" {% if approval.approved_workshop_id == mapping.provider_id %}selected{% endif %}>{{ mapping.provider.name }}{% if forloop.first %} · Đề xuất{% endif %}</option>{% endfor %}</select></label>
+<label>Lý do khi đổi <input name="reason" maxlength="180"></label>
+<button name="action" value="approve_workshop">Duyệt xưởng</button></form>
+{% else %}<p>Không có xưởng đủ điều kiện cho SKU và biến thể này.</p>{% endif %}
+{% endif %}
+</div>
+{% endfor %}
+{% if not order.fulfillments.exists %}
+<form method="post">{% csrf_token %}<button name="action" value="dispatch">Gửi các xưởng · Mô phỏng</button></form>
+{% endif %}
+</section>
+<section><h2>Fulfillment, tracking và email</h2>
+<ul>{% for f in order.fulfillments.all %}<li>{{ f.workshop.name }} · {{ f.code }} · {{ f.lines.count }} dòng · {{ f.production_status }} · {{ f.shipment.tracking_code|default:"Chờ tracking" }}</li>{% empty %}<li>Chưa gửi xưởng.</li>{% endfor %}</ul>
+<ul>{% for log in email_logs %}<li>{{ log.subject }} · {{ log.result }}{% if log.error_message %} · {{ log.error_message }}{% endif %}
+{% if log.result == "Failed" or log.result == "Blocked" or log.result == "Queued" %}<form method="post">{% csrf_token %}<input type="hidden" name="log_id" value="{{ log.pk }}"><button class="secondary" name="action" value="retry_email">Thử lại email</button></form>{% endif %}</li>{% empty %}<li>Chưa có thông báo tracking.</li>{% endfor %}</ul>
+{% if order.fulfillments.exists and order.order_status != "SIM_CLOSED" %}<form method="post">{% csrf_token %}<button name="action" value="close">Đóng đơn</button></form>{% endif %}
+</section>
+<section><h2>Lịch sử thao tác</h2>
+{% for item, mappings, approval in items %}
+<h3>{{ item.product_name }}</h3><ul>{% for event in item.provider_route.events.all %}<li>{{ event.created_at|date:"d/m/Y H:i:s" }} · {{ event.event_type }} · {{ event.description }}</li>{% empty %}<li>Chưa có thao tác.</li>{% endfor %}</ul>
+{% endfor %}
+</section>
+{% else %}
+<h1>Tổng quan xử lý đơn</h1><p class="muted">Các đơn dưới đây dùng dữ liệu mô phỏng của Nhóm 55.</p>
+<div class="grid"><div class="stats"><strong>{{ order_count }}</strong>Đơn đã nhập</div><div class="stats"><strong>{{ waiting }}</strong>Staging chờ thiết kế</div><div class="stats"><strong>{{ closed }}</strong>Đơn đã đóng</div></div>
+<section><h2>Staging Shopify · Fixture</h2>
+<form method="get" class="row"><label>Tìm đơn <input name="q" value="{{ request.GET.q }}" maxlength="60"></label><button>Tìm</button></form>
+{% for row, status in staging %}
+<div class="item"><h3>{{ row.order_name }} · {{ status }}</h3><p>{{ row.financial_status }} · {{ row.lines.count }} dòng</p>
+<details><summary>Xem trước dữ liệu nhập</summary><ul>{% for line in row.lines.all %}<li>{{ line.product_title }} · {{ line.shopify_sku }} · {{ line.variant_title }} · {{ line.customization_id }} · {% if line.design_url %}Có file{% else %}Thiếu file{% endif %}</li>{% endfor %}</ul></details>
+{% if status == "READY" %}<form method="post">{% csrf_token %}<input type="hidden" name="stage_id" value="{{ row.pk }}"><button name="action" value="import">Nhập vào POD</button></form>{% endif %}</div>
+{% empty %}<p>Chưa tìm thấy fixture phù hợp.</p>{% endfor %}
+<form method="post">{% csrf_token %}<button class="secondary" name="action" value="refresh">Đồng bộ fixture có file đến muộn</button></form>
+</section>
+<section><h2>Đơn POD</h2>
+<ul>{% for o in orders %}<li><a href="{% url 'routing:coursework_order' o.pk %}">{{ o.order_number }}</a> · {{ o.order_status }}</li>{% empty %}<li>Chưa có đơn phù hợp.</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

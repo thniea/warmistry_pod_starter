@@ -78,7 +78,7 @@ def safe_for_demo(order):
 
 
 @transaction.atomic
-def simulate_dispatch_order(order_id, selection_by_item, staff):
+def simulate_dispatch_order(order_id, selection_by_item, staff, *, coursework=False):
     """Simulate change-provider, group by provider, track and email without I/O.
 
     Requires a complete mapping for every line in a dedicated synthetic order.
@@ -87,6 +87,8 @@ def simulate_dispatch_order(order_id, selection_by_item, staff):
     order = CustomerOrder.objects.select_for_update().get(pk=order_id)
     if not (staff and staff.is_active and staff.is_staff):
         raise RoutingError("Chỉ nhân viên được phép xác nhận đổi nhà in.")
+    if coursework != order.order_number.startswith("DEMO-ROUTE-UAT-"):
+        raise RoutingError("Dùng đúng màn hình gửi cho loại đơn mô phỏng này.")
     if not safe_for_demo(order):
         raise RoutingError(
             "Chỉ đơn DEMO-ROUTE-* không liên kết Shopify được phép gửi mô phỏng. "
@@ -133,9 +135,18 @@ def simulate_dispatch_order(order_id, selection_by_item, staff):
             raise RoutingError(
                 f"Thiết kế dòng #{item.pk} chưa xác nhận hoặc chưa đạt điều kiện file."
             )
+        if coursework:
+            approval = item.allocation_decisions.order_by("-pk").first()
+            if (not approval or approval.status != AllocationDecision.APPROVED
+                or approval.approved_workshop_id != mapping.provider_id
+                or not hasattr(item, "demo_artwork")
+                or item.demo_artwork.approved_ref != design.file_url):
+                raise RoutingError(f"Dòng #{item.pk} cần xác nhận thiết kế và duyệt xưởng.")
         defaults = list(
             eligible_mappings(item).filter(is_default=True).select_related("provider")[:2]
         )
+        if coursework and len(defaults) == 0:
+            defaults = [mapping]
         if len(defaults) != 1:
             raise RoutingError(
                 f"Dòng #{item.pk} chưa có đúng một xưởng gốc đã xác minh từ Product Base."
@@ -205,6 +216,8 @@ def simulate_dispatch_order(order_id, selection_by_item, staff):
                     f"item={mapping.catalog_item_id}, variant={mapping.variant_id}"
                 ),
             )
+        if coursework:
+            continue  # Workshop supplies tracking after production.
         # Tracking is synthetic, not a real carrier-issued number.
         ShipmentTracking.objects.create(
             fulfillment=fulfillment,

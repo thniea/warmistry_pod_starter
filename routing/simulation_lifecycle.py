@@ -49,6 +49,7 @@ def advance_demo_fulfillment(fulfillment_id, event, staff):
         raise RoutingError("Không tìm thấy Fulfillment mô phỏng.") from exc
 
     if (not safe_for_demo(fulfillment.order)
+        or fulfillment.order.order_number.startswith("DEMO-ROUTE-UAT-")
         or not fulfillment.code.startswith("SIM-FUL-")
         or not ProviderDispatchAttempt.objects.filter(
             fulfillment=fulfillment, mode="SIMULATION", result="SIMULATED"

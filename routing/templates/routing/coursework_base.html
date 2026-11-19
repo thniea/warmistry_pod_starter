@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WARMISTRY · POD Manager</title>
+<style>
+:root{color:#173833;background:#f4f3ed;font:16px/1.55 system-ui,sans-serif}*{box-sizing:border-box}body{margin:0}header{background:#173833;color:#fff}nav,main{max-width:1160px;margin:auto;padding:18px 24px}nav{display:flex;gap:20px;align-items:center;flex-wrap:wrap}nav a{color:#fff}nav form{margin-left:auto}h1,h2,h3{line-height:1.2}h1{font-size:clamp(30px,5vw,45px);margin-bottom:8px}a{color:#205c50}label{display:block}button,input,select{font:inherit;padding:7px 12px;border:1px solid #86978c;border-radius:7px;max-width:100%}button{background:#224e44;color:white;cursor:pointer}button.secondary{background:#fff;color:#20493f}section,.message{background:#fff;border:1px solid #dedfd6;border-radius:12px;padding:16px 22px;margin:16px 0}section h2{margin-top:0}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr))}.stats{background:#e8eee7;padding:12px;border-radius:8px}.stats strong{display:block;font-size:28px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.muted{color:#52635c}.message{border-color:#87a498}.error{border-color:#b36254}.item{padding:12px 0;border-top:1px solid #dedfd6}.preview{width:min(220px,100%);height:auto;border-radius:8px}.login{max-width:500px;margin:auto}
+</style></head><body>
+<header><nav><strong>WARMISTRY</strong><span>POD Manager · Mô phỏng</span>
+{% if user.is_authenticated %}
+{% if user.is_staff %}<a href="{% url 'routing:coursework' %}">Tổng quan và staging</a>{% else %}<a href="{% url 'routing:coursework_workshop' %}">Hộp thư xưởng</a>{% endif %}
+<form action="{% url 'routing:coursework_logout' %}" method="post">{% csrf_token %}<button class="secondary">Đăng xuất</button></form>
+{% endif %}</nav></header>
+<main>
+{% for message in messages %}<div role="status" class="message {{ message.tags }}">{{ message }}</div>{% endfor %}
+{% block content %}{% endblock %}
+</main></body></html>

@@ -1,0 +1,55 @@
+{
+  "test": true,
+  "admin_graphql_api_id": "fixture:warmistry:Order:1",
+  "name": "UAT-001",
+  "financial_status": "paid",
+  "line_items": [
+    {
+      "admin_graphql_api_id": "fixture:warmistry:LineItem:11",
+      "title": "Áo thun – mẫu Bình Minh",
+      "sku": "UAT-TEE",
+      "quantity": 1,
+      "variant_title": "M",
+      "properties": [
+        {
+          "name": "demo_customization_id",
+          "value": "UAT-ART-11"
+        },
+        {
+          "name": "demo_design_url",
+          "value": "/fixture-artwork/11.png"
+        }
+      ]
+    },
+    {
+      "admin_graphql_api_id": "fixture:warmistry:LineItem:12",
+      "title": "Áo thun – mẫu Hoàng Hôn",
+      "sku": "UAT-TEE",
+      "quantity": 1,
+      "variant_title": "M",
+      "properties": [
+        {
+          "name": "demo_customization_id",
+          "value": "UAT-ART-12"
+        },
+        {
+          "name": "demo_design_url",
+          "value": "/fixture-artwork/12.png"
+        }
+      ]
+    },
+    {
+      "admin_graphql_api_id": "fixture:warmistry:LineItem:13",
+      "title": "Cốc – mẫu Một Tách",
+      "sku": "UAT-MUG",
+      "quantity": 1,
+      "variant_title": "330 ml",
+      "properties": [
+        {
+          "name": "demo_customization_id",
+          "value": "UAT-ART-13"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{% extends "routing/coursework_base.html" %}
+{% block content %}
+<section class="login">
+<h1>Đăng nhập</h1><p>Dùng tài khoản Staff hoặc tài khoản xưởng demo.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<input type="hidden" name="next" value="{{ next }}"><button>Đăng nhập</button></form>
+</section>
+{% endblock %}

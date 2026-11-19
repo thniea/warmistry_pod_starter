@@ -494,3 +494,16 @@ class PrintifyPilotSubmission(models.Model):
                                     condition=~models.Q(provider_order_id=""),
                                     name="routing_unique_printify_pilot_remote"),
         ]
+
+
+class DemoIntakeDelivery(models.Model):
+    """Delivery receipt without the raw webhook payload or customer data."""
+    event_id = models.CharField(max_length=150, unique=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+
+class DemoArtwork(models.Model):
+    item = models.OneToOneField("pod.OrderItem", on_delete=models.PROTECT, related_name="demo_artwork")
+    source_line = models.OneToOneField("shopify_staging.ShopifyLineStaging", on_delete=models.PROTECT)
+    customization_id = models.CharField(max_length=150)
+    approved_ref = models.CharField(max_length=1000, blank=True)

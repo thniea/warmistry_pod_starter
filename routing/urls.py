@@ -1,9 +1,20 @@
 from django.urls import path
-from . import views
+from django.contrib.auth.views import LoginView, LogoutView
+from . import views, coursework_views
+from .demo_intake import shopify_test_webhook
 
 app_name = "routing"
 
 urlpatterns = [
+    path("coursework/", coursework_views.dashboard, name="coursework"),
+    path("coursework/login/", LoginView.as_view(template_name="routing/coursework_login.html", next_page="routing:coursework_entry"), name="coursework_login"),
+    path("coursework/logout/", LogoutView.as_view(next_page="routing:coursework_login"), name="coursework_logout"),
+    path("coursework/start/", coursework_views.entry, name="coursework_entry"),
+    path("coursework/order/<int:order_id>/", coursework_views.order_detail, name="coursework_order"),
+    path("coursework/workshop/", coursework_views.portal, name="coursework_workshop"),
+    path("coursework/workshop/<int:fulfillment_id>/", coursework_views.portal, name="coursework_workshop_order"),
+    path("coursework/artwork/<int:item_id>/", coursework_views.artwork, name="coursework_artwork"),
+    path("coursework/webhooks/orders-create/", shopify_test_webhook, name="coursework_webhook"),
     path("", views.dashboard, name="dashboard"),
     path("operations/refresh/", views.dashboard_refresh, name="dashboard_refresh"),
     path("operations/export/", views.operations_csv, name="operations_csv"),
