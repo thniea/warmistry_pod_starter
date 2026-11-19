@@ -78,3 +78,30 @@ Nếu PowerShell không cho kích hoạt, có thể dùng `cmd` với `.venv\Scr
 - Không sử dụng DEBUG=1. Tạo secret key mạnh trong biến môi trường.
 - Cấu hình ALLOWED_HOSTS, HTTPS, phân quyền, sao lưu và database phù hợp.
 - Không đưa file `.env`, `db.sqlite3` hoặc thông tin khách hàng thật lên GitHub.
+
+## Demo học phần Shopify Dev Store → POD Manager → 5 xưởng
+
+Bản demo coursework giữ riêng dữ liệu và màn hình. Có thể chạy trọn luồng từ
+staging fixture, duyệt file, chia fulfillment, cập nhật tracking, EmailLog và
+đóng đơn. Chạy các lệnh sau trong PowerShell ở thư mục repo (sau khi đã cài Python):
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:WARMISTRY_DB_PATH = "coursework-demo.sqlite3"
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py createsuperuser
+.\.venv\Scripts\python.exe manage.py seed_coursework --accounts
+.\.venv\Scripts\python.exe manage.py test routing.test_coursework
+.\.venv\Scripts\python.exe manage.py runserver
+```
+
+Mở `http://127.0.0.1:8000/routing/coursework/`. Staff dùng tài khoản vừa tạo bằng
+`createsuperuser`. Tài khoản xưởng `warmistry-uat-a` đến `warmistry-uat-e`
+dùng mật khẩu riêng nhập trong terminal. Tùy chọn `--ready` nạp ngay bản fixture
+đủ thiết kế. Giữ SMTP tắt cho demo offline. Trước migrate trên database đã có,
+dừng server và sao lưu database. Quy trình checkout, webhook live và email nhận
+thực tế phụ thuộc quyền bên ngoài.
+
+[Tài liệu xưởng](docs/workshop_workflow.md) · [Kịch bản video](docs/coursework_demo.md) ·
+[Kết quả kiểm thử](docs/uat_results.md) · [Trạng thái triển khai](docs/known_issues.md)
