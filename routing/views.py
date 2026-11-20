@@ -2,7 +2,10 @@
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.core.cache import cache
+from django.utils import timezone
+from datetime import timedelta
 import os
 from django.views.decorators.http import require_GET, require_POST
 from shopify_staging.snapshot_service import read_and_save_snapshot
@@ -24,10 +27,12 @@ from .artwork_routing_review import build_artwork_routing_review
 from .production_readiness import build_production_readiness
 from .connection_center import connection_status, run_readonly_probe
 from .provider_api import ProviderProbeError
+from .provider_tracking import register_tracking
+from .dreamship_dispatch import dreamship_live_enabled, send_dreamship
 from .teeinblue_seller import search_orders_by_display_name
 from .product_base_diagnostics import inspect_staging_product_base
 from .printify_order_observation import observe_printify_order
-from .models import PrintifyPilotSubmission
+from .models import DreamshipDispatch, ExternalProviderTracking, PrintifyPilotSubmission
 from .printify_pilot_production import (
     live_enabled, prepare_pilot, approve_pilot, create_pilot_order,
     reconcile_pilot, send_pilot_to_production,
@@ -177,6 +182,14 @@ def staging_order_review(request, order_id):
                 product_base_report = inspect_staging_product_base(
                     order, os.getenv("SHOPIFY_SHOP", "").strip()
                 )
+            elif action == "link_provider_tracking":
+                register_tracking(
+                    request.POST.get("tracking_provider", ""),
+                    request.POST.get("tracking_remote_id", "").strip(),
+                    order,
+                )
+                messages.success(request, "Đã liên kết đơn nhà in để tự cập nhật tracking.")
+                return redirect("routing:staging_review", order_id=order.pk)
             elif action in ("printify_preview", "printify_save"):
                 if action == "printify_save" and request.POST.get("confirm_observation") != "yes":
                     raise ProviderProbeError("Cần xác nhận lưu bằng chứng Printify.")
@@ -227,6 +240,7 @@ def staging_order_review(request, order_id):
         })
     snapshot = getattr(order, "fulfillment_snapshot", None)
     return render(request, "routing/staging_review.html", {
+        "external_tracking": ExternalProviderTracking.objects.filter(order=order).order_by("provider", "pk"),
         "order": order,
         "snapshot": snapshot,
         "lines": lines,
@@ -438,11 +452,15 @@ def staging_routing_choice(request, order_id, line_id):
                     request, "Đã ghi nhận nhà in gốc từ Teeinblue Product Base. "
                     "Đây là xác minh thủ công; chưa tạo đơn thật."
                 )
-            elif action == "save_draft":
+            elif action in ("save_draft", "select_provider"):
+                selected_provider = request.POST.get("selected_provider", "")
+                mode = request.POST.get("routing_mode", "")
+                if action == "select_provider":
+                    mode = "OVERRIDE" if selected_provider else "ORIGINAL"
                 save_staging_routing_draft(
                     line_id=line.pk,
-                    mode=request.POST.get("routing_mode", ""),
-                    selected_provider=request.POST.get("selected_provider", ""),
+                    mode=mode,
+                    selected_provider=selected_provider,
                     reason=request.POST.get("reason", ""),
                     actor=request.user,
                     confirmed=request.POST.get("confirmed_draft") == "on",
@@ -450,13 +468,43 @@ def staging_routing_choice(request, order_id, line_id):
                 messages.success(
                     request, "Đã lưu lựa chọn điều phối NHÁP (không gửi API)."
                 )
+            elif action == "send_dreamship":
+                intent = get_object_or_404(PilotDispatchIntent, line=line, provider="DREAMSHIP")
+                dispatch = send_dreamship(
+                    intent_id=intent.pk, actor=request.user,
+                    reference=request.POST.get("dreamship_reference", "").strip(),
+                    confirmed=request.POST.get("confirm_dreamship") == "on",
+                )
+                if dispatch.state == "ACCEPTED":
+                    messages.success(request, "Dreamship đã nhận đơn và Warmistry đã liên kết tracking.")
+                else:
+                    messages.error(request, "Cần đối soát mã đơn Dreamship trước khi tiếp tục.")
             else:
                 raise StagingRoutingError("Thao tác điều phối không được hỗ trợ.")
-        except StagingRoutingError as exc:
+        except (StagingRoutingError, ProviderProbeError, AutoArtworkError) as exc:
             messages.error(request, str(exc))
         return redirect("routing:staging_routing_choice", order_id=order.pk, line_id=line.pk)
     evaluation = evaluate_staging_routing_line(line)
+    printify_intent = None
+    printify_record = None
+    if request.user.is_superuser and evaluation.selected_provider == "PRINTIFY":
+        printify_intent = PilotDispatchIntent.objects.filter(line=line, provider="PRINTIFY").first()
+        printify_record = PrintifyPilotSubmission.objects.filter(intent=printify_intent).first()
+    dreamship_intent = None
+    dreamship_dispatch = None
+    if request.user.is_superuser and evaluation.selected_provider == "DREAMSHIP":
+        dreamship_intent = PilotDispatchIntent.objects.filter(
+            line=line, provider="DREAMSHIP", status=PilotDispatchIntent.REVIEWED,
+        ).first()
+        if dreamship_intent:
+            dreamship_dispatch = DreamshipDispatch.objects.filter(intent=dreamship_intent).first()
     return render(request, "routing/staging_routing_choice.html", {
+        "printify_intent": printify_intent,
+        "dreamship_intent": dreamship_intent,
+        "dreamship_dispatch": dreamship_dispatch,
+        "dreamship_live": dreamship_live_enabled(),
+        "record": printify_record,
+        "live": live_enabled(),
         "order": order, "line": line, "evaluation": evaluation,
         "providers": ProviderManualVerification.PROVIDER_CHOICES,
         "events": list(line.staging_routing_events.select_related("actor").all()[:30]),
@@ -712,6 +760,24 @@ def printify_pilot(request, order_id, line_id):
         "readback": bool(record and record.state in record.READBACK_STATES),
         "events": intent.events.all()[:30],
     })
+
+
+@staff_member_required
+@require_POST
+def dashboard_live_sync(request):
+    # The worker usually refreshes staging before the dashboard polls it.
+    if ShopifyOrderStaging.objects.filter(
+        last_synced_at__gte=timezone.now() - timedelta(seconds=60),
+    ).exists():
+        return JsonResponse({"status": "recent"})
+    # Tabs share a throttle on this Django instance.
+    if not cache.add("routing:live-sync-shopify", True, timeout=60):
+        return JsonResponse({"status": "recent"})
+    try:
+        sync_latest(limit=100)
+    except ShopifyFulfillmentReadError as exc:
+        return JsonResponse({"status": "error", "message": str(exc)}, status=502)
+    return JsonResponse({"status": "synced"})
 
 
 @staff_member_required

@@ -38,7 +38,7 @@ hr{border:none;border-top:1px solid var(--line);margin:18px 0}
 <div class="stat"><small>SKU Teeinblue</small><strong>{{ line.fulfilled_sku|default:"Chưa có" }}</strong></div>
 <div class="stat"><small>Biến thể đặt mua</small><strong>{{ line.variant_title|default:"Chưa có" }}</strong></div>
 <div class="stat"><small>Trạng thái Shopify</small><strong>{{ evaluation.shopify_state }}</strong></div>
-<div class="stat"><small>Live Send</small><span class="badge">DISABLED</span></div>
+<div class="stat"><small>Live Send</small><span class="badge">{% if printify_intent and live %}Pilot Printify{% elif dreamship_intent and dreamship_live %}Pilot Dreamship{% else %}Đang tắt{% endif %}</span></div>
 </div>
 <p class="notice"><b>Quy tắc nghiệp vụ:</b> nhà in đã gắn trong Teeinblue là lựa chọn mặc định. Chỉ sử dụng nhà in khác khi nhân viên chủ động chọn và ghi lý do. Đây là bản ghi nguồn và lựa chọn <b>nháp</b> trong Django, không bấm gửi/hủy đơn tại nhà in và không cập nhật Shopify.</p>
 {% for msg in messages %}<p class="ok">{{ msg }}</p>{% endfor %}
@@ -74,24 +74,49 @@ Mã tham chiếu: {{ evaluation.source.source_reference }} · Phiên bản {{ ev
 <p><b>Phương án mặc định:</b> {% if evaluation.source_provider %}Giữ {{ evaluation.source_provider }}{% else %}Chưa biết nhà in gốc{% endif %}.
 {% if evaluation.plan %}<br><b>Lựa chọn nháp gần nhất:</b> {{ evaluation.plan.get_routing_mode_display }} · {{ evaluation.plan.selected_provider }} · {{ evaluation.plan.status }}{% endif %}</p>
 <form method="post">{% csrf_token %}
-<input type="hidden" name="action" value="save_draft"/>
-<label for="id_mode">Chế độ điều phối</label>
-<select id="id_mode" name="routing_mode" required>
-<option value="ORIGINAL" {% if evaluation.mode == "ORIGINAL" %}selected{% endif %}>ORIGINAL — Giữ nhà in Teeinblue đã gắn</option>
-<option value="OVERRIDE" {% if evaluation.mode == "OVERRIDE" %}selected{% endif %}>OVERRIDE — Đổi sang nhà in khác</option>
-</select>
-<label for="id_selected">Chỉ chọn nhà in đích khi ở chế độ OVERRIDE</label>
+<input type="hidden" name="action" value="select_provider"/>
+<label for="id_selected">Nhà in cho dòng hàng này</label>
 <select id="id_selected" name="selected_provider">
-<option value="">Giữ nguyên nhà in nguồn nếu chọn ORIGINAL</option>
-{% for code,name in providers %}<option value="{{ code }}" {% if evaluation.mode == "OVERRIDE" and evaluation.selected_provider == code %}selected{% endif %}>{{ name }}</option>{% endfor %}
+<option value="">Giữ nhà in gốc{% if evaluation.source_provider %} · {{ evaluation.source_provider }}{% endif %}</option>
+{% for code,name in providers %}{% if code != evaluation.source_provider %}<option value="{{ code }}" {% if evaluation.mode == "OVERRIDE" and evaluation.selected_provider == code %}selected{% endif %}>Đổi sang {{ name }}</option>{% endif %}{% endfor %}
 </select>
-<label for="id_reason">Lý do đổi nhà in (bắt buộc nếu OVERRIDE)</label>
+<label for="id_reason">Lý do (bắt buộc khi đổi nhà in)</label>
 <input id="id_reason" type="text" name="reason" maxlength="250" placeholder="Ví dụ nhà in gốc tạm hết hàng, đã kiểm tra nhà in thay thế" value="{% if evaluation.plan and evaluation.mode == "OVERRIDE" %}{{ evaluation.plan.reason }}{% endif %}"/>
 <p><small>Có thể lưu lựa chọn nháp dù mapping chưa đầy đủ, nhưng không thể gửi đơn thật. Mọi thay đổi nhà in gốc đều khiến lựa chọn cũ phải được xác nhận lại.</small></p>
 <div class="choice"><input id="id_draft_check" type="checkbox" name="confirmed_draft" required/><label for="id_draft_check">Tôi hiểu đây chỉ là lựa chọn nháp, chưa phê duyệt gửi API.</label></div>
 <button type="submit" {% if not evaluation.source %}disabled{% endif %}>Lưu lựa chọn nhà in (không gửi đơn)</button>
 </form>
 </section>
+
+{% if dreamship_intent %}
+<section class="panel">
+<h2>Gửi pilot Dreamship</h2>
+<p>Warmistry gửi các dòng đã chọn và duyệt cho Dreamship trong một yêu cầu. Các dòng thuộc xưởng khác được xử lý riêng.</p>
+{% if dreamship_dispatch %}
+<p>Trạng thái gửi <strong>{{ dreamship_dispatch.state }}</strong> · Mã Dreamship {{ dreamship_dispatch.remote_id|default:"Chờ đối soát" }}</p>
+<p><a href="{% url 'routing:staging_review' order.pk %}">Xem tracking trên hồ sơ đơn</a></p>
+{% else %}
+{% if not dreamship_live %}<p>Gửi thật Dreamship đang tắt trong cấu hình.</p>{% endif %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="send_dreamship">
+<label for="dreamship_reference">Nhập mã <code>{{ dreamship_intent.reference }}</code></label>
+<input type="text" name="dreamship_reference" id="dreamship_reference" maxlength="80" required>
+<label class="choice"><input type="checkbox" name="confirm_dreamship" required> Tôi đã kiểm tra file in, số lượng và chi phí của các dòng Dreamship, xác nhận xưởng gốc chưa nhận đơn và đồng ý gửi nhóm này tới Dreamship.</label>
+<button type="submit" {% if not dreamship_live %}disabled{% endif %}>Gửi sản xuất Dreamship</button>
+</form>
+{% endif %}
+</section>
+{% endif %}
+
+{% if printify_intent %}
+<section class="panel">
+<h2>Hồ sơ sản xuất Printify</h2>
+<p><a href="{% url 'routing:printify_pilot' order.pk line.pk %}">Xem duyệt chi phí và trạng thái tại Printify</a></p>
+{% if record.provider_order_id %}<p>Mã đơn Printify đã liên kết · <strong>{{ record.provider_order_id }}</strong></p>{% endif %}
+{% if not live %}<p>Gửi sản xuất đang tắt trong cấu hình.</p>{% endif %}
+{% include "routing/printify_send_form.html" %}
+</section>
+{% endif %}
 
 <section class="panel">
 <h2>3. Pilot 1–2 đơn (chưa gửi thật)</h2>
@@ -108,7 +133,7 @@ Mã tham chiếu: {{ evaluation.source.source_reference }} · Phiên bản {{ ev
 </div>
 <h3>Điều kiện chưa đạt / phải xác minh</h3>
 <ul>{% for issue in evaluation.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
-<p class="notice"><b>Chưa có chức năng gửi thật.</b> Không dùng đơn cũ đã có Fulfilled/tracking để thử gửi lại. Hai luồng Teeinblue Confirm & Send và Warmistry API không được cùng xử lý một đơn.</p>
+<p class="notice"><b>Gửi sản xuất thật cần hồ sơ pilot đã duyệt.</b> Không dùng đơn cũ đã có Fulfilled/tracking để thử gửi lại. Hai luồng Teeinblue Confirm & Send và Warmistry API không được cùng xử lý một đơn.</p>
 </section>
 <section class="panel">
 <h2>5. Lịch sử điều phối</h2>

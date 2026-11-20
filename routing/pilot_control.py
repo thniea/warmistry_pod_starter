@@ -342,7 +342,9 @@ def reserve_pilot_offline(*, intent_id, actor, confirmed):
 def revoke_pilot(*, intent_id, actor):
     _owner(actor)
     intent = PilotDispatchIntent.objects.select_for_update().get(pk=intent_id)
-    from .models import PrintifyPilotSubmission
+    from .models import DreamshipDispatch, PrintifyPilotSubmission
+    if DreamshipDispatch.objects.filter(intent=intent).exists():
+        raise PilotGateError("Đã có lần gửi Dreamship. Cần đối soát với nhà in.")
     if PrintifyPilotSubmission.objects.filter(intent=intent).exclude(
         state__in=(PrintifyPilotSubmission.PREPARED, PrintifyPilotSubmission.APPROVED)
     ).exists():

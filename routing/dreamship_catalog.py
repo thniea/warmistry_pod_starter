@@ -20,7 +20,7 @@ def inspect_dreamship_item(mapping):
         raise ProviderProbeError("Dreamship không trả đúng item ID; không xác minh mapping.")
     # Response shape may differ by merchant/API revision. Only expose documented
     # print-area keys and exact variant ID evidence if explicitly present.
-    variants = raw.get("variants")
+    variants = raw.get("item_variants", raw.get("variants"))
     if not isinstance(variants, list):
         variants = []
     variant_matches = [v for v in variants if isinstance(v, dict)

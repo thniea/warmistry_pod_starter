@@ -45,6 +45,11 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 .inline-meta{display:block;color:var(--mute);font-size:12px;margin-top:3px}
 .sku{font-size:12px;word-break:break-word}
 .empty{padding:25px;text-align:center;color:var(--mute)}
+.sync-status{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sync-status output{color:var(--teal);font-weight:600}
+.sync-status output[data-error]{color:#983d33}
+#orders-panel th{position:sticky;top:0}
+#orders-panel .table-wrap{max-height:68vh}
 @media(max-width:1000px){.cards{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:600px){header h1{font-size:22px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:14px}main{padding:0 10px}}
 </style></head>
@@ -68,9 +73,12 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 
 {% for message in messages %}<div class="notice" role="status">{{ message }}</div>{% endfor %}
 <section class="panel">
-<h2>Đồng bộ &amp; làm mới Shopify</h2>
+<div class="sync-status">
+<h2>Đồng bộ Shopify</h2>
+<output id="sync-status" aria-live="polite">Tự cập nhật mỗi phút khi mở trang</output>
+</div>
 <p class="muted">Đọc dữ liệu Shopify thật và lưu SQLite. Không gửi nhà in, không cập nhật Shopify. Đồng bộ đơn không thay thế snapshot. Làm mới tối đa 5 đơn PAID/UNFULFILLED thiếu hoặc cũ snapshot mỗi lần; dừng nếu API báo lỗi.</p>
-<form method="post" action="{% url 'routing:dashboard_refresh' %}" class="form">{% csrf_token %}
+<form method="post" action="{% url 'routing:dashboard_refresh' %}" class="form" id="sync-form">{% csrf_token %}
 <button name="action" value="sync">Đồng bộ 100 đơn gần nhất</button>
 <button name="action" value="pending">Làm mới 5 đơn cần kiểm tra</button>
 <button name="action" value="scopes">Kiểm tra quyền Shopify (FO)</button>
@@ -78,7 +86,7 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 <a class="action subaction" href="{% url 'routing:dashboard' %}?state=FO_UNAVAILABLE">Thiếu quyền đọc FO</a>
 </form>
 </section>
-<div class="cards">
+<div class="cards" id="order-metrics">
 <div class="metric"><span>Đơn Staging trong phạm vi</span><strong>{{ overview.scope }}</strong><span>Tối đa {{ overview.sample_limit }} đơn đồng bộ mới nhất</span></div>
 <div class="metric"><span>Có tín hiệu Fulfilled / tracking</span><strong>{{ overview.blocked }}</strong><span>Khóa chuyển nhà in trong dashboard</span></div>
 <div class="metric"><span>Chưa có snapshot</span><strong>{{ overview.missing_snapshot }}</strong><span>Không suy ra chưa sản xuất</span></div>
@@ -106,9 +114,9 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 <div class="notice"><strong>Chính sách điều phối:</strong> Không có đơn Shopify nào được phép gửi từ dashboard. Trạng thái UNFULFILLED không phải bằng chứng Teeinblue chưa gửi xưởng. Cần xác minh độc lập xưởng gốc, file in, nhà in đích và chống gửi trùng.</div>
 </section>
 
-<section class="panel">
+<section class="panel" id="orders-panel">
 <div class="filters-note">
-<div><h2 style="margin:0">Danh sách đơn Shopify Staging</h2>
+<div><h2 style="margin:0">Đơn hàng Shopify</h2>
 <p class="muted" style="margin:4px 0 0">Tìm thấy {{ overview.matching }} đơn trong phạm vi · Trang {{ overview.page.number }}/{{ overview.page.paginator.num_pages }} · Mỗi trang tối đa 25 đơn.</p></div>
 <a class="action subaction" href="{% url 'routing:operations_csv' %}?q={{ overview.q|urlencode }}&amp;state={{ overview.state }}&amp;page={{ overview.page.number }}">Xuất CSV trang hiện tại (không PII)</a>
 </div>
@@ -187,4 +195,52 @@ th{background:#e7f1f5;font-size:12px;color:#315269}
 {% endfor %}</tbody></table></div>
 </section>
 </main>
+<script>
+(() => {
+  const output = document.getElementById("sync-status");
+  const form = document.getElementById("sync-form");
+  const token = form.elements.csrfmiddlewaretoken.value;
+  const endpoint = "{% url 'routing:dashboard_live_sync' %}";
+  let running = false;
+
+  async function refreshOrders() {
+    if (document.hidden || running) return;
+    running = true;
+    output.removeAttribute("data-error");
+    output.textContent = "Đang kiểm tra đơn mới…";
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {"X-CSRFToken": token},
+      });
+      if (!response.ok || response.redirected) throw new Error();
+      const result = await response.json();
+      const page = await fetch(location.href, {cache: "no-store"});
+      if (!page.ok || page.redirected) throw new Error();
+      const next = new DOMParser().parseFromString(await page.text(), "text/html");
+      const panel = document.getElementById("orders-panel");
+      const list = panel.querySelector(".table-wrap");
+      const scroll = [list.scrollLeft, list.scrollTop];
+      for (const id of ["order-metrics", "orders-panel"]) {
+        const replacement = next.getElementById(id);
+        if (!replacement) throw new Error();
+        const current = document.getElementById(id);
+        if (!current.contains(document.activeElement)) current.replaceWith(replacement);
+      }
+      document.querySelector("#orders-panel .table-wrap").scrollTo(...scroll);
+      output.textContent = result.status === "synced"
+        ? "Đã đồng bộ lúc " + new Date().toLocaleTimeString("vi-VN")
+        : "Đang hiển thị dữ liệu đã đồng bộ";
+    } catch {
+      output.setAttribute("data-error", "");
+      output.textContent = "Chưa cập nhật được. Hệ thống sẽ thử lại.";
+    } finally {
+      running = false;
+    }
+  }
+
+  refreshOrders();
+  setInterval(refreshOrders, 60000);
+})();
+</script>
 </body></html>

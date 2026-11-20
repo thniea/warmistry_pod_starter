@@ -27,7 +27,7 @@ from .models import (
 )
 from .pilot_control import assess_pilot_gates, route_fingerprint
 from .printify_catalog import _headers, _positive_id
-from .printify_order_observation import parse_printify_order, _safe_id
+from .printify_order_observation import parse_printify_order, save_observation, _safe_id
 from .provider_api import ProviderProbeError, _get_json
 from .shopify_pilot_source import read_pilot_recipient
 from .teeinblue_artwork_sync import compare_lines
@@ -377,6 +377,12 @@ def reconcile_pilot(*, intent_id, actor, provider_order_id=""):
         # A Send timeout never resets to CREATED even if still on-hold.
         current.last_result = "READBACK_VERIFIED"
         current.save()
+        if summary["tracking_count"]:
+            save_observation(
+                order=record.intent.line.order,
+                summary={**summary, "shop_id": current.shop_id, "provider_order_id": pid},
+                actor=actor,
+            )
         _event(current.intent, actor, "PRINTIFY_READBACK", f"GET xác minh trạng thái {status}.")
         return current
 

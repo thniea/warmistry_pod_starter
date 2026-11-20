@@ -117,6 +117,30 @@ class ProductionPilotTests(TestCase):
                 post.assert_called_once()
         with patch("routing.printify_pilot_production._get_json",return_value=self.raw("in-production")):
             self.assertEqual(reconcile_pilot(**self.kw).state,"PRODUCTION_CONFIRMED")
+        shipped = self.raw("fulfilled")
+        shipped["shipments"] = [{"carrier": "USPS", "number": "TEST-TRACK-01"}]
+        from .models import PrintifyOrderObservation
+        with patch("routing.printify_pilot_production._get_json", return_value=shipped):
+            reconcile_pilot(**self.kw)
+            reconcile_pilot(**self.kw)
+        observation = PrintifyOrderObservation.objects.get(provider_order_id="printify-123")
+        self.assertEqual(observation.tracking_count, 1)
+        self.assertEqual(observation.shipments, shipped["shipments"])
+        from .tracking_email import send_tracking_notifications
+        contact = {"data": {"order": {
+            "id": observation.order.shopify_order_gid, "email": "pilot@example.test",
+        }}}
+        with patch.dict("os.environ", {
+            "WARMISTRY_TRACKING_EMAIL_ENABLED": "YES",
+            "WARMISTRY_SMTP_HOST": "smtp.example.test",
+            "WARMISTRY_SMTP_FROM": "shipping@example.test",
+        }), patch("routing.tracking_email._session_credentials", return_value=("shop", "version", "token")), patch(
+            "routing.tracking_email._graphql", return_value=contact,
+        ), patch("routing.tracking_email.send_mail", return_value=1) as send:
+            send_tracking_notifications()
+            send_tracking_notifications()
+        send.assert_called_once()
+        self.assertEqual(observation.trackingnotification.state, "SENT")
         with self.assertRaises(PilotGateError):
             revoke_pilot(**self.kw)
         with self.assertRaises(StagingRoutingError):
@@ -201,3 +225,87 @@ class ProductionPilotTests(TestCase):
                        {**payload,"cancelledAt":"2026-11-14"}):
             with self.assertRaises(ProviderProbeError):
                 normalize_pilot_order(broken,self.line)
+        row = payload["lineItems"]["nodes"][0]
+        self.line.quantity = row["quantity"] = row["currentQuantity"] = 3
+        self.assertEqual(normalize_pilot_order(payload, self.line, allow_multiple_units=True), ADDRESS)
+        with self.assertRaises(ProviderProbeError):
+            normalize_pilot_order(payload, self.line)
+        payload["lineItems"]["nodes"].append({"id": "gid://shopify/LineItem/9999", "quantity": 1})
+        self.assertEqual(normalize_pilot_order(
+            payload, self.line, allow_multiple_units=True, allow_other_lines=True,
+        ), ADDRESS)
+        with self.assertRaises(ProviderProbeError):
+            normalize_pilot_order(payload, self.line, allow_multiple_units=True)
+        payload["lineItems"]["nodes"].pop()
+        row["currentQuantity"] = 2
+        with self.assertRaises(ProviderProbeError):
+            normalize_pilot_order(payload, self.line, allow_multiple_units=True)
+
+
+class DreamshipDispatchTests(TestCase):
+    def test_claim_and_link_tracking(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from .dreamship_dispatch import send_dreamship
+
+        module = "routing.dreamship_dispatch."
+        order = ShopifyOrderStaging.objects.create(order_name="#DREAMSHIP-TEST", shopify_order_gid="gid://shopify/Order/42")
+        intent = SimpleNamespace(pk=1, reference="DREAMSHIP-TEST", line=SimpleNamespace(
+            order=order, order_id=order.pk, quantity=3, design_url="https://example.test/design.png",
+        ))
+        actor = SimpleNamespace(is_active=True, is_superuser=True)
+        mapping = SimpleNamespace(variant_id="16029", print_area_key="front")
+        dispatch = MagicMock()
+        remote = {"id": 123, "reference_id": intent.reference, "test_order": False}
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict("os.environ", {"DREAMSHIP_PILOT_LIVE_ENABLED": "YES", "DREAMSHIP_API_KEY": "fake"}))
+            stack.enter_context(patch(module + "PilotDispatchIntent.objects", **{
+                "select_related.return_value.get.return_value": intent,
+                "select_for_update.return_value.get.return_value": intent,
+            }))
+            second = SimpleNamespace(pk=2, line=SimpleNamespace(
+                order=order, order_id=order.pk, quantity=2, design_url="https://example.test/second.png",
+            ))
+            stack.enter_context(patch(module + "_order_intents", return_value=[intent, second]))
+            records = stack.enter_context(patch(module + "DreamshipDispatch.objects"))
+            records.filter.return_value.exists.side_effect = [False, True]
+            dispatch.pk = 11
+            other_dispatch = MagicMock(pk=12)
+            records.get_or_create.side_effect = [(dispatch, True), (other_dispatch, True)]
+            records.get.return_value = SimpleNamespace(remote_id="123", state="ACCEPTED")
+            stack.enter_context(patch(module + "_validate", return_value=mapping))
+            stack.enter_context(patch(module + "_verify_teeinblue"))
+            stack.enter_context(patch(module + "read_pilot_recipient", return_value=ADDRESS))
+            stack.enter_context(patch(module + "inspect_stored_design"))
+            stack.enter_context(patch(module + "inspect_dreamship_item", return_value={
+                "variant_id_found": True, "mapping_area_found": True,
+            }))
+            post = stack.enter_context(patch(module + "requests.post", return_value=Mock(status_code=201, json=lambda: remote)))
+            args = {"intent_id": 1, "actor": actor, "reference": intent.reference, "confirmed": True}
+            self.assertEqual(send_dreamship(**args).remote_id, "123")
+            records.filter.assert_any_call(pk__in=[11, 12])
+            self.assertEqual(records.filter.return_value.update.call_args.kwargs["state"], "ACCEPTED")
+            with self.assertRaises(ProviderProbeError):
+                send_dreamship(**args)
+            post.assert_called_once()
+            self.assertEqual([item["quantity"] for item in post.call_args.kwargs["json"]["line_items"]], [3, 2])
+        from .models import ExternalProviderTracking
+        self.assertTrue(ExternalProviderTracking.objects.filter(order=order, provider="DREAMSHIP", remote_id="123").exists())
+
+
+    def test_tracking_retains_separate_dreamship_fulfillments(self):
+        from .provider_tracking import read_tracking
+
+        order = ShopifyOrderStaging(shopify_order_gid="gid://shopify/Order/42")
+        data = {"id": 123, "platform_id": "42", "test_order": False, "fulfillments": [
+            {"id": 12, "trackings": [{"tracking_number": "SHIP-1", "carrier": "USPS"}]},
+            {"id": 13, "trackings": [{"tracking_number": "SHIP-2", "carrier": "USPS"}]},
+        ]}
+        with patch.dict("os.environ", {"DREAMSHIP_API_KEY": "fake"}), patch(
+            "routing.provider_tracking._get_json", return_value=data,
+        ):
+            self.assertEqual(read_tracking("DREAMSHIP", "123", order), [
+                {"number": "SHIP-1", "carrier": "USPS", "fulfillment_id": "12"},
+                {"number": "SHIP-2", "carrier": "USPS", "fulfillment_id": "13"},
+            ])

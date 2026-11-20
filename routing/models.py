@@ -494,3 +494,29 @@ class PrintifyPilotSubmission(models.Model):
                                     condition=~models.Q(provider_order_id=""),
                                     name="routing_unique_printify_pilot_remote"),
         ]
+
+
+class TrackingNotification(models.Model):
+    observation = models.OneToOneField(PrintifyOrderObservation, on_delete=models.PROTECT)
+    state = models.CharField(max_length=20, default="SENDING")
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ExternalProviderTracking(models.Model):
+    order = models.ForeignKey("shopify_staging.ShopifyOrderStaging", on_delete=models.PROTECT)
+    provider = models.CharField(max_length=12, choices=(("DREAMSHIP", "Dreamship"), ("PRINTWAY", "Printway")))
+    remote_id = models.CharField(max_length=42)
+    shipments = models.JSONField(default=list)
+    checked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "remote_id"], name="routing_unique_tracking_remote"),
+        ]
+
+
+class DreamshipDispatch(models.Model):
+    intent = models.OneToOneField(PilotDispatchIntent, on_delete=models.PROTECT)
+    state = models.CharField(max_length=20, default="SENDING")
+    remote_id = models.CharField(max_length=20, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)

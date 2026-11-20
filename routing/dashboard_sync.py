@@ -14,16 +14,16 @@ from .operations import MAX_STAGING_ORDERS
 BATCH_LIMIT = 5
 
 
-def sync_latest():
+def sync_latest(*, limit=100):
     # Shared existing command; dashboard mode never deletes historical lines.
     out = StringIO()
     try:
-        call_command("sync_shopify_recent", limit=100, save=True,
+        call_command("sync_shopify_recent", limit=limit, save=True,
                      preserve_history=True, stdout=out, stderr=out)
     except (CommandError, ProtectedError, IntegrityError):
         raise ShopifyFulfillmentReadError(
             "Không đồng bộ được Shopify; kiểm tra API hoặc dữ liệu lịch sử. Không gửi nhà in.")
-    return "Đã đọc tối đa 100 đơn Shopify gần nhất và cập nhật Staging. " + out.getvalue().strip()
+    return f"Đã đọc tối đa {limit} đơn Shopify gần nhất và cập nhật Staging. " + out.getvalue().strip()
 
 
 def refresh_pending():

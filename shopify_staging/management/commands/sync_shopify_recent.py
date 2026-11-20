@@ -36,14 +36,14 @@ class Command(BaseCommand):
     help = "Đồng bộ nhiều đơn Shopify gần đây về staging, mặc định chỉ xem trước."
 
     def add_arguments(self, parser):
-        parser.add_argument("--limit", type=int, default=20, help="1–100 đơn gần đây")
+        parser.add_argument("--limit", type=int, default=20, help="1–500 đơn Shopify gần đây")
         parser.add_argument("--save", action="store_true", help="Lưu SQLite staging, không lưu PII")
         parser.add_argument("--preserve-history", action="store_true", help="Bỏ qua đơn có dòng bị xóa, giữ lịch sử")
 
     def handle(self, *args, **opts):
         limit = opts["limit"]
-        if not 1 <= limit <= 100:
-            raise CommandError("--limit phải nằm trong 1–100.")
+        if not 1 <= limit <= 500:
+            raise CommandError("--limit phải nằm trong 1–500.")
         shop = os.getenv("SHOPIFY_SHOP", "").strip()
         client_id = os.getenv("SHOPIFY_CLIENT_ID", "").strip()
         client_secret = os.getenv("SHOPIFY_CLIENT_SECRET", "").strip()
@@ -71,6 +71,7 @@ class Command(BaseCommand):
             }
             orders = []
             cursor = None
+            seen_cursors = set()
             while len(orders) < limit:
                 n = min(25, limit - len(orders))
                 response = requests.post(
@@ -96,8 +97,9 @@ class Command(BaseCommand):
                 if not info.get("hasNextPage"):
                     break
                 new_cursor = info.get("endCursor")
-                if not new_cursor or new_cursor == cursor:
+                if not new_cursor or new_cursor in seen_cursors:
                     raise CommandError("Cursor phân trang không hợp lệ; dừng an toàn.")
+                seen_cursors.add(new_cursor)
                 cursor = new_cursor
         except (requests.RequestException, ValueError) as exc:
             raise CommandError("Lỗi kết nối Shopify hoặc định dạng JSON.") from exc
@@ -131,7 +133,8 @@ class Command(BaseCommand):
 
         saved_count = 0
         with transaction.atomic():
-            for order, lines in candidates:
+            # Staging queues sort by sync time; write the newest order last.
+            for order, lines in reversed(candidates):
                 if opts["preserve_history"]:
                     old = ShopifyOrderStaging.objects.select_for_update().filter(shopify_order_gid=order["id"]).first()
                     if old and old.lines.exclude(shopify_line_gid__in=[x["id"] for x in lines]).exists():

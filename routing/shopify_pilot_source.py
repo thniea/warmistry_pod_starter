@@ -53,7 +53,7 @@ def _exact_connection(value, name):
     return nodes
 
 
-def normalize_pilot_order(payload, line):
+def normalize_pilot_order(payload, line, *, allow_multiple_units=False, additional_lines=(), allow_other_lines=False):
     order = payload
     if (not isinstance(order, dict) or order.get("id") != line.order.shopify_order_gid
             or order.get("name") != line.order.order_name):
@@ -71,27 +71,37 @@ def normalize_pilot_order(payload, line):
                      or x.get("requestStatus") != "UNSUBMITTED" for x in fos):
         raise ProviderProbeError("Fulfillment Orders chưa ở trạng thái chưa gửi an toàn.")
     lines = _exact_connection(order.get("lineItems"), "dòng hàng")
-    matched = [x for x in lines if x.get("id") == line.shopify_line_gid]
-    if len(lines) != 1 or len(matched) != 1:
-        raise ProviderProbeError("Pilot yêu cầu Shopify chỉ có đúng một dòng khớp.")
-    row = matched[0]
-    if type(row.get("quantity")) is not int or type(row.get("currentQuantity")) is not int:
-        raise ProviderProbeError("Shopify không trả số lượng hợp lệ.")
-    if row["quantity"] != line.quantity or row["currentQuantity"] != line.quantity or line.quantity != 1:
-        raise ProviderProbeError("Pilot Printify chỉ hỗ trợ một sản phẩm, chưa bị sửa số lượng.")
-    attrs = row.get("customAttributes")
-    if not isinstance(attrs, list) or not all(isinstance(x, dict) for x in attrs):
-        raise ProviderProbeError("Shopify thiếu thuộc tính Teeinblue của dòng.")
-    def exactly(key):
-        values = [x.get("value") for x in attrs if x.get("key") == key]
-        return values[0] if len(values) == 1 else None
-    designs = [x.get("value") for x in attrs
-               if isinstance(x.get("key"), str) and x["key"].startswith("_tib_design_link")
-               and x.get("value")]
-    if (not line.customization_id or exactly("_customization_id") != line.customization_id
-            or not line.fulfilled_sku or exactly("_tib_fulfilled_sku") != line.fulfilled_sku
-            or designs != [line.design_url] or not line.design_url):
-        raise ProviderProbeError("Customization, SKU hoặc file in Shopify đã đổi/không duy nhất.")
+    expected_lines = (line, *additional_lines)
+    by_id = {row.get("id"): row for row in lines}
+    expected_ids = {expected.shopify_line_gid for expected in expected_lines}
+    if (
+        len(expected_ids) != len(expected_lines)
+        or len(by_id) != len(lines)
+        or not expected_ids.issubset(by_id)
+        or (not allow_other_lines and expected_ids != by_id.keys())
+    ):
+        raise ProviderProbeError("Các dòng Shopify hiện tại không khớp nhóm đã duyệt.")
+    for expected in expected_lines:
+        row = by_id[expected.shopify_line_gid]
+        if type(row.get("quantity")) is not int or type(row.get("currentQuantity")) is not int:
+            raise ProviderProbeError("Shopify không trả số lượng hợp lệ.")
+        if not (row["quantity"] == row["currentQuantity"] == expected.quantity > 0):
+            raise ProviderProbeError("Số lượng Shopify đã thay đổi hoặc không hợp lệ.")
+        if not allow_multiple_units and expected.quantity != 1:
+            raise ProviderProbeError("Pilot Printify chỉ hỗ trợ số lượng một.")
+        attrs = row.get("customAttributes")
+        if not isinstance(attrs, list) or not all(isinstance(x, dict) for x in attrs):
+            raise ProviderProbeError("Shopify thiếu thuộc tính Teeinblue của dòng.")
+        def exactly(key):
+            values = [x.get("value") for x in attrs if x.get("key") == key]
+            return values[0] if len(values) == 1 else None
+        designs = [x.get("value") for x in attrs
+                   if isinstance(x.get("key"), str) and x["key"].startswith("_tib_design_link")
+                   and x.get("value")]
+        if (not expected.customization_id or exactly("_customization_id") != expected.customization_id
+                or not expected.fulfilled_sku or exactly("_tib_fulfilled_sku") != expected.fulfilled_sku
+                or designs != [expected.design_url] or not expected.design_url):
+            raise ProviderProbeError("Customization, SKU hoặc file in Shopify đã đổi/không duy nhất.")
     address = order.get("shippingAddress")
     if not isinstance(address, dict):
         raise ProviderProbeError("Shopify không trả địa chỉ giao hàng; cần quyền dữ liệu khách phù hợp.")
@@ -130,7 +140,7 @@ def _json_response(response, label):
     return data
 
 
-def read_pilot_recipient(line):
+def read_pilot_recipient(line, *, allow_multiple_units=False, additional_lines=(), allow_other_lines=False):
     shop = os.getenv("SHOPIFY_SHOP", "").strip().lower()
     version = os.getenv("SHOPIFY_API_VERSION", "2026-10").strip()
     client = os.getenv("SHOPIFY_CLIENT_ID", "").strip()
@@ -161,4 +171,7 @@ def read_pilot_recipient(line):
         raise ProviderProbeError("Không đọc được Shopify an toàn; không gửi đơn.") from exc
     if result.get("errors") or not isinstance(result.get("data"), dict):
         raise ProviderProbeError("Shopify thiếu quyền đọc đơn, Fulfillment Orders hoặc dữ liệu giao hàng.")
-    return normalize_pilot_order(result["data"].get("order"), line)
+    return normalize_pilot_order(
+        result["data"].get("order"), line, allow_multiple_units=allow_multiple_units,
+        additional_lines=additional_lines, allow_other_lines=allow_other_lines,
+    )

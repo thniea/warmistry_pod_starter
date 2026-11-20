@@ -188,4 +188,27 @@ Tôi đã trực tiếp kiểm tra nhà in gốc; tôi hiểu đây là ghi nh�
 </form></fieldset>
 {% empty %}<p>Chưa có dòng hàng từ Shopify.</p>{% endfor %}
 </details>
+<section>
+<h2>Tracking Dreamship và Printway</h2>
+<p>Nhập mã đơn đã có tại nhà in để Warmistry đối chiếu và theo dõi vận chuyển.</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="integration_action" value="link_provider_tracking">
+<label for="tracking_provider">Nhà in</label>
+<select name="tracking_provider" id="tracking_provider" required>
+<option value="DREAMSHIP">Dreamship</option>
+<option value="PRINTWAY">Printway</option>
+</select>
+<label for="tracking_remote_id">Mã đơn tại nhà in</label>
+<input type="text" name="tracking_remote_id" id="tracking_remote_id" maxlength="42" required>
+<button type="submit">Liên kết và theo dõi</button>
+</form>
+{% for record in external_tracking %}
+<h3>{{ record.get_provider_display }} · {{ record.remote_id }}</h3>
+<ul>{% for shipment in record.shipments %}
+<li>{% if shipment.fulfillment_id %}Kiện Dreamship {{ shipment.fulfillment_id }} · {% endif %}{{ shipment.carrier }} · {{ shipment.number }}</li>
+{% empty %}<li>Nhà in chưa trả mã tracking.</li>{% endfor %}</ul>
+<p>Kiểm tra gần nhất {{ record.checked_at|date:"d/m/Y H:i" }}</p>
+{% empty %}<p>Chưa liên kết đơn Dreamship hoặc Printway.</p>
+{% endfor %}
+</section>
 </div></main></body></html>

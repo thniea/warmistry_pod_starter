@@ -1,4 +1,4 @@
-# Warmistry POD: one safe local command for all QA gates and read-only audit.
+﻿# Warmistry POD: one safe local command for all QA gates and read-only audit.
 # Run from any directory: powershell -ExecutionPolicy Bypass -File .\scripts\verify_and_start.ps1
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -6,6 +6,9 @@ Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
 $python = Join-Path $root ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) {
+    $python = Join-Path (Split-Path $root -Parent) ".venv\Scripts\python.exe"
+}
 if (-not (Test-Path $python)) {
     $python = "python"
     if (-not (Get-Command $python -ErrorAction SilentlyContinue)) {
@@ -44,4 +47,13 @@ Invoke-Django -Parameters @("pilot_audit")
 Write-Host "Audit CSV (no PII): $report" -ForegroundColor Green
 Write-Host "Starting local Django at http://127.0.0.1:8000/routing/" -ForegroundColor Green
 Write-Host "No Shopify/provider production API writes are executed." -ForegroundColor Yellow
-& $python manage.py runserver
+$syncWorker = Start-Process -FilePath $python -ArgumentList @(
+    "-u", "manage.py", "watch_shopify_orders"
+) -WorkingDirectory $root -WindowStyle Hidden -PassThru
+try {
+    & $python manage.py runserver
+} finally {
+    if (-not $syncWorker.HasExited) {
+        & taskkill.exe /PID $syncWorker.Id /T /F | Out-Null
+    }
+}
