@@ -1,0 +1,32 @@
+{% extends "routing/coursework_base.html" %}
+{% block title %}{{ order.order_number }} · WARMISTRY{% endblock %}
+{% block content %}
+<div class="hero">
+  <p><a href="{% url 'routing:coursework' %}#orders">← Đơn POD</a></p>
+  <h1>Đơn {{ order.order_number }}</h1>
+  <p class="muted">Shopify · {{ order.order_status }} · {{ order.financial_status }} · {{ order.total_amount }} {{ order.currency_code }}</p>
+</div>
+<section aria-labelledby="items-heading">
+  <h2 id="items-heading">Sản phẩm và thiết kế</h2>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">Dòng sản phẩm</th><th scope="col">Mã sản phẩm</th><th scope="col">Thiết kế</th></tr></thead>
+    <tbody>
+    {% for item, line in items %}
+      <tr>
+        <td>{{ item.product_name }} × {{ item.quantity }}<br><span class="muted">{{ line.variant_title|default:item.variant_label }}</span></td>
+        <td>Shopify: {{ line.shopify_sku|default:"—" }}<br>Teeinblue: {{ line.fulfilled_sku|default:"—" }}</td>
+        <td>{% if item.design.confirmed and item.design.file_valid %}<span class="tag">Đã xác nhận</span>{% elif item.design.file_url %}<span class="tag">Chờ duyệt file</span>{% else %}<span class="tag">Chờ file in</span>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="3">Đơn chưa có dòng sản phẩm.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if source %}
+  <div class="row" style="margin-top:16px">
+    <a class="button secondary" href="{% url 'routing:staging_review' source.pk %}">Đối soát staging</a>
+    <a class="button" href="{% url 'routing:artwork_review' source.pk %}">Mở kiểm tra thiết kế</a>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

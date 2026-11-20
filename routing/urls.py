@@ -10,6 +10,7 @@ urlpatterns = [
     path("coursework/login/", LoginView.as_view(template_name="routing/coursework_login.html", next_page="routing:coursework_entry"), name="coursework_login"),
     path("coursework/logout/", LogoutView.as_view(next_page="routing:coursework_login"), name="coursework_logout"),
     path("coursework/start/", coursework_views.entry, name="coursework_entry"),
+    path("coursework/imported/<int:order_id>/", coursework_views.imported_order, name="coursework_imported"),
     path("coursework/order/<int:order_id>/", coursework_views.order_detail, name="coursework_order"),
     path("coursework/workshop/", coursework_views.portal, name="coursework_workshop"),
     path("coursework/workshop/<int:fulfillment_id>/", coursework_views.portal, name="coursework_workshop_order"),

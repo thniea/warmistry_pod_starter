@@ -14,8 +14,8 @@ from django.core.management import call_command
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from pod.models import CustomerOrder, EmailLog, ShipmentTracking, Workshop
-from shopify_staging.models import ShopifyOrderStaging
+from pod.models import CustomerOrder, EmailLog, OrderItem, OrderItemDesign, ProductCategory, ShipmentTracking, Workshop
+from shopify_staging.models import ShopifyLineStaging, ShopifyOrderStaging
 from .coursework import GROUP_PREFIX, WORKSHOPS, choices, dispatch, review
 from .coursework_email import notify
 from .demo_intake import fixture_status, import_fixture
@@ -31,6 +31,33 @@ class CourseworkTests(TestCase):
         cls.b = get_user_model().objects.create_user("uat-b")
         for user, code in zip((cls.a, cls.b), WORKSHOPS):
             user.groups.add(Group.objects.create(name=GROUP_PREFIX + code))
+
+    def test_imported_shopify_order_is_visible_to_staff_for_review(self):
+        gid = "gid://shopify/Order/1001"
+        line_gid = "gid://shopify/LineItem/11"
+        staging = ShopifyOrderStaging.objects.create(shopify_order_gid=gid, order_name="#1001")
+        ShopifyLineStaging.objects.create(
+            order=staging, shopify_line_gid=line_gid, product_title="Cốc cá nhân hóa",
+            quantity=1, shopify_sku="war_demo", fulfilled_sku="5257", variant_title="White / 11oz",
+        )
+        order = CustomerOrder.objects.create(
+            order_number="#1001", shopify_order_gid=gid, customer_name="Demo",
+            customer_email="demo@example.invalid", shipping_address="Địa chỉ thử nghiệm",
+            total_amount=25, order_status="Imported_Review",
+        )
+        item = OrderItem.objects.create(
+            order=order, shopify_line_item_gid=line_gid, product_name="Cốc cá nhân hóa",
+            category=ProductCategory.objects.first(), quantity=1, unit_price=25,
+        )
+        OrderItemDesign.objects.create(item=item, file_url="https://example.invalid/print.png")
+        detail = reverse("routing:coursework_imported", args=[order.pk])
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse("routing:coursework")), detail)
+        self.assertContains(self.client.get(detail), "5257")
+        self.assertContains(self.client.get(detail), "Chờ duyệt file")
+        self.assertEqual(self.client.post(detail).status_code, 405)
+        self.client.force_login(self.a)
+        self.assertEqual(self.client.get(detail).status_code, 403)
 
     def stage_ready(self):
         call_command("seed_coursework", ready=True, verbosity=0)

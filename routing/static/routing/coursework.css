@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light;
+  --page: #f6f4f9;
+  --ink: #20192f;
+  --muted: #655b74;
+  --surface: #fff;
+  --line: #e4deec;
+  --brand: #5836a0;
+  --soft: #eee7f9;
+  color: var(--ink);
+  background: var(--page);
+  font: 16px/1.55 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #4b288f; text-underline-offset: .22em; }
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline: 3px solid #9877d5; outline-offset: 3px; }
+.topbar { color: white; background: #261a3a; border-bottom: 1px solid #46345f; }
+.topbar nav { max-width: 1240px; margin: auto; padding: 14px 28px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.brand { display: flex; gap: 10px; align-items: center; color: white; text-decoration: none; font-weight: 750; letter-spacing: .075em; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; letter-spacing: 0; color: #2a174a; background: #d7c4fa; }
+.nav-links { display: flex; flex-wrap: wrap; gap: 18px; }
+.nav-links a { color: #f1eafa; text-decoration: none; font-size: .91rem; }
+.nav-links a:hover { text-decoration: underline; }
+.topbar form { margin-left: auto; }
+main { max-width: 1240px; margin: auto; padding: 32px 28px 56px; }
+.hero { padding: clamp(24px,4vw,44px); border-radius: 20px; color: #fff; background: linear-gradient(105deg,#302049,#554077); margin-bottom: 24px; }
+.hero .muted { color: #e4d9f5; }
+.hero p:last-child { margin-bottom: 0; }
+.hero a { color: white; }
+h1,h2,h3 { line-height: 1.2; overflow-wrap: anywhere; }
+h1 { font-size: clamp(2rem,5vw,3.1rem); letter-spacing: -.045em; margin: 0 0 10px; }
+h2 { font-size: 1.25rem; margin: 0 0 12px; }
+h3 { font-size: 1.03rem; margin: 0 0 8px; }
+p { margin: 0 0 12px; }
+.panel, section, .message { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; margin: 18px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)); gap: 14px; }
+.stats { border: 1px solid var(--line); background: white; border-radius: 14px; padding: 16px 18px; color: var(--muted); }
+.stats strong { display: block; color: var(--brand); font-size: 2rem; line-height: 1.1; margin-bottom: 6px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.form-row { align-items: end; }
+label { display: block; font-weight: 600; font-size: .9rem; }
+input,select,button,.button { font: inherit; max-width: 100%; padding: 8px 13px; border: 1px solid #bdb0ce; border-radius: 8px; }
+input:not([type=hidden]),select { display: block; margin-top: 4px; background: white; color: var(--ink); }
+button,.button { cursor: pointer; display: inline-block; text-decoration: none; background: var(--brand); border-color: var(--brand); color: white; font-weight: 650; }
+button:hover,.button:hover { background: #45247f; }
+button.secondary,.button.secondary { color: #42286b; border-color: #d9cde9; background: #fff; }
+button.secondary:hover,.button.secondary:hover { background: var(--soft); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.muted { color: var(--muted); }
+.message { border-color: #87a498; }
+.message.error { border-color: #b36254; }
+.item { padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.item:first-of-type { margin-top: 12px; }
+.item form { margin-top: 10px; }
+.tag { display: inline-block; font-size: .76rem; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--soft); color: #4b288f; }
+.preview { width: min(220px,100%); height: auto; border-radius: 8px; }
+.login { max-width: 500px; margin: 6vh auto; }
+summary { cursor: pointer; font-weight: 650; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th,td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .83rem; color: var(--muted); }
+td { overflow-wrap: anywhere; }
+.status-list { padding-left: 20px; }
+.rail { margin: 0 0 18px; }
+@media (max-width: 640px) {
+  .topbar nav,main { padding-left: 14px; padding-right: 14px; }
+  .topbar nav { gap: 12px; }
+  section,.panel { padding: 16px; }
+  .form-row label,.form-row input,.form-row select { width: 100%; }
+  .nav-links { gap: 10px; }
+}

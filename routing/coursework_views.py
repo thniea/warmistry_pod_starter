@@ -9,7 +9,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
-from pod.models import EmailLog
+from pod.models import CustomerOrder, EmailLog, FulfillmentOrder
 from shopify_staging.models import ShopifyOrderStaging
 from . import coursework as flow
 from .coursework_email import notify
@@ -48,14 +48,35 @@ def dashboard(request):
         return redirect("routing:coursework")
     orders = flow.demo_orders()
     query = request.GET.get("q", "").strip()[:60]
+    imported = CustomerOrder.objects.exclude(shopify_order_gid__isnull=True).exclude(shopify_order_gid="")
+    shopify_rows = ShopifyOrderStaging.objects.filter(shopify_order_gid__startswith="gid://shopify/Order/")
+    if query:
+        imported = imported.filter(order_number__icontains=query)
+        shopify_rows = shopify_rows.filter(order_name__icontains=query)
     rows = staging.filter(order_name__icontains=query) if query else staging
     return render(request, "routing/coursework.html", {
+        "shopify_rows": shopify_rows.order_by("-pk")[:30],
+        "imported_orders": imported.order_by("-pk")[:30],
+        "active_fulfillments": FulfillmentOrder.objects.filter(order__in=orders).exclude(
+            production_status="SIM_SHIPPED",
+        ).count(),
         "staging": [(row, fixture_status(row)) for row in rows],
         "orders": orders.filter(order_number__icontains=query) if query else orders,
         "order_count": orders.count(),
         "waiting": sum(fixture_status(row) == "WAITING_DESIGN" for row in staging),
         "closed": orders.filter(order_status="SIM_CLOSED").count(),
     })
+
+
+@staff_only
+@require_http_methods(["GET"])
+def imported_order(request, order_id):
+    imported = CustomerOrder.objects.exclude(shopify_order_gid__isnull=True).exclude(shopify_order_gid="")
+    order = get_object_or_404(imported, pk=order_id)
+    source = ShopifyOrderStaging.objects.filter(shopify_order_gid=order.shopify_order_gid).first()
+    source_lines = {line.shopify_line_gid: line for line in source.lines.all()} if source else {}
+    items = [(item, source_lines.get(item.shopify_line_item_gid)) for item in order.items.select_related("design")]
+    return render(request, "routing/coursework_imported.html", {"order": order, "source": source, "items": items})
 
 
 @staff_only
