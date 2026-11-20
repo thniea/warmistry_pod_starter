@@ -18,12 +18,15 @@ query ($search: String!) {
     nodes {
       id
       name
+      test
       displayFinancialStatus
       displayFulfillmentStatus
       lineItems(first: 100) {
         nodes {
           id
           title
+          sku
+          variantTitle
           quantity
           customAttributes { key value }
         }
@@ -40,6 +43,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--order', required=True, help='Mã đơn, ví dụ WIT1001')
+        parser.add_argument('--test-only', action='store_true', help='Chỉ đồng bộ đơn Shopify được đánh dấu test')
         parser.add_argument('--save', action='store_true', help='Cho phép lưu bản sao vào database Django')
 
     def handle(self, *args, **opts):
@@ -84,6 +88,8 @@ class Command(BaseCommand):
         if len(matches) != 1:
             raise CommandError(f'Tìm thấy {len(matches)} đơn trùng chính xác mã {requested}; không lưu để tránh nhầm.')
         order = matches[0]
+        if opts['test_only'] and order.get('test') is not True:
+            raise CommandError('Shopify không đánh dấu đơn này là test. Không lưu.')
         items = order.get('lineItems') or {}
         if (items.get('pageInfo') or {}).get('hasNextPage'):
             raise CommandError('Đơn có trên 100 dòng; chưa hỗ trợ phân trang, không lưu một phần dữ liệu.')
@@ -123,6 +129,8 @@ class Command(BaseCommand):
                         'product_title': line.get('title', ''),
                         'quantity': line.get('quantity') or 0,
                         'customization_id': attrs.get('_customization_id', ''),
+                        'shopify_sku': line.get('sku') or '',
+                        'variant_title': line.get('variantTitle') or '',
                         'fulfilled_sku': attrs.get('_tib_fulfilled_sku', ''),
                         'customization_image_url': attrs.get('_customization_image', ''),
                         'design_url': design_url,
