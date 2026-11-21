@@ -5,6 +5,8 @@ databases:
     databaseName: warmistry_ops
     user: warmistry
     plan: basic-256mb
+    diskSizeGB: 1
+    storageAutoscalingEnabled: false
 services:
   - type: web
     name: warmistry-ops
