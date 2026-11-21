@@ -42,6 +42,25 @@ class DashboardRefreshTests(TestCase):
         self.assertFalse(ProviderDispatchAttempt.objects.exists())
 
     @patch("shopify_staging.snapshot_service.get_fulfillment_snapshot")
+    def test_status_refresh_preserves_order_sync_time_and_queue_order(self, get):
+        old_sync = timezone.now() - timedelta(days=2)
+        ShopifyOrderStaging.objects.filter(pk=self.order.pk).update(last_synced_at=old_sync)
+        self.order.refresh_from_db()
+        newer = ShopifyOrderStaging.objects.create(
+            shopify_order_gid="gid://shopify/Order/999",
+            order_name="#TEST999", financial_status="PAID",
+            fulfillment_status="UNFULFILLED",
+        )
+        get.return_value = info(self.order.order_name)
+        read_and_save_snapshot(self.order)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.last_synced_at, old_sync)
+        self.assertEqual(self.order.fulfillment_status, "FULFILLED")
+        self.assertGreater(self.order.fulfillment_snapshot.checked_at, old_sync)
+        newest = ShopifyOrderStaging.objects.order_by("-last_synced_at", "-pk").first()
+        self.assertEqual(newest.pk, newer.pk)
+
+    @patch("shopify_staging.snapshot_service.get_fulfillment_snapshot")
     def test_wrong_name_never_saved(self,get):
         get.return_value=info("#OTHER")
         with self.assertRaises(ShopifyFulfillmentReadError):

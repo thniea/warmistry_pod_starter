@@ -30,5 +30,8 @@ def save_snapshot(order, info):
         })
         locked.financial_status = info["financial_status"]
         locked.fulfillment_status = info["fulfillment_status"]
-        locked.save(update_fields=["financial_status", "fulfillment_status", "last_synced_at"])
+        # A fulfillment-only read does not refresh line items or artwork metadata.
+        # Keep the staging sync timestamp and the recent-order queue ordering intact.
+        # ShopifyFulfillmentSnapshot.checked_at records the separate status check.
+        locked.save(update_fields=["financial_status", "fulfillment_status"])
     return info
