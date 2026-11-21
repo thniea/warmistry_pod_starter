@@ -24,7 +24,9 @@ class FakeShopify:
         raise ValueError('Unexpected GraphQL query')
 
 def test_read_only_preflight(auth):
-    client, csrf = auth
+    client, _ = auth
+    import re
+    csrf = re.search(r'name="csrf" value="([^"]+)"',client.get('/integrations').text).group(1)
     fake = FakeShopify()
     with patch('app.main.Shopify', return_value=fake):
         r = client.post('/integrations/check-shopify',data={'csrf':csrf},follow_redirects=False)
@@ -45,7 +47,9 @@ def test_read_only_preflight_requires_csrf(auth):
     assert not fake.queries
 
 def test_read_only_preflight_rejects_wrong_shop(auth):
-    client, csrf = auth
+    client, _ = auth
+    import re
+    csrf = re.search(r'name="csrf" value="([^"]+)"',client.get('/integrations').text).group(1)
     fake = FakeShopify()
     fake.graph = lambda query: {'shop':{'myshopifyDomain':'unexpected.myshopify.com'}}
     with patch('app.main.Shopify', return_value=fake):
