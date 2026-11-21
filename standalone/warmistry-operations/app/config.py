@@ -32,7 +32,7 @@ settings = Settings()
 
 def check_production() -> None:
     if settings.environment == 'production':
-        if not settings.secret_key or len(settings.secret_key)<48:
-            raise RuntimeError('SESSION_SECRET >= 48 random characters is required in production')
+        if not settings.secret_key or len(settings.secret_key)<32:
+            raise RuntimeError('SESSION_SECRET >= 32 random characters is required in production')
         if not settings.public_url.startswith('https://'):
             raise RuntimeError('PUBLIC_URL must use HTTPS in production')
