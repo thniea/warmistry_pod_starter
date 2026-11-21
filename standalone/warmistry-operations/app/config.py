@@ -9,7 +9,7 @@ class Settings:
     secret_key: str = os.getenv('SESSION_SECRET','')
     admin_email: str = os.getenv('ADMIN_EMAIL','')
     admin_password_hash: str = os.getenv('ADMIN_PASSWORD_HASH','')
-    public_url: str = os.getenv('PUBLIC_URL','http://localhost:8000').rstrip('/')
+    public_url: str = (os.getenv('PUBLIC_URL') or os.getenv('RENDER_EXTERNAL_URL','http://localhost:8000')).rstrip('/')
     shop_domain: str = os.getenv('SHOPIFY_SHOP_DOMAIN','')
     shopify_client_id: str = os.getenv('SHOPIFY_CLIENT_ID','')
     shopify_client_secret: str = os.getenv('SHOPIFY_CLIENT_SECRET','')
@@ -34,7 +34,5 @@ def check_production() -> None:
     if settings.environment == 'production':
         if not settings.secret_key or len(settings.secret_key)<48:
             raise RuntimeError('SESSION_SECRET >= 48 random characters is required in production')
-        if not settings.admin_email or not settings.admin_password_hash:
-            raise RuntimeError('ADMIN_EMAIL and ADMIN_PASSWORD_HASH are required in production')
         if not settings.public_url.startswith('https://'):
             raise RuntimeError('PUBLIC_URL must use HTTPS in production')
