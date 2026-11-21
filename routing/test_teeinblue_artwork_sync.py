@@ -93,6 +93,27 @@ class TeeinblueArtworkSyncTests(TestCase):
         self.assertEqual(rows[1]["match"], "AMBIGUOUS")
         self.assertEqual(rows[1]["remote_line_id"], "")
 
+    def test_unmatched_integer_customization_diagnostics_do_not_match_or_persist(self):
+        data = dict(ORDER, line_items=[
+            dict(ORDER["line_items"][0], customization_id=83502225,
+                 sku="SHOP-ONE", design_url="https://example.test/PRIVATE-UNMATCHED.png"),
+            ORDER["line_items"][1],
+        ])
+        self.first.shopify_sku = "SHOP-ONE"
+        self.first.save(update_fields=["shopify_sku"])
+        result = self.run_sync(data, persist=True)
+        self.assertEqual(result["rows"][0]["match"], "NOT_FOUND")
+        self.assertEqual(result["rows"][0]["sku_status"], "NOT_CHECKED")
+        self.assertEqual(result["unmatched_remote_count"], 1)
+        self.assertEqual(result["unmatched_remote_lines"], [{
+            "line_id": "50", "customization_id": "83502225",
+            "customization_type": "integer", "sku": "SHOP-ONE", "quantity": 1,
+        }])
+        snapshot = TeeinblueArtworkSnapshot.objects.get(order=self.order)
+        self.assertNotIn("83502225", str(snapshot.rows))
+        self.assertNotIn("PRIVATE-UNMATCHED", str(result))
+        self.assertFalse(assess_pilot_gates(self.first)["can_send"])
+
     def test_local_duplicate_or_remote_duplicate_line_id_is_ambiguous(self):
         self.second.customization_id = "CUST-ONE"
         self.second.save()
