@@ -17,7 +17,7 @@ from .db import SessionLocal,initialize
 from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature
 from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
-from .shopify import sync_orders,fetch_teeinblue_order,ShopifyError
+from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .providers import normalize_shipments,ProviderError
 
 log=logging.getLogger(__name__)
@@ -248,6 +248,25 @@ def integrations(request:Request,u:User=Depends(require_admin)):
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
             'dreamship':bool(settings.dreamship_token)}
     return render(request,'integrations.html',{'states':states},u)
+
+@app.post('/integrations/check-shopify')
+def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
+    """Read-only preflight: validate store identity and read scopes without importing orders."""
+    guard(request,csrf)
+    s=Shopify()
+    try:
+        store=(s.graph('query { shop { name myshopifyDomain } }').get('shop') or {})
+        if str(store.get('myshopifyDomain') or '').lower()!=settings.shop_domain.lower():
+            raise ShopifyError('Shopify trả về store không trùng domain đã cấu hình.')
+        s.graph('query { orders(first:1,query:"status:any") { nodes { id } } }')
+        s.graph('query { customers(first:1) { nodes { id } } }')
+        return redirect('/integrations','Đã kiểm tra kết nối Shopify và quyền đọc đơn, khách hàng. Chưa nhập đơn nào.')
+    except Exception as e:
+        log.warning('Shopify read-only preflight failed: %s',type(e).__name__)
+        message=str(e)[:180] if isinstance(e,ShopifyError) else 'Không thể xác minh kết nối; kiểm tra Render Logs.'
+        return redirect('/integrations','Kết nối Shopify chưa đạt: '+message)
+    finally:
+        s.http.close()
 
 @app.post('/integrations/sync')
 def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
