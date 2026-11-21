@@ -7,6 +7,7 @@ databases:
     plan: basic-256mb
     diskSizeGB: 1
     storageAutoscalingEnabled: false
+    ipAllowList: []
 services:
   - type: web
     name: warmistry-ops
