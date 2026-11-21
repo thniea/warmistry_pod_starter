@@ -1,0 +1,119 @@
+from __future__ import annotations
+from datetime import datetime, timezone
+from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Text, UniqueConstraint, Index
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .db import Base
+
+def utcnow(): return datetime.now(timezone.utc)
+class User(Base):
+    __tablename__='users'
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    email: Mapped[str]=mapped_column(String(254),unique=True,index=True)
+    name: Mapped[str]=mapped_column(String(150),default='')
+    password_hash: Mapped[str]=mapped_column(Text)
+    role: Mapped[str]=mapped_column(String(20),default='staff')
+    active: Mapped[bool]=mapped_column(Boolean,default=True)
+class Customer(Base):
+    __tablename__='customers'
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    shopify_id: Mapped[str|None]=mapped_column(String(120),unique=True,nullable=True)
+    email: Mapped[str]=mapped_column(String(254),default='',index=True)
+    name: Mapped[str]=mapped_column(String(200),default='')
+    phone: Mapped[str]=mapped_column(String(100),default='')
+    address_json: Mapped[str]=mapped_column(Text,default='{}')
+    notes: Mapped[str]=mapped_column(Text,default='')
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+class Order(Base):
+    __tablename__='orders'
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    shopify_id: Mapped[str]=mapped_column(String(120),unique=True,index=True)
+    name: Mapped[str]=mapped_column(String(80))
+    customer_id: Mapped[int|None]=mapped_column(ForeignKey('customers.id'),nullable=True)
+    customer_name: Mapped[str]=mapped_column(String(200),default='')
+    customer_email: Mapped[str]=mapped_column(String(254),default='')
+    payment: Mapped[str]=mapped_column(String(50),default='PENDING')
+    fulfillment: Mapped[str]=mapped_column(String(50),default='UNFULFILLED')
+    amount: Mapped[str]=mapped_column(String(50),default='0')
+    currency: Mapped[str]=mapped_column(String(5),default='USD')
+    shipping_json: Mapped[str]=mapped_column(Text,default='{}')
+    attrs_json: Mapped[str]=mapped_column(Text,default='[]')
+    note: Mapped[str]=mapped_column(Text,default='')
+    internal_note: Mapped[str]=mapped_column(Text,default='')
+    cancelled: Mapped[bool]=mapped_column(Boolean,default=False)
+    source_updated: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+    items: Mapped[list[Item]]=relationship('Item',back_populates='order',cascade='all,delete-orphan',order_by='Item.id')
+    jobs: Mapped[list[Job]]=relationship('Job',back_populates='order',cascade='all,delete-orphan',order_by='Job.id')
+class Item(Base):
+    __tablename__='order_items'
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    order_id: Mapped[int]=mapped_column(ForeignKey('orders.id'),index=True)
+    shopify_id: Mapped[str]=mapped_column(String(160),unique=True)
+    title: Mapped[str]=mapped_column(String(500),default='')
+    sku: Mapped[str]=mapped_column(String(250),default='')
+    variant: Mapped[str]=mapped_column(String(250),default='')
+    quantity: Mapped[int]=mapped_column(Integer,default=1)
+    remaining: Mapped[int]=mapped_column(Integer,default=1)
+    properties_json: Mapped[str]=mapped_column(Text,default='[]')
+    designs_json: Mapped[str]=mapped_column(Text,default='[]')
+    preview_url: Mapped[str]=mapped_column(Text,default='')
+    provider_hint: Mapped[str]=mapped_column(String(100),default='')
+    provider: Mapped[str]=mapped_column(String(30),default='')
+    catalog_id: Mapped[str]=mapped_column(String(150),default='')
+    product_id: Mapped[str]=mapped_column(String(150),default='')
+    variant_id: Mapped[str]=mapped_column(String(150),default='')
+    blueprint_id: Mapped[str]=mapped_column(String(150),default='')
+    print_provider_id: Mapped[str]=mapped_column(String(150),default='')
+    printarea_key: Mapped[str]=mapped_column(String(80),default='front')
+    maker_location: Mapped[str]=mapped_column(String(80),default='')
+    product_location: Mapped[str]=mapped_column(String(80),default='')
+    reviewed: Mapped[bool]=mapped_column(Boolean,default=False)
+    review_signature: Mapped[str]=mapped_column(String(64),default='')
+    reviewed_by: Mapped[int|None]=mapped_column(ForeignKey('users.id'),nullable=True)
+    order: Mapped[Order]=relationship('Order',back_populates='items')
+class Mapping(Base):
+    __tablename__='mappings'
+    sku: Mapped[str]=mapped_column(String(250),primary_key=True)
+    provider: Mapped[str]=mapped_column(String(30))
+    catalog_id: Mapped[str]=mapped_column(String(150),default='')
+    product_id: Mapped[str]=mapped_column(String(150),default='')
+    variant_id: Mapped[str]=mapped_column(String(150),default='')
+    blueprint_id: Mapped[str]=mapped_column(String(150),default='')
+    print_provider_id: Mapped[str]=mapped_column(String(150),default='')
+    printarea_key: Mapped[str]=mapped_column(String(80),default='front')
+    maker_location: Mapped[str]=mapped_column(String(80),default='')
+    product_location: Mapped[str]=mapped_column(String(80),default='')
+class Job(Base):
+    __tablename__='jobs'
+    __table_args__=(UniqueConstraint('order_id','provider',name='uq_order_provider'),Index('ix_jobs_status','status'))
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    order_id: Mapped[int]=mapped_column(ForeignKey('orders.id'))
+    provider: Mapped[str]=mapped_column(String(30))
+    status: Mapped[str]=mapped_column(String(30),default='ready')
+    external_ref: Mapped[str]=mapped_column(String(100),unique=True,index=True)
+    remote_id: Mapped[str]=mapped_column(String(200),default='')
+    submitted_snapshot: Mapped[str]=mapped_column(Text,default='')
+    raw_status: Mapped[str]=mapped_column(String(100),default='')
+    tracking_json: Mapped[str]=mapped_column(Text,default='[]')
+    needs_attention: Mapped[bool]=mapped_column(Boolean,default=False)
+    last_error: Mapped[str]=mapped_column(Text,default='')
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+    order: Mapped[Order]=relationship('Order',back_populates='jobs')
+class Event(Base):
+    __tablename__='events'
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    key: Mapped[str]=mapped_column(String(200),unique=True,index=True)
+    source: Mapped[str]=mapped_column(String(40))
+    received_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+class Activity(Base):
+    __tablename__='activities'
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    order_id: Mapped[int|None]=mapped_column(ForeignKey('orders.id'),nullable=True)
+    actor: Mapped[str]=mapped_column(String(100),default='system')
+    event: Mapped[str]=mapped_column(String(80))
+    detail: Mapped[str]=mapped_column(Text,default='')
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+class State(Base):
+    __tablename__='states'
+    key: Mapped[str]=mapped_column(String(100),primary_key=True)
+    value: Mapped[str]=mapped_column(Text,default='')

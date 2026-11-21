@@ -1,0 +1,359 @@
+from __future__ import annotations
+import base64,hashlib,hmac,os,re,secrets,json,logging
+from datetime import datetime,timezone
+from pathlib import Path
+from typing import Annotated
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError,VerificationError
+from fastapi import FastAPI,Request,Form,HTTPException,Depends
+from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+from sqlalchemy import select,func
+from starlette.middleware.sessions import SessionMiddleware
+from .config import settings,check_production
+from .db import SessionLocal,initialize
+from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State
+from .ingestion import obj,j,record_order,enrich_teeinblue,signature
+from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
+from .shopify import sync_orders,fetch_teeinblue_order,ShopifyError
+from .providers import normalize_shipments,ProviderError
+
+log=logging.getLogger(__name__)
+app=FastAPI(title='Warmistry Operations',docs_url=None,redoc_url=None,openapi_url=None)
+check_production()
+app.add_middleware(SessionMiddleware,secret_key=settings.secret_key or secrets.token_urlsafe(64),
+                   session_cookie='wm_session',max_age=60*60*8,same_site='lax',https_only=settings.environment=='production')
+root=Path(__file__).resolve().parent
+app.mount('/static',StaticFiles(directory=root/'static'),name='static')
+templates=Jinja2Templates(directory=str(root/'templates'))
+ph=PasswordHasher()
+
+@app.on_event('startup')
+def startup():
+    initialize()
+    if settings.admin_email and settings.admin_password_hash:
+        with SessionLocal.begin() as db:
+            u=db.scalar(select(User).where(User.email==settings.admin_email.lower()))
+            if not u:db.add(User(email=settings.admin_email.lower(),name='Admin',password_hash=settings.admin_password_hash,role='admin'))
+
+@app.middleware('http')
+async def security_headers(request:Request,call_next):
+    response=await call_next(request)
+    response.headers['X-Content-Type-Options']='nosniff'
+    response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
+    response.headers['Cache-Control']='no-store'
+    response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
+    response.headers['X-Frame-Options']='DENY'
+    if settings.environment=='production':response.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains'
+    return response
+
+def redirect(to,notice=None):
+    if notice:
+        from urllib.parse import quote
+        to+=(('&' if '?' in to else '?')+'notice='+quote(notice[:250]))
+    return RedirectResponse(to,status_code=303)
+
+def get_db():
+    with SessionLocal() as db:yield db
+
+def current_user(request:Request,db:Session=Depends(get_db)):
+    uid=request.session.get('uid')
+    if not isinstance(uid,int):return None
+    user=db.get(User,uid)
+    return user if user and user.active else None
+
+def require_user(u:User|None=Depends(current_user)):
+    if not u:raise HTTPException(status_code=401,detail='Sign in required')
+    return u
+
+def require_admin(u:User=Depends(require_user)):
+    if u.role!='admin':raise HTTPException(status_code=403,detail='Admin required')
+    return u
+
+def csrf_token(request:Request):
+    if 'csrf' not in request.session:request.session['csrf']=secrets.token_urlsafe(32)
+    return request.session['csrf']
+
+def guard(request:Request,csrf:str=Form('')):
+    origin=request.headers.get('Origin')
+    if origin and origin!=(settings.public_url if settings.environment=='production' else str(request.base_url).rstrip('/')):
+        # Reverse proxies must set trusted forwarded origin; never accept cross-site form POST.
+        raise HTTPException(status_code=403,detail='Cross-origin form refused')
+    if not csrf or not hmac.compare_digest(str(request.session.get('csrf','')),csrf):
+        raise HTTPException(status_code=403,detail='CSRF verification failed')
+    return True
+
+def render(request:Request,name:str,context:dict,u=None,status_code=200):
+    return templates.TemplateResponse(request,name,{
+        'user':u,'csrf':csrf_token(request),'notice':request.query_params.get('notice',''),
+        'test_mode':settings.provider_test_mode,'config':settings,'obj':obj,**context},status_code=status_code)
+
+@app.get('/healthz')
+def healthz():return {'status':'ok','service':'warmistry-operations'}
+
+@app.get('/login',response_class=HTMLResponse)
+def login_get(request:Request,u=Depends(current_user)):
+    if u:return redirect('/')
+    return render(request,'login.html',{'error':''})
+
+@app.post('/login')
+def login_post(request:Request,email:str=Form(''),password:str=Form(''),csrf:str=Form(''),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    normalized_email=email.strip().lower()
+    limiter_key='login:'+hashlib.sha256((normalized_email+':'+(request.client.host if request.client else '')).encode()).hexdigest()
+    attempt=db.get(State,limiter_key)
+    now=datetime.now(timezone.utc).timestamp()
+    try:record=json.loads(attempt.value) if attempt else {'count':0,'start':now}
+    except ValueError:record={'count':0,'start':now}
+    if now-record.get('start',now)>900:record={'count':0,'start':now}
+    if record.get('count',0)>=5:return render(request,'login.html',{'error':'Tạm khóa đăng nhập trong 15 phút do nhập sai nhiều lần.'},status_code=429)
+    user=db.scalar(select(User).where(User.email==normalized_email,User.active.is_(True)))
+    success=False
+    if user:
+        try:success=ph.verify(user.password_hash,password)
+        except (VerifyMismatchError,VerificationError,ValueError):pass
+    if not success:
+        if not attempt:db.add(State(key=limiter_key,value=json.dumps({'count':record['count']+1,'start':record['start']})))
+        else:attempt.value=json.dumps({'count':record['count']+1,'start':record['start']})
+        db.commit()
+        return render(request,'login.html',{'error':'Email hoặc mật khẩu không đúng.'},status_code=401)
+    if attempt:db.delete(attempt);db.commit()
+    request.session.clear();request.session['uid']=user.id;csrf_token(request)
+    return redirect('/')
+
+@app.post('/logout')
+def logout(request:Request,_=Depends(guard)):
+    request.session.clear();return redirect('/login')
+
+@app.get('/',response_class=HTMLResponse)
+def dashboard(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    orders=db.scalar(select(func.count()).select_from(Order)) or 0
+    customers=db.scalar(select(func.count()).select_from(Customer)) or 0
+    needing=db.scalar(select(func.count()).select_from(Item).where(Item.reviewed.is_(False),Item.remaining>0)) or 0
+    in_progress=db.scalar(select(func.count()).select_from(Job).where(Job.status.in_(['submitted','production']))) or 0
+    attention=db.scalar(select(func.count()).select_from(Job).where(Job.needs_attention.is_(True))) or 0
+    latest=db.scalars(select(Order).order_by(Order.created_at.desc()).limit(10)).all()
+    activity=db.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(12)).all()
+    return render(request,'dashboard.html',{'stats':{'orders':orders,'customers':customers,'review':needing,'active':in_progress,'attention':attention},'orders':latest,'activity':activity},u)
+
+@app.get('/orders',response_class=HTMLResponse)
+def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    page=max(1,min(10000,page))
+    s=select(Order)
+    if q.strip():s=s.where((Order.name.ilike('%'+q[:100]+'%'))|(Order.customer_name.ilike('%'+q[:100]+'%'))|(Order.customer_email.ilike('%'+q[:100]+'%')))
+    if status=='needs_review':s=s.where(Order.items.any((Item.reviewed.is_(False))&(Item.remaining>0)))
+    elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','production','shipped'])))
+    elif status=='attention':s=s.where(Order.jobs.any(Job.needs_attention.is_(True)))
+    count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
+    records=db.scalars(s.order_by(Order.created_at.desc()).offset((page-1)*50).limit(50)).all()
+    return render(request,'orders.html',{'orders':records,'q':q,'status':status,'page':page,'count':count},u)
+
+@app.get('/orders/{order_id}',response_class=HTMLResponse)
+def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    o=db.get(Order,order_id)
+    if not o:raise HTTPException(status_code=404)
+    activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
+    return render(request,'order.html',{'order':o,'activity':activity,'providers':['printify','printway','dreamship']},u)
+
+@app.post('/orders/{order_id}/items/{item_id}/assign')
+def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    it=db.get(Item,item_id)
+    if not it or it.order_id!=order_id:raise HTTPException(status_code=404)
+    fields=dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location)
+    if design_urls.strip():
+        from .ingestion import safe_http_url
+        links=[x.strip() for x in design_urls.strip().splitlines() if x.strip()]
+        mappings=[]
+        for row in links:
+            # Accept `front|https://...` or `back|https://...`; a bare URL
+            # uses the selected default print area. Multiple areas must be
+            # specified explicitly so Teeinblue files cannot swap surfaces.
+            area,sep,url=row.partition('|')
+            if not sep:area,url=(printarea_key or 'front'),row
+            area=area.strip().lower()
+            if not re.fullmatch(r'[a-z0-9_\-]{1,40}',area) or not safe_http_url(url.strip()):
+                return redirect(f'/orders/{order_id}','Printarea/URL không hợp lệ. Dùng front|https://... hoặc back|https://...')
+            mappings.append({'key':area,'url':url.strip()})
+        fields['designs_json']=mappings
+    try:
+        update_item_mapping(db,item_id,fields,u.id);db.commit()
+        return redirect(f'/orders/{order_id}', 'Đã lưu phân công; cần duyệt lại file.')
+    except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
+
+@app.post('/orders/{order_id}/items/{item_id}/review')
+def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    if confirm!='yes':return redirect(f'/orders/{order_id}','Phải xác nhận đã kiểm tra file in.')
+    it=db.get(Item,item_id)
+    if not it or it.order_id!=order_id:raise HTTPException(status_code=404)
+    try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Đã duyệt bản in.')
+    except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
+
+@app.post('/orders/{order_id}/release')
+def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user)):
+    guard(request,csrf)
+    if confirmation!='SEND':return redirect(f'/orders/{order_id}','Nhập SEND để xác nhận tạo đơn ở nhà cung cấp.')
+    try:jid=release_order(order_id,provider,u.id);return redirect(f'/orders/{order_id}',f'Đã gửi {provider}; lệnh {jid}.')
+    except (WorkflowError,ProviderError) as e:return redirect(f'/orders/{order_id}',str(e))
+
+@app.post('/orders/{order_id}/note')
+def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    o=db.get(Order,order_id)
+    if not o:raise HTTPException(status_code=404)
+    o.internal_note=note[:2000];db.add(Activity(order_id=order_id,actor=u.email,event='note',detail='Updated internal note'));db.commit()
+    return redirect(f'/orders/{order_id}','Đã lưu ghi chú nội bộ.')
+
+@app.post('/jobs/{job_id}/reconcile')
+def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    job=db.get(Job,job_id)
+    if not job:raise HTTPException(status_code=404)
+    try:reconcile(job_id,remote_id,u.id);return redirect(f'/orders/{job.order_id}','Đã đối soát với xưởng.')
+    except Exception as e:return redirect(f'/orders/{job.order_id}',str(e)[:180])
+
+@app.get('/customers',response_class=HTMLResponse)
+def customers(request:Request,q:str='',page:int=1,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    page=max(1,page);s=select(Customer)
+    if q:s=s.where((Customer.name.ilike('%'+q[:100]+'%'))|(Customer.email.ilike('%'+q[:100]+'%')))
+    rows=db.scalars(s.order_by(Customer.created_at.desc()).offset((page-1)*100).limit(100)).all()
+    count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
+    return render(request,'customers.html',{'customers':rows,'q':q,'page':page,'count':count},u)
+
+@app.get('/mappings',response_class=HTMLResponse)
+def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    m=db.scalars(select(Mapping).order_by(Mapping.sku)).all()
+    return render(request,'mappings.html',{'mappings':m},u)
+
+@app.post('/mappings')
+def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    if provider not in ('printify','printway','dreamship'):raise HTTPException(400,detail='Invalid provider')
+    sku=sku.strip()[:250]
+    if not sku:raise HTTPException(400,detail='SKU is required')
+    m=db.get(Mapping,sku)
+    if not m:m=Mapping(sku=sku);db.add(m)
+    for key,val in dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location).items():setattr(m,key,val[:250])
+    db.commit()
+    return redirect('/mappings','Đã lưu SKU. Áp dụng cho đơn mới; đơn hiện có cần xác nhận riêng.')
+
+@app.get('/integrations',response_class=HTMLResponse)
+def integrations(request:Request,u:User=Depends(require_admin)):
+    states={'shopify':bool(settings.shopify_client_id and settings.shopify_client_secret and settings.shop_domain),
+            'teeinblue':bool(settings.teeinblue_api_key),'teeinblue_endpoint':bool(settings.teeinblue_order_url_template),
+            'printify':bool(settings.printify_token and settings.printify_shop_id),
+            'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
+            'dreamship':bool(settings.dreamship_token)}
+    return render(request,'integrations.html',{'states':states},u)
+
+@app.post('/integrations/sync')
+def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
+    guard(request,csrf)
+    try:n=sync_orders(max_pages=4);return redirect('/integrations',f'Đã tải hoặc cập nhật {n} đơn trong đợt này.')
+    except Exception as e:
+        log.warning('Shopify sync failed: %s',type(e).__name__)
+        return redirect('/integrations',f'Đồng bộ lỗi: {str(e)[:200]}')
+
+@app.get('/activity',response_class=HTMLResponse)
+def activity(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    rows=db.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(200)).all()
+    return render(request,'activity.html',{'activity':rows},u)
+
+@app.get('/staff',response_class=HTMLResponse)
+def staff_page(request:Request,u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    users=db.scalars(select(User).order_by(User.email)).all()
+    return render(request,'staff.html',{'users':users},u)
+
+@app.post('/staff')
+def create_staff(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    email=email.strip().lower()
+    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email) or len(password)<12:
+        return redirect('/staff','Email không hợp lệ hoặc mật khẩu phải ít nhất 12 ký tự.')
+    if db.scalar(select(User).where(User.email==email)):return redirect('/staff','Email đã có tài khoản.')
+    db.add(User(email=email,name=name[:150],password_hash=ph.hash(password),role='staff'))
+    db.commit();return redirect('/staff','Đã tạo nhân viên. Hãy chuyển mật khẩu qua kênh bảo mật.')
+
+@app.post('/staff/{user_id}/deactivate')
+def deactivate_staff(user_id:int,request:Request,csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    who=db.get(User,user_id)
+    if not who or who.id==u.id or who.role=='admin':raise HTTPException(400,detail='Cannot disable the admin account')
+    who.active=False;db.commit();return redirect('/staff','Đã thu hồi quyền nhân viên.')
+
+# Public webhooks: auth is HMAC over raw body, not cookie or CSRF.
+@app.post('/webhooks/shopify')
+async def shopify_webhook(request:Request):
+    if not settings.shopify_webhook_secret:raise HTTPException(503,detail='Webhook not configured')
+    body=await request.body()
+    if len(body)>4_000_000:raise HTTPException(413)
+    mac=base64.b64encode(hmac.new(settings.shopify_webhook_secret.encode(),body,hashlib.sha256).digest()).decode()
+    if not hmac.compare_digest(mac,request.headers.get('X-Shopify-Hmac-Sha256','')):raise HTTPException(401)
+    shop=request.headers.get('X-Shopify-Shop-Domain','')
+    if shop!=settings.shop_domain:raise HTTPException(403)
+    topic=request.headers.get('X-Shopify-Topic','')
+    if topic not in {'orders/create','orders/updated','orders/cancelled'}:return {'ok':True,'ignored':True}
+    data=json.loads(body)
+    try:
+        # Normalize REST webhook numeric IDs to GraphQL global IDs.
+        data['id']='gid://shopify/Order/'+str(data['id'])
+        for line in data.get('line_items',[]):line['id']='gid://shopify/LineItem/'+str(line['id'])
+        customer=data.get('customer')
+        if isinstance(customer,dict) and customer.get('id') is not None:
+            customer['id']='gid://shopify/Customer/'+str(customer['id'])
+        key=request.headers.get('X-Shopify-Webhook-Id') or hashlib.sha256(body).hexdigest()
+        with SessionLocal.begin() as db:
+            if db.scalar(select(Event).where(Event.key==key)):return {'ok':True,'duplicate':True}
+            row=record_order(db,data)
+            db.add(Event(key=key,source='shopify'))
+            db.add(Activity(order_id=row.id,actor='shopify',event='webhook',detail=topic))
+    except Exception as e:
+        log.exception('Shopify webhook handler error')
+        raise HTTPException(500,detail='Webhook not processed; retry') from e
+    return {'ok':True}
+
+@app.post('/webhooks/dreamship')
+async def dreamship_webhook(request:Request):
+    secret=settings.dreamship_webhook_secret or settings.dreamship_token
+    if not secret:raise HTTPException(503)
+    body=await request.body()
+    if len(body)>2_000_000:raise HTTPException(413)
+    candidate=hmac.new(secret.encode(),body,hashlib.sha256).hexdigest()
+    header=request.headers.get('X-Dreamship-Signature','')
+    if not hmac.compare_digest(candidate,header.removeprefix('sha256=')):raise HTTPException(401)
+    data=json.loads(body)
+    remote=str(data.get('id') or data.get('order_id') or '')
+    reference=str(data.get('reference_id') or '')
+    with SessionLocal() as db:
+        job=db.scalar(select(Job).where(Job.provider=='dreamship',Job.external_ref==reference)) if reference else None
+        if not job and remote:job=db.scalar(select(Job).where(Job.provider=='dreamship',Job.remote_id==remote))
+        if not job:raise HTTPException(404,detail='Unrecognized Dreamship order')
+        job_id=job.id
+    from .workflows import apply_provider_status
+    key='ds:'+hashlib.sha256(body).hexdigest()
+    with SessionLocal() as db:
+        if db.scalar(select(Event).where(Event.key==key)):return {'ok':True,'duplicate':True}
+    try:apply_provider_status(job_id,str(data.get('status','')),data.get('shipments') or data.get('tracking') or [],remote_id=remote or None,source='dreamship')
+    except WorkflowError as e:raise HTTPException(409,detail=str(e))
+    with SessionLocal.begin() as db:
+        if not db.scalar(select(Event).where(Event.key==key)):db.add(Event(key=key,source='dreamship'))
+    return {'ok':True}
+
+@app.post('/internal/sync')
+async def internal_sync(request:Request):
+    token=request.headers.get('X-Scheduler-Key','')
+    if not settings.scheduler_key or not hmac.compare_digest(token,settings.scheduler_key):raise HTTPException(403)
+    result={'orders':0,'shipments':None,'errors':[]}
+    try:result['orders']=sync_orders(max_pages=8)
+    except Exception as e:result['errors'].append('shopify:'+str(e)[:160])
+    result['shipments']=poll_tracking(max_jobs=100)
+    return result
+
+@app.exception_handler(401)
+async def unauth(request,exc):
+    if request.url.path.startswith('/webhooks') or request.url.path.startswith('/internal'):
+        return JSONResponse({'detail':exc.detail},status_code=401)
+    return redirect('/login')

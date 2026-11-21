@@ -1,0 +1,38 @@
+from app.ingestion import extract_designs,record_order,signature,obj
+from app.db import SessionLocal
+from app.models import Order,Item,Customer,Mapping
+from sqlalchemy import select
+
+def fixture_order():
+    return {'id':'gid://shopify/Order/10001','name':'#10001','updatedAt':'2026-11-21T03:00:00Z','createdAt':'2026-11-21T02:00:00Z',
+            'displayFinancialStatus':'PAID','displayFulfillmentStatus':'UNFULFILLED','email':'anna@example.com',
+            'currentTotalPriceSet':{'shopMoney':{'amount':'24.99','currencyCode':'USD'}},
+            'customer':{'id':'gid://shopify/Customer/55','displayName':'Anna Smith','defaultEmailAddress':{'emailAddress':'anna@example.com'}},
+            'shippingAddress':{'name':'Anna Smith','firstName':'Anna','lastName':'Smith','address1':'1 Main St','city':'Boston','zip':'02101','provinceCode':'MA','countryCodeV2':'US'},
+            'customAttributes':[],'lineItems':{'nodes':[{'id':'gid://shopify/LineItem/11','title':'Pet Christmas Ornament',
+            'sku':'ORN-PET-01','variantTitle':'Ceramic / Round','currentQuantity':1,'unfulfilledQuantity':1,
+            'customAttributes':[{'key':'Pet name','value':'Milo'},{'key':'_tib_design_link_1','value':'https://cdn.teeinblue.com/print/milo.png'}]}]}}
+
+def test_teeinblue_design_from_shopify_properties():
+    rows=[{'key':'_tib_design_link_1','value':'https://cdn.teeinblue.com/print/milo.png'}, {'key':'pet_name','value':'Milo'}]
+    assert extract_designs(rows)==[{'key':'_tib_design_link_1','url':'https://cdn.teeinblue.com/print/milo.png'}]
+    assert extract_designs([{'key':'_tib_design_link_1','value':'javascript:alert(1)'}])==[]
+
+def test_upsert_is_idempotent_preserves_review_and_detects_change():
+    with SessionLocal.begin() as db:
+        db.add(Mapping(sku='ORN-PET-01',provider='dreamship',variant_id='12345',printarea_key='front'))
+    with SessionLocal.begin() as db:
+        order=record_order(db,fixture_order());assert order.id
+    with SessionLocal.begin() as db:
+        order=record_order(db,fixture_order());items=order.items
+        assert len(items)==1
+        assert items[0].provider=='dreamship'
+        assert 'teeinblue' in items[0].designs_json
+        items[0].reviewed=True;items[0].review_signature=signature(items[0])
+    with SessionLocal.begin() as db:
+        updated=fixture_order();updated['lineItems']['nodes'][0]['customAttributes'][0]['value']='Max'
+        order=record_order(db,updated)
+        assert order.items[0].reviewed is False
+    with SessionLocal() as db:
+        assert db.scalar(select(Customer).where(Customer.shopify_id=='gid://shopify/Customer/55')).email=='anna@example.com'
+        assert db.scalar(select(Order).where(Order.name=='#10001')).payment=='PAID'

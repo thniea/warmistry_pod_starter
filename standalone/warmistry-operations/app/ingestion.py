@@ -1,0 +1,157 @@
+"""Normalize Shopify orders and optional Teeinblue enrichment without erasing reviews."""
+from __future__ import annotations
+import hashlib,json,re
+from datetime import datetime,timezone
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from .models import Customer,Order,Item,Mapping,Job,Activity
+
+PROVIDERS={'printify','printway','dreamship'}
+
+def j(v): return json.dumps(v,ensure_ascii=False,default=str,sort_keys=True)
+def obj(s, fallback=None):
+    try:return json.loads(s)
+    except (ValueError,TypeError):return fallback if fallback is not None else {}
+def parse_date(text):
+    if not text:return datetime.now(timezone.utc)
+    if isinstance(text,datetime):return text
+    return datetime.fromisoformat(text.replace('Z','+00:00'))
+def norm_name(s):return str(s or '').strip().lower()
+def safe_http_url(s):
+    if not isinstance(s,str):return ''
+    from urllib.parse import urlparse
+    v=s.strip()
+    p=urlparse(v)
+    if p.scheme != 'https' or not p.hostname or p.username or p.password:return ''
+    if p.hostname.lower() in ('localhost','127.0.0.1','0.0.0.0') or p.hostname.endswith('.local'):return ''
+    return v[:2000]
+
+def extract_designs(props,attrs=None):
+    """Extract Teeinblue rendered design URLs from Shopify properties or noteAttributes.
+    Sort by key; do not fetch untrusted URLs at ingestion time.
+    """
+    rows=props or []
+    if attrs:rows=[*rows,*attrs]
+    result=[]
+    for p in rows:
+        key=str(p.get('name') or p.get('key') or '').strip()
+        val=p.get('value')
+        if not isinstance(val,str):continue
+        if re.match(r'^_?tib_design_link(?:_\d+)?$',key,re.I) or ('teeinblue' in key.lower() and 'design' in key.lower()):
+            val=safe_http_url(val)
+            if val and not any(r['url']==val for r in result):result.append({'key':key,'url':val})
+    return sorted(result,key=lambda x:x['key'])
+
+def get_properties(raw):
+    return raw.get('customAttributes') or raw.get('properties') or []
+
+def record_order(db:Session, raw:dict, source='shopify') -> Order:
+    """Upsert single Shopify GraphQL order. Relies on outer transaction.
+    Never overwrite local QA, manual mapping, immutable supplier snapshots.
+    """
+    sid=str(raw.get('id') or '')
+    if not sid:raise ValueError('Missing Shopify order id')
+    existing=db.scalar(select(Order).where(Order.shopify_id==sid))
+    source_updated=parse_date(raw.get('updatedAt') or raw.get('updated_at'))
+    if existing and existing.source_updated and source_updated.replace(tzinfo=None) < existing.source_updated.replace(tzinfo=None):
+        return existing
+    customer_raw=raw.get('customer') or {}
+    cid=str(customer_raw.get('id') or '')
+    em=customer_raw.get('email') or (customer_raw.get('defaultEmailAddress') or {}).get('emailAddress') or raw.get('email') or ''
+    name=customer_raw.get('displayName') or f"{customer_raw.get('first_name','')} {customer_raw.get('last_name','')}".strip()
+    tel=customer_raw.get('phone') or (customer_raw.get('defaultPhoneNumber') or {}).get('phoneNumber') or ''
+    address=raw.get('shippingAddress') or raw.get('shipping_address') or {}
+    if not name:name=address.get('name') or 'Khách hàng'
+    customer=db.scalar(select(Customer).where(Customer.shopify_id==cid)) if cid else None
+    if cid and not customer:
+        customer=Customer(shopify_id=cid);db.add(customer);db.flush()
+    if customer:
+        customer.name=name;customer.email=em;customer.phone=tel;customer.address_json=j(address)
+    amount= ((raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}).get('amount') or raw.get('total_price') or '0'
+    currency= ((raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}).get('currencyCode') or raw.get('currency') or 'USD'
+    props=raw.get('customAttributes') or raw.get('note_attributes') or []
+    if not existing:
+        existing=Order(shopify_id=sid,name=raw.get('name') or raw.get('order_number') or sid,source_updated=source_updated)
+        db.add(existing);db.flush()
+    shipping_before=existing.shipping_json
+    existing.customer_id=customer.id if customer else None
+    existing.customer_name=name;existing.customer_email=em
+    existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
+    existing.fulfillment=str(raw.get('displayFulfillmentStatus') or raw.get('fulfillment_status') or 'UNFULFILLED').upper()
+    existing.amount=str(amount);existing.currency=currency
+    existing.shipping_json=j(address);existing.attrs_json=j(props)
+    existing.note=raw.get('note') or '';existing.cancelled=bool(raw.get('cancelledAt') or raw.get('cancelled_at'))
+    existing.source_updated=source_updated
+    raw_items=(raw.get('lineItems') or {}).get('nodes') if isinstance(raw.get('lineItems'),dict) else raw.get('line_items',[])
+    seen=set();material_change=(shipping_before not in ('{}',j(address)))
+    for item_raw in raw_items or []:
+        iid=str(item_raw.get('id') or '')
+        if not iid:continue
+        seen.add(iid)
+        item=db.scalar(select(Item).where(Item.shopify_id==iid))
+        if not item:item=Item(order_id=existing.id,shopify_id=iid);db.add(item)
+        old_fp=item.review_signature or ''
+        item.title=item_raw.get('title') or item_raw.get('name') or ''
+        item.sku=item_raw.get('sku') or '';item.variant=item_raw.get('variantTitle') or item_raw.get('variant_title') or ''
+        item.quantity=max(0,int(item_raw.get('currentQuantity',item_raw.get('quantity',1))))
+        item.remaining=max(0,int(item_raw.get('unfulfilledQuantity',item_raw.get('fulfillable_quantity',item.quantity))))
+        props_item=get_properties(item_raw)
+        item.properties_json=j(props_item)
+        designs=extract_designs(props_item,props)
+        if designs:item.designs_json=j(designs)
+        previews=[safe_http_url(p.get('value','')) for p in props_item if 'preview' in str(p.get('key',p.get('name',''))).lower()]
+        if previews:item.preview_url=next((v for v in previews if v),'')
+        # Teeinblue provider in Shopify properties is advisory; mapping is authoritative.
+        for p in props_item:
+            k=str(p.get('key') or p.get('name') or '').lower()
+            if k in ('_tib_provider','_tib_fulfillment_provider','fulfillment_provider'):
+                item.provider_hint=str(p.get('value') or '')[:100]
+        mapped=db.get(Mapping,item.sku) if item.sku else None
+        if mapped and (not item.provider or item.provider==mapped.provider):
+            for field in ('provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location'):
+                if not getattr(item,field) or field=='provider':setattr(item,field,getattr(mapped,field))
+        fp=signature(item)
+        if old_fp and old_fp!=fp: item.reviewed=False;item.review_signature=''
+        elif not old_fp:item.reviewed=False
+        if (old_fp and old_fp!=fp):material_change=True
+    # Shopify can remove order lines after an edit; never discard a line from an already dispatched order.
+    if raw_items is not None:
+        for old in db.scalars(select(Item).where(Item.order_id==existing.id)).all():
+            if old.shopify_id not in seen and old.shopify_id:
+                old.remaining=0;old.reviewed=False;material_change=True
+    if existing.cancelled:material_change=True
+    if material_change:
+        for job in db.scalars(select(Job).where(Job.order_id==existing.id)).all():
+            if job.status!='ready':job.needs_attention=True;job.last_error='Shopify changed after release: reconcile supplier order manually.'
+    db.flush()
+    return existing
+
+def signature(item:Item) -> str:
+    blob=j({'title':item.title,'sku':item.sku,'quantity':item.quantity,'remaining':item.remaining,
+            'personalization':obj(item.properties_json,[]),'designs':obj(item.designs_json,[]),
+            'provider':item.provider,'catalog':item.catalog_id,'product':item.product_id,'variant':item.variant_id,
+            'blueprint':item.blueprint_id,'maker':item.print_provider_id,'area':item.printarea_key,
+            'maker_location':item.maker_location,'product_location':item.product_location})
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+def enrich_teeinblue(db:Session, order:Order, data:dict):
+    """Merge only explicitly returned fields from a Teeinblue seller order API.
+    Do not assume keys from the unrelated *print partner* API schema.
+    """
+    entries=data.get('items') or data.get('order_items') or data.get('line_items') or []
+    for entry in entries:
+        iid=str(entry.get('shopify_line_item_id') or entry.get('line_item_id') or '')
+        matched=next((x for x in order.items if x.shopify_id.endswith('/'+iid) or x.shopify_id==iid),None)
+        if not matched:continue
+        links=entry.get('design_urls') or entry.get('order_design_urls') or entry.get('designs') or []
+        if isinstance(links,str):links=[links]
+        found=[]
+        for x in links:
+            link=safe_http_url(x if isinstance(x,str) else x.get('url',''))
+            if link:found.append({'key':(x.get('key','front') if isinstance(x,dict) else 'front'),'url':link})
+        if found and j(found)!=matched.designs_json:
+            matched.designs_json=j(found);matched.reviewed=False;matched.review_signature=''
+        raw_provider=str(entry.get('fulfillment_provider') or entry.get('provider') or '').lower()
+        if raw_provider:matched.provider_hint=raw_provider[:100]
+        # Provider must still be mapped or explicitly assigned by a staff member.
+    db.flush()
