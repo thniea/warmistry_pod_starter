@@ -18,6 +18,7 @@ from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature
 from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
+from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 
 log=logging.getLogger(__name__)
@@ -246,7 +247,7 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
 
 @app.get('/integrations',response_class=HTMLResponse)
 def integrations(request:Request,u:User=Depends(require_admin)):
-    states={'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
+    states={'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
             'teeinblue':bool(settings.teeinblue_api_key),'teeinblue_endpoint':bool(settings.teeinblue_order_url_template),
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
@@ -272,9 +273,35 @@ def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(re
     finally:
         s.http.close()
 
+@app.post('/integrations/check-airtable')
+def check_airtable_connection(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
+    guard(request,csrf)
+    try:
+        info=describe()
+        if not info['configured']:return redirect('/integrations','Airtable chưa có Base ID và PAT.')
+        issues=info.get('issues') or []
+        if issues:return redirect('/integrations','Airtable đọc được schema nhưng cần đối chiếu: '+', '.join(issues)[:130])
+        return redirect('/integrations','Đã đọc schema Airtable và xác nhận bảng Orders / Order items. Chưa nhập dữ liệu.')
+    except Exception as e:
+        log.warning('Airtable schema check failed: %s',type(e).__name__)
+        return redirect('/integrations','Kiểm tra Airtable chưa thành công: '+str(e)[:150])
+
+@app.get('/integrations/airtable-schema')
+def airtable_schema(u:User=Depends(require_admin)):
+    try:return JSONResponse(describe(),headers={'Cache-Control':'no-store'})
+    except Exception as e:
+        return JSONResponse({'error':str(e)[:150]},status_code=400,headers={'Cache-Control':'no-store'})
+
 @app.post('/integrations/sync')
 def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
     guard(request,csrf)
+    if settings.order_source == 'airtable':
+        try:
+            result=sync_airtable(max_pages=100,force=True)
+            return redirect('/integrations',f"Airtable: nhập/cập nhật {result.get('orders',0)} đơn; bỏ qua {result.get('skipped',0)} đơn chưa có item.")
+        except Exception as e:
+            log.warning('Airtable sync failed: %s',type(e).__name__)
+            return redirect('/integrations','Airtable chưa đồng bộ: '+str(e)[:150])
     try:n=sync_orders(max_pages=4);return redirect('/integrations',f'Đã tải hoặc cập nhật {n} đơn trong đợt này.')
     except Exception as e:
         log.warning('Shopify sync failed: %s',type(e).__name__)
@@ -310,6 +337,8 @@ def deactivate_staff(user_id:int,request:Request,csrf:str=Form(''),u:User=Depend
 # Public webhooks: auth is HMAC over raw body, not cookie or CSRF.
 @app.post('/webhooks/shopify')
 async def shopify_webhook(request:Request):
+    if settings.order_source == 'airtable':
+        return {'ok':True,'ignored':True,'reason':'Airtable is the selected import source'}
     if not settings.shopify_webhook_secret:raise HTTPException(503,detail='Webhook not configured')
     body=await request.body()
     if len(body)>4_000_000:raise HTTPException(413)
