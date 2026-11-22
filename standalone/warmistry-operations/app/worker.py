@@ -1,6 +1,7 @@
 """Scheduled read-only synchronizer. NEVER creates production orders."""
 import json,logging,os
 from datetime import datetime,timezone
+from datetime import datetime,timezone
 from .db import initialize
 from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
@@ -164,7 +165,6 @@ def main():
     # only a handful of read-only catalog tools. Check at most once per hour.
     if settings.order_source=='airtable':
         if settings.teeinblue_mcp_token and settings.teeinblue_mcp_url:
-            from datetime import datetime,timezone
             now=datetime.now(timezone.utc)
             with SessionLocal() as db:
                 state=db.get(State,'teeinblue_mcp_last_check')
