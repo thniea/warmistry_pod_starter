@@ -66,7 +66,15 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     if cid and not customer:
         customer=Customer(shopify_id=cid);db.add(customer);db.flush()
     if customer:
-        customer.name=name;customer.email=em;customer.phone=tel;customer.address_json=j(address)
+        customer.name=name;customer.email=em;customer.phone=tel
+        old_customer=obj(customer.address_json,{})
+        complete=('address1','city','zip','countryCodeV2')
+        preserve_seller_customer_address=(source=='airtable'
+            and isinstance(old_customer,dict)
+            and all(old_customer.get(k) for k in complete)
+            and not all(address.get(k) for k in complete))
+        if not preserve_seller_customer_address:
+            customer.address_json=j(address)
     amount= ((raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}).get('amount') or raw.get('total_price') or '0'
     currency= ((raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}).get('currencyCode') or raw.get('currency') or 'USD'
     props=raw.get('customAttributes') or raw.get('note_attributes') or []
@@ -81,10 +89,6 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     keep_seller_shipping=(source=='airtable' and existing.id is not None
          and all(old_shipping.get(k) for k in required_shipping)
          and not all(new_shipping.get(k) for k in required_shipping))
-    if keep_seller_shipping and customer:
-        old_customer=obj(customer.address_json,{})
-        if isinstance(old_customer,dict) and all(old_customer.get(k) for k in required_shipping):
-            customer.address_json=j(old_customer)
     existing.customer_id=customer.id if customer else None
     existing.customer_name=name;existing.customer_email=em
     existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
