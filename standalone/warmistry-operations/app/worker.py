@@ -7,6 +7,7 @@ from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
 from .config import settings
 from .workflows import poll_tracking
 from .teeinblue import sync_teeinblue, TeeinblueSellerError
+from .teeinblue_mcp import verify_product_catalog, TeeinblueMCPError
 from .db import SessionLocal
 from .models import Order,Item,Customer,State
 from sqlalchemy import select
@@ -159,6 +160,38 @@ def main():
             data['teeinblue']={'status':str(exc)[:80]}
         except Exception as exc:
             data['teeinblue']={'status':'error_'+type(exc).__name__}
+    # MCP token can access write actions, but this worker's MCP client permits
+    # only a handful of read-only catalog tools. Check at most once per hour.
+    if settings.order_source=='airtable':
+        if settings.teeinblue_mcp_token and settings.teeinblue_mcp_url:
+            from datetime import datetime,timezone
+            now=datetime.now(timezone.utc)
+            with SessionLocal() as db:
+                state=db.get(State,'teeinblue_mcp_last_check')
+                prior=json.loads(state.value) if state else {}
+            stamp=prior.get('checked_at') if isinstance(prior,dict) else None
+            try:
+                elapsed=(now-datetime.fromisoformat(stamp)).total_seconds() if stamp else 999999
+            except (ValueError,TypeError):
+                elapsed=999999
+            if elapsed >= 3600:
+                try:
+                    result=verify_product_catalog()
+                except TeeinblueMCPError as exc:
+                    result={'status':str(exc)[:100], 'tools':{}}
+                except Exception as exc:
+                    result={'status':'mcp_unexpected_'+type(exc).__name__, 'tools':{}}
+                result['checked_at']=now.isoformat()
+                with SessionLocal.begin() as db:
+                    state=db.get(State,'teeinblue_mcp_last_check')
+                    if state is None:db.add(State(key='teeinblue_mcp_last_check',value=json.dumps(result)))
+                    else:state.value=json.dumps(result)
+                data['teeinblue_mcp']={'status':result.get('status'),
+                     'read_tools_available':len(result.get('tools',{})),
+                     'catalog_list':(result.get('list_products') or {}).get('status')}
+        else:
+            data['teeinblue_mcp']={'status':'missing_mcp_access_token'
+                if not settings.teeinblue_mcp_token else 'missing_mcp_endpoint'}
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
     if settings.order_source=='airtable':

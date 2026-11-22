@@ -251,10 +251,13 @@ def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depend
     record=db.get(State,'teeinblue_last_sync')
     last=obj(record.value,{}) if record else {}
     if not isinstance(last,dict):last={}
+    mcp_record=db.get(State,'teeinblue_mcp_last_check')
+    mcp_last=obj(mcp_record.value,{}) if mcp_record else {}
+    if not isinstance(mcp_last,dict):mcp_last={}
     states={'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
             'teeinblue':last.get('status')=='ok' or bool(settings.teeinblue_api_key),
             'teeinblue_endpoint':last.get('status')=='ok' or bool(settings.teeinblue_order_url_template),
-            'teeinblue_last':last,
+            'teeinblue_last':last,'teeinblue_mcp_last':mcp_last,
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
             'dreamship':bool(settings.dreamship_token)}

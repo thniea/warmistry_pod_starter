@@ -26,6 +26,8 @@ class Settings:
     shopify_api_version: str = os.getenv('SHOPIFY_API_VERSION','2026-10')
     shopify_webhook_secret: str = os.getenv('SHOPIFY_WEBHOOK_SECRET','')
     teeinblue_api_key: str = os.getenv('TEEINBLUE_API_KEY','')
+    teeinblue_mcp_token: str = os.getenv('TEEINBLUE_MCP_TOKEN','')
+    teeinblue_mcp_url: str = os.getenv('TEEINBLUE_MCP_URL','')
     # Merchant read-API path is not assumed; only call a vendor-confirmed URL.
     teeinblue_order_url_template: str = os.getenv('TEEINBLUE_ORDER_URL_TEMPLATE','')
     printify_token: str = os.getenv('PRINTIFY_API_TOKEN','')
