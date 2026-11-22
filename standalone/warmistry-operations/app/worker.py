@@ -46,6 +46,7 @@ def main():
             try:
                 schema=describe()
                 data['schema_check']={'issues':schema.get('issues',[]),
+                  'available_table_names':[table.get('name','') for table in schema.get('available_tables',[])],
                   'tables':{kind:{'found':table.get('found',False),
                                   'columns':table.get('fields',[])[:100],
                                   'mapped_keys':list(table.get('mapped',{}).keys())}
