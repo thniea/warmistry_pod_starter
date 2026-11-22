@@ -5,6 +5,42 @@ from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError
 from .config import settings
 from .workflows import poll_tracking
+from .db import SessionLocal
+from .models import Order,Item,Customer
+from sqlalchemy import select
+
+def coverage_summary():
+    """Counts only; never returns addresses, names, contacts, file URLs, or other PII."""
+    with SessionLocal() as db:
+        orders=db.scalars(select(Order)).all()
+        items=db.scalars(select(Item)).all()
+        customers=db.scalars(select(Customer)).all()
+        address_complete=0
+        for o in orders:
+            try:
+                a=json.loads(o.shipping_json or '{}')
+                if isinstance(a,dict) and a.get('address1') and a.get('city') and a.get('zip') and a.get('countryCodeV2'):
+                    address_complete+=1
+            except (ValueError,TypeError):pass
+        with_art=0
+        for item in items:
+            try:
+                if isinstance(json.loads(item.designs_json or '[]'),list) and len(json.loads(item.designs_json or '[]'))>0:
+                    with_art+=1
+            except (ValueError,TypeError):pass
+        return {
+            'orders':len(orders),'items':len(items),'customers':len(customers),
+            'orders_with_customer_email':sum(bool(o.customer_email) for o in orders),
+            'orders_with_complete_shipping':address_complete,
+            'orders_paid':sum(o.payment=='PAID' for o in orders),
+            'items_with_sku':sum(bool(i.sku) for i in items),
+            'items_with_design_urls':with_art,
+            'items_with_preview':sum(bool(i.preview_url) for i in items),
+            'items_with_provider_hint':sum(bool(i.provider_hint) for i in items),
+            'items_with_confirmed_provider':sum(bool(i.provider) for i in items),
+            'items_with_variant_mapping':sum(bool(i.variant_id) for i in items),
+            'items_reviewed':sum(bool(i.reviewed) for i in items)
+        }
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -17,6 +53,9 @@ def main():
             data['source']='airtable'
             data['sync_status']=result.get('status')
             data['skipped']=result.get('skipped',0)
+            if result.get('status')=='ok':
+                data['source_counts']=result.get('source_counts',{})
+                data['unlinked_items']=result.get('unlinked_items',0)
         except Exception as exc:
             data['source']='airtable'
             data['sync_status']='failed'
@@ -59,6 +98,9 @@ def main():
         except Exception as exc:data['errors'].append('shopify:'+type(exc).__name__)
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
+    if settings.order_source=='airtable':
+        try:data['coverage']=coverage_summary()
+        except Exception as exc:data['coverage_error']=type(exc).__name__
     print(json.dumps(data,ensure_ascii=False))
 
 if __name__=='__main__':main()
