@@ -246,9 +246,15 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     return redirect('/mappings','Đã lưu SKU. Áp dụng cho đơn mới; đơn hiện có cần xác nhận riêng.')
 
 @app.get('/integrations',response_class=HTMLResponse)
-def integrations(request:Request,u:User=Depends(require_admin)):
+def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    from .ingestion import obj
+    record=db.get(State,'teeinblue_last_sync')
+    last=obj(record.value,{}) if record else {}
+    if not isinstance(last,dict):last={}
     states={'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
-            'teeinblue':bool(settings.teeinblue_api_key),'teeinblue_endpoint':bool(settings.teeinblue_order_url_template),
+            'teeinblue':last.get('status')=='ok' or bool(settings.teeinblue_api_key),
+            'teeinblue_endpoint':last.get('status')=='ok' or bool(settings.teeinblue_order_url_template),
+            'teeinblue_last':last,
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
             'dreamship':bool(settings.dreamship_token)}

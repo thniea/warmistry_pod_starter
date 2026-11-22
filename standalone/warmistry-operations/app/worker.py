@@ -1,5 +1,6 @@
 """Scheduled read-only synchronizer. NEVER creates production orders."""
 import json,logging,os
+from datetime import datetime,timezone
 from .db import initialize
 from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
@@ -7,7 +8,7 @@ from .config import settings
 from .workflows import poll_tracking
 from .teeinblue import sync_teeinblue, TeeinblueSellerError
 from .db import SessionLocal
-from .models import Order,Item,Customer
+from .models import Order,Item,Customer,State
 from sqlalchemy import select
 
 def _safe_value_shape(value):
@@ -145,6 +146,14 @@ def main():
     if settings.order_source=='airtable':
         try:
             data['teeinblue']=sync_teeinblue(max_orders=10)
+            summary=data['teeinblue']
+            safe={key:summary[key] for key in ('status','checked','matched',
+                  'design_items','addresses_seen','not_found','unmatched') if key in summary}
+            safe['timestamp']=datetime.now(timezone.utc).isoformat()
+            with SessionLocal.begin() as db:
+                state=db.get(State,'teeinblue_last_sync')
+                if state is None:db.add(State(key='teeinblue_last_sync',value=json.dumps(safe)))
+                else:state.value=json.dumps(safe)
         except TeeinblueSellerError as exc:
             # Exception strings are internal fixed categories, not vendor responses.
             data['teeinblue']={'status':str(exc)[:80]}

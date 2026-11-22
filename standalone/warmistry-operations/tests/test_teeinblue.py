@@ -170,3 +170,18 @@ def test_shape_outline_has_no_personal_values():
     assert 'sku' in shape['line_variant']
     for sensitive in ('SECRET STREET','SECRET CITY','PRIVATE-SKU','https://secret.example'):
         assert sensitive not in str(shape)
+
+
+def test_integrations_displays_cron_status_without_web_teeinblue_key(auth):
+    import json
+    from app.models import State
+    with SessionLocal.begin() as db:
+        db.add(State(key='teeinblue_last_sync',value=json.dumps({
+           'status':'ok','checked':10,'matched':9,'design_items':11,
+           'addresses_seen':8,'timestamp':'2026-11-23T00:00:00Z'})))
+    client, _ = auth
+    response=client.get('/integrations')
+    assert response.status_code==200
+    assert 'Seller API hoạt động (Cron)' in response.text
+    assert '11 sản phẩm có file' in response.text
+    assert '8 địa chỉ được nhận' in response.text
