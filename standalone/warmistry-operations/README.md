@@ -1,6 +1,6 @@
 # Warmistry Operations
 
-Hệ thống nội bộ quản lý Shopify + dữ liệu file Teeinblue, duyệt trước khi gửi xưởng Printify / Printway / Dreamship và tự động đồng bộ trạng thái & tracking về dashboard.
+Hệ thống nội bộ quản lý dữ liệu Airtable (hoặc Shopify dự phòng) + file Teeinblue, duyệt trước khi gửi xưởng Printify / Printway / Dreamship và tự động đồng bộ trạng thái & tracking về dashboard.
 
 ## Chạy và triển khai
 
@@ -92,3 +92,25 @@ Luồng có fixture: đồng bộ đơn không tự gửi xưởng, lấy đúng
 - **Trạng thái/tracking:** Đồng bộ xưởng về Warmistry Operations; chưa tự ghi fulfillment ngược lên Shopify.
 - **Nhiều file in:** Teeinblue có thể trả nhiều URL `_tib_design_link_1`, `_2` mà không xác định mặt in. Đơn sẽ bị chặn gửi nếu cả hai đang trỏ vào cùng một print area. Nhân viên có thể nhập `front|https://...` và `back|https://...` trên từng dòng để map đúng vị trí.
 - **Bảo mật:** Không nhập API token vào mã nguồn, issue tracker, email, chat công khai. Mỗi token chỉ đặt trong secret manager của hosting.
+
+## Nguồn dữ liệu Airtable (22/11/2026)
+
+**Airtable là nguồn đọc đơn chính**, không phải một nơi gửi đơn: bản ghi Airtable được đồng bộ vào PostgreSQL, còn duyệt file, mapping SKU, nhà cung cấp, trạng thái và tracking tiếp tục vận hành ở Warmistry Operations. **Không sửa dữ liệu Airtable và không gửi xưởng tự động.**
+
+Trên **cả hai dịch vụ Render** (Web Service + Cron Job), cấu hình:
+- ORDER_SOURCE=airtable
+- AIRTABLE_BASE_ID=app... (Base ID của Warmistry 2026)
+- AIRTABLE_TOKEN=pat... (chỉ lưu trong Render Environment, không bao giờ commit lên GitHub)
+- AIRTABLE_SYNC_INTERVAL_MINUTES=15 (Cron vẫn chạy 5 phút/lần nhưng chỉ lấy Airtable sau mỗi 15 phút theo cấu hình)
+- Tên bảng mặc định: [Sync] Orders, [Sync] Order items, [Sync] Product Management, [Sync] Customer. Nếu khác, sửa AIRTABLE_ORDERS_TABLE, AIRTABLE_ITEMS_TABLE, AIRTABLE_PRODUCTS_TABLE, AIRTABLE_CUSTOMERS_TABLE.
+- AIRTABLE_FIELDS_JSON={} hoặc JSON mapping override khi tên cột khác, ví dụ {"orders":{"id":"Order ID","number":"Order Number"},"items":{"order_link":"Order","design":"Design Files"}}.
+
+Tạo **Airtable Personal Access Token** tại https://airtable.com/create/tokens, chỉ cấp scopes data.records:read và schema.bases:read, chỉ cấp resource là base Warmistry 2026. Không dùng token của app Shopify cũ hoặc quyền write của Airtable.
+
+Luồng kiểm tra: vào **Kết nối API → Kiểm tra Airtable → Xem báo cáo tên cột**. Chỉ sau khi xác nhận schema mới bấm Đồng bộ Airtable. Các tên cột và dữ liệu quan hệ trong tài khoản thật chưa được đối chiếu. API không tự đoán sai khóa Order–Order items; đơn không có item sẽ bị bỏ qua (có thống kê) và nếu toàn bộ item không nối được với order thì không nhập dữ liệu. Staff QA và mapping vẫn bắt buộc.
+
+Airtable API có giới hạn số cuộc gọi; tần suất 15 phút là mặc định cho thử nghiệm, cần điều chỉnh theo số bản ghi và Airtable plan. API list records trả tối đa 100 records/trang; importer có giới hạn 100 trang/bảng/lượt và từ chối đồng bộ nửa chừng nếu vượt ngưỡng.
+
+**Ảnh/file in:** Các trường Design/Artwork/Print file được chuẩn hóa thành link HTTPS. Airtable attachment URLs có thể hết hạn; không sử dụng attachment URL tạm làm tệp sản xuất lâu dài. Dùng link Teeinblue in cuối hoặc file storage có URL ổn định trước khi nhân viên duyệt. Xưởng được liệt kê trong Product Management chỉ là provider hint; cần mapping SKU đã xác nhận hoặc thao tác nhân viên, không tự gửi sản xuất.
+
+Shopify webhook và Cron polling Shopify được bỏ qua khi ORDER_SOURCE=airtable. Các biến Shopify cũ được giữ lại để có thể khôi phục phương án dự phòng sau này mà không phải xóa secrets. PROVIDER_TEST_MODE=true được giữ nguyên trong lúc tích hợp.
