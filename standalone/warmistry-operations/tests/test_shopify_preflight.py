@@ -27,7 +27,7 @@ def test_shopify_preflight_is_read_only_and_redacted():
     from app import preflight
     fake = FakeShopify()
     from dataclasses import replace
-    with patch.object(preflight, 'settings', replace(preflight.settings, shop_client_id='test-id', shop_client_secret='test-secret')):
+    with patch.object(preflight, 'settings', replace(preflight.settings, shopify_client_id='test-id', shopify_client_secret='test-secret')):
         data = collect_shopify_preflight(fake)
     assert data['authenticated'] and data['orders_read'] and data['order_detail_read']
     assert data['customers_read'] and data['products_read']
