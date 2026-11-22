@@ -99,8 +99,22 @@ def main():
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
     if settings.order_source=='airtable':
-        try:data['coverage']=coverage_summary()
-        except Exception as exc:data['coverage_error']=type(exc).__name__
+        try:
+            coverage=coverage_summary()
+            data['coverage']=coverage
+            if settings.airtable_token and settings.airtable_base_id and (
+                    not coverage['items_with_design_urls'] or
+                    not coverage['orders_with_complete_shipping'] or
+                    not coverage['items_with_provider_hint']):
+                schema=describe()
+                data['schema_fields']={
+                    kind:{'fields':table.get('fields',[])[:100],
+                          'mapped':table.get('mapped',{})}
+                    for kind,table in schema.get('tables',{}).items()
+                }
+                # Column labels ONLY; never customer or order record values.
+        except Exception as exc:
+            data['coverage_error']=type(exc).__name__
     print(json.dumps(data,ensure_ascii=False))
 
 if __name__=='__main__':main()
