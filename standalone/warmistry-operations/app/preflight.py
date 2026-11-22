@@ -33,6 +33,7 @@ def collect_shopify_preflight(shopify=None):
     # Never return sensitive raw objects; callers may log this dictionary.
     result = {
         "configured": False,
+        "auth_mode": "unset",
         "authenticated": False,
         "shop_matches": False,
         "orders_read": False,
@@ -50,6 +51,7 @@ def collect_shopify_preflight(shopify=None):
         result["errors"]["configuration"] = "missing_configuration"
         return result
     result["configured"] = True
+    result["auth_mode"] = "legacy_admin_api_token" if settings.shopify_admin_api_access_token else "client_credentials"
     s = shopify or Shopify()
     try:
         try:
