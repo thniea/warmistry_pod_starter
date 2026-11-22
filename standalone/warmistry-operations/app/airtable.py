@@ -167,8 +167,12 @@ def describe(client=None):
         return {'configured':False,'tables':{},'issues':['Missing AIRTABLE_TOKEN or AIRTABLE_BASE_ID']}
     api=client or Airtable()
     try:
-        tables=_tables(api.schema())
-        result={'configured':True,'tables':{},'issues':[]}
+        schema=api.schema()
+        tables=_tables(schema)
+        result={'configured':True,'tables':{},'issues':[],
+                'available_tables':[{'name':str(t.get('name',''))[:120],
+                                     'id':str(t.get('id',''))[:80]}
+                                    for t in schema[:80]]}
         for kind in TABLES:
             table=tables.get(kind)
             if not table:
