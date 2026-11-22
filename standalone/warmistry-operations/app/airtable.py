@@ -55,7 +55,7 @@ ALIASES = {
    'design':['Design URL','Design URLs','Design Link','Design Files','Print File','Print Files',
              'Print URL','Print Ready File','Artwork','Artwork URL','Artwork Link',
              'Teeinblue Design URL','Teeinblue Design Link','_tib_design_link_1','_tib_design_link_2'],
-   'preview':['Preview URL','Preview Image','Preview','Mockup URL'],
+   'preview':['Image Preview','Preview URL','Preview Image','Preview','Mockup URL'],
    'personalization':['Personalization','Customization','Custom Attributes','Properties','Options'],
    'provider':['Supplier','Fulfillment Provider','Provider','Print Provider','Factory','Print Factory','Xưởng'],
    'product_link':['Product','Product Link','Product Base','Product Management','[Sync] Product Management']},
@@ -64,9 +64,9 @@ ALIASES = {
    'provider':['Supplier','Fulfillment Provider','Provider','Print Provider','Factory','Xưởng']},
  'customers':{
    'id':['Customer ID','Shopify Customer ID'],
-   'name':['Customer Name','Full Name','Name'],
+   'name':['Display Name','Customer Name','Full Name','Name'],
    'email':['Customer Email','Email'], 'phone':['Customer Phone','Phone'],
-   'address':['Shipping Address','Address'],
+   'address':['Default Address','Shipping Address','Address'],
    'address1':['Shipping Address1','Address 1','Address1'],
    'city':['Shipping City','City'], 'province':['Shipping State','Province','State'],
    'zip':['Shipping Zip','Zip Code','Zip'],
@@ -208,6 +208,24 @@ def _designs(fields,mapping):
                     result.append({'key':name,'url':safe});seen.add(safe)
     return result[:20]
 
+def _preview_link(value):
+    """Best-effort Airtable attachment preview. NEVER use as a print-ready asset."""
+    for entry in _list(value):
+        if isinstance(entry,str):
+            url=safe_http_url(entry)
+            if url:return url
+        if isinstance(entry,dict):
+            candidates=[entry.get('url')]
+            thumbs=entry.get('thumbnails') or {}
+            if isinstance(thumbs,dict):
+                for size in ('large','full','small'):
+                    candidate=thumbs.get(size) or {}
+                    if isinstance(candidate,dict):candidates.append(candidate.get('url'))
+            for candidate in candidates:
+                url=safe_http_url(candidate)
+                if url:return url
+    return ''
+
 def _properties(fields):
     result=[]
     for key,val in fields.items():
@@ -276,8 +294,8 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         if provider:properties.append({'key':'_tib_provider','value':provider})
         for index,art in enumerate(_designs(f,im),1):
             properties.append({'key':'_tib_design_link_'+str(index),'value':art['url']})
-        preview=_str(f,im,'preview')
-        if safe_http_url(preview):properties.append({'key':'Teeinblue preview','value':preview})
+        preview=_preview_link(_get(f,im,'preview'))
+        if preview:properties.append({'key':'Airtable Image Preview','value':preview})
         grouped[oid].append({'id':line_id,'title':_str(f,im,'title') or _str(f,im,'sku') or 'Unknown item',
             'sku':_str(f,im,'sku'),'variantTitle':_str(f,im,'variant'),
             'currentQuantity':quantity,'unfulfilledQuantity':remaining,'customAttributes':properties})
