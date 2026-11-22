@@ -5,6 +5,7 @@ from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
 from .config import settings
 from .workflows import poll_tracking
+from .teeinblue import sync_teeinblue, TeeinblueSellerError
 from .db import SessionLocal
 from .models import Order,Item,Customer
 from sqlalchemy import select
@@ -141,6 +142,14 @@ def main():
     else:
         try:data['imported']=sync_orders(max_pages=10)
         except Exception as exc:data['errors'].append('shopify:'+type(exc).__name__)
+    if settings.order_source=='airtable':
+        try:
+            data['teeinblue']=sync_teeinblue(max_orders=10)
+        except TeeinblueSellerError as exc:
+            # Exception strings are internal fixed categories, not vendor responses.
+            data['teeinblue']={'status':str(exc)[:80]}
+        except Exception as exc:
+            data['teeinblue']={'status':'error_'+type(exc).__name__}
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
     if settings.order_source=='airtable':

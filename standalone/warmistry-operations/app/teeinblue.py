@@ -211,8 +211,13 @@ def merge_order(document: dict, order_id: int) -> dict:
             old_address=obj(order.shipping_json,{})
             if not isinstance(old_address,dict):old_address={}
             merged={**old_address}
-            for key,value in new_address.items():
-                if not merged.get(key):merged[key]=value
+            required=('address1','city','zip','countryCodeV2')
+            if all(new_address.get(k) for k in required) and not all(old_address.get(k) for k in required):
+                # Replace an unstructured Airtable address with verified Seller shipping fields.
+                merged.update(new_address)
+            else:
+                for key,value in new_address.items():
+                    if not merged.get(key):merged[key]=value
             if merged != old_address:
                 order.shipping_json=j(merged);changed=True
         for remote in _lines(document):
@@ -234,7 +239,7 @@ def merge_order(document: dict, order_id: int) -> dict:
             # A suggestion from Seller API never silently replaces staff-approved provider.
             # Only fill empty catalog fields; no mapping bypass and no automatic approval.
             for key,value in meta.items():
-                if key == 'printarea_key' and getattr(item,key)=='front':
+                if key == 'printarea_key' and getattr(item,key)=='front' and not item.reviewed:
                     # 'front' is the model default. Only replace when source explicitly gives key.
                     if value != 'front':
                         setattr(item,key,value)
