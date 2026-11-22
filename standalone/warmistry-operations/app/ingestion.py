@@ -74,16 +74,28 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
         existing=Order(shopify_id=sid,name=raw.get('name') or raw.get('order_number') or sid,source_updated=source_updated)
         db.add(existing);db.flush()
     shipping_before=existing.shipping_json
+    old_shipping=obj(shipping_before,{})
+    if not isinstance(old_shipping,dict):old_shipping={}
+    new_shipping=address if isinstance(address,dict) else {}
+    required_shipping=('address1','city','zip','countryCodeV2')
+    keep_seller_shipping=(source=='airtable' and existing.id is not None
+         and all(old_shipping.get(k) for k in required_shipping)
+         and not all(new_shipping.get(k) for k in required_shipping))
+    if keep_seller_shipping and customer:
+        old_customer=obj(customer.address_json,{})
+        if isinstance(old_customer,dict) and all(old_customer.get(k) for k in required_shipping):
+            customer.address_json=j(old_customer)
     existing.customer_id=customer.id if customer else None
     existing.customer_name=name;existing.customer_email=em
     existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
     existing.fulfillment=str(raw.get('displayFulfillmentStatus') or raw.get('fulfillment_status') or 'UNFULFILLED').upper()
     existing.amount=str(amount);existing.currency=currency
-    existing.shipping_json=j(address);existing.attrs_json=j(props)
+    existing.shipping_json=shipping_before if keep_seller_shipping else j(address)
+    existing.attrs_json=j(props)
     existing.note=raw.get('note') or '';existing.cancelled=bool(raw.get('cancelledAt') or raw.get('cancelled_at'))
     existing.source_updated=source_updated
     raw_items=(raw.get('lineItems') or {}).get('nodes') if isinstance(raw.get('lineItems'),dict) else raw.get('line_items',[])
-    seen=set();material_change=(shipping_before not in ('{}',j(address)))
+    seen=set();material_change=(shipping_before not in ('{}',existing.shipping_json))
     for item_raw in raw_items or []:
         iid=str(item_raw.get('id') or '')
         if not iid:continue

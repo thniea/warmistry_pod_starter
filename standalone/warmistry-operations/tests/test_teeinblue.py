@@ -109,3 +109,64 @@ def test_missing_seller_credentials_fail_closed():
     with patch.object(teeinblue,'settings',replace(_settings(),teeinblue_api_key='')):
         result=teeinblue.sync_teeinblue()
     assert result['status']=='missing_api_key'
+
+
+def test_actual_seller_json_enriches_shipping_and_merchant_provider_hint():
+    """Real Teeinblue Seller structure: address, platform_order_id, fulfiller, print_areas."""
+    from app.ingestion import obj
+    oid=_insert()
+    incoming={'platform_order_id':'10001','platform_domain':'warmistry-test.myshopify.com',
+       'address':{'name':'Anna Smith','address1':'1 Main St','city':'Boston','zip':'02101',
+                  'province_code':'MA','country_code':'US'},
+       'line_items':[{'sku':'ORN-PET-01','fulfiller':'Printify',
+                      'print_areas':[{'key':'front','url':'https://cdn.teeinblue.com/real.png'}]}]}
+    with patch.object(teeinblue,'settings',_settings()):
+        result=teeinblue.merge_order(incoming,oid)
+    assert result['status']=='merged'
+    assert result['address'] is True
+    with SessionLocal() as db:
+        order=db.get(Order,oid)
+        ship=obj(order.shipping_json)
+        assert ship['countryCodeV2']=='US' and ship['zip']=='02101'
+        item=order.items[0]
+        assert item.provider_hint=='printify'
+        assert 'real.png' in item.designs_json
+        assert not item.reviewed
+        customer=order.customer_id and db.get(__import__('app.models',fromlist=['Customer']).Customer,order.customer_id)
+        assert customer is not None
+        assert obj(customer.address_json).get('city')=='Boston'
+
+
+def test_airtable_sync_does_not_erase_teeinblue_structured_address():
+    from app.ingestion import obj
+    from app.models import Customer
+    oid=_insert()
+    seller={'platform_order_id':'10001','address':{'address1':'1 Main St',
+            'city':'Boston','zip':'02101','country_code':'US'},
+            'line_items':[{'sku':'ORN-PET-01','fulfiller':'Dreamship'}]}
+    with patch.object(teeinblue,'settings',_settings()):
+        teeinblue.merge_order(seller,oid)
+    with SessionLocal.begin() as db:
+        order=fixture_order()
+        order['shippingAddress']={'name':'Anna Smith','address1':'1 Main St, Boston, MA 02101, US'}
+        record_order(db,order,source='airtable')
+    with SessionLocal() as db:
+        stored=db.get(Order,oid)
+        assert obj(stored.shipping_json)['city']=='Boston'
+        cust=db.get(Customer,stored.customer_id)
+        assert obj(cust.address_json)['city']=='Boston'
+
+
+def test_shape_outline_has_no_personal_values():
+    payload={'platform_order_id':'10001',
+             'address':{'address1':'SECRET STREET','city':'SECRET CITY'},
+             'line_items':[{'sku':'PRIVATE-SKU','fulfiller':{'name':'Dreamship'},
+                            'variant':{'sku':'PRIVATE-SKU'},
+                            'print_areas':[{'url':'https://secret.example/file'}]}]}
+    shape=teeinblue._schema_outline(payload)
+    assert 'address' in shape['order']
+    assert 'fulfiller' in shape['first_line']
+    assert 'name' in shape['line_fulfillment']
+    assert 'sku' in shape['line_variant']
+    for sensitive in ('SECRET STREET','SECRET CITY','PRIVATE-SKU','https://secret.example'):
+        assert sensitive not in str(shape)

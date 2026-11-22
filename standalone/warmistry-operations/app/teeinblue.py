@@ -89,7 +89,7 @@ def _get(document: dict, *keys):
     return None
 
 def _shipping(document: dict) -> dict:
-    raw = _get(document, 'shipping_address', 'shippingAddress', 'recipient')
+    raw = _get(document, 'address', 'shipping_address', 'shippingAddress', 'recipient')
     if not isinstance(raw, dict):
         return {}
     result = {}
@@ -173,10 +173,13 @@ def _metadata(remote: dict):
     part=_get(remote,'fulfillment','fulfillment_info','product_base','productBase')
     if not isinstance(part,dict):
         part={}
+    fulfiller=_get(remote,'fulfiller')
     vendor=_get(part,'provider','fulfillment_provider','fulfillment_provider_name','name')
-    vendor=vendor or _get(remote,'fulfillment_provider','print_provider','provider')
+    if not vendor and isinstance(fulfiller,dict):
+        vendor=_get(fulfiller,'name','slug','provider','provider_name','fulfillment_provider')
+    vendor=vendor or _get(remote,'fulfillment_provider','print_provider','provider','fulfiller')
     if isinstance(vendor,dict):
-        vendor=_get(vendor,'name','slug')
+        vendor=_get(vendor,'name','slug','provider','provider_name')
     vendor=str(vendor or '').strip().lower()
     provider=vendor if vendor in PROVIDERS else ''
     fields={
@@ -221,6 +224,14 @@ def merge_order(document: dict, order_id: int) -> dict:
                     if not merged.get(key):merged[key]=value
             if merged != old_address:
                 order.shipping_json=j(merged);changed=True
+            if order.customer_id and all(new_address.get(k) for k in required):
+                from .models import Customer
+                customer=db.get(Customer,order.customer_id)
+                if customer:
+                    old_customer=obj(customer.address_json,{})
+                    if not isinstance(old_customer,dict):old_customer={}
+                    if not all(old_customer.get(k) for k in required):
+                        customer.address_json=j({**old_customer,**new_address})
         for remote in _lines(document):
             item=_line_matches(order,remote,used)
             if item is None:
@@ -278,7 +289,10 @@ def _schema_outline(payload):
               'order_customer':nested(document, ('customer','customer_info','customerInfo')),
               'order_fulfillment':nested(document, ('fulfillment','fulfillment_info','fulfillmentInfo')),
               'first_line':names(item),
-              'line_fulfillment':nested(item, ('fulfillment','fulfillment_info','fulfillmentInfo')),
+              'line_fulfillment':nested(item, ('fulfiller','fulfillment','fulfillment_info','fulfillmentInfo')),
+              'line_fulfiller_type':type(item.get('fulfiller')).__name__ if isinstance(item,dict) else 'none',
+              'line_variant':nested(item, ('variant',)),
+              'line_print_area_entry':names(next((v for v in item.get('print_areas',[]) if isinstance(v,dict)),{})) if isinstance(item,dict) and isinstance(item.get('print_areas'),list) else [],
               'line_product_base':nested(item, ('product_base','productBase','product','base')),
               'line_shipping':nested(item, ('shipping_address','shippingAddress','recipient')),
               'line_design_entry':[]}
