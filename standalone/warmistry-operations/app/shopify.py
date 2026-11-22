@@ -21,10 +21,13 @@ class Shopify:
     def __init__(self,client=None):self.http=client or httpx.Client(timeout=25);self._token=None;self._expires=0
     def _credentials(self):
         s=settings
-        if not s.shop_domain.endswith('.myshopify.com') or not s.shopify_client_id or not s.shopify_client_secret:
-            raise ShopifyError('Configure SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET')
+        if not s.shop_domain.endswith('.myshopify.com') or not (s.shopify_admin_api_access_token or (s.shopify_client_id and s.shopify_client_secret)):
+            raise ShopifyError('Configure SHOPIFY_SHOP_DOMAIN and either SHOPIFY_ADMIN_API_ACCESS_TOKEN or both SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET')
     def token(self):
         self._credentials()
+        if settings.shopify_admin_api_access_token:
+            # Legacy admin-created custom app: fixed token, never sent to token endpoint.
+            return settings.shopify_admin_api_access_token
         if self._token and time.monotonic()<self._expires:return self._token
         url=f'https://{settings.shop_domain}/admin/oauth/access_token'
         r=self.http.post(url,data={'grant_type':'client_credentials','client_id':settings.shopify_client_id,'client_secret':settings.shopify_client_secret})

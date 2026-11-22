@@ -246,7 +246,7 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
 
 @app.get('/integrations',response_class=HTMLResponse)
 def integrations(request:Request,u:User=Depends(require_admin)):
-    states={'shopify':bool(settings.shopify_client_id and settings.shopify_client_secret and settings.shop_domain),
+    states={'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
             'teeinblue':bool(settings.teeinblue_api_key),'teeinblue_endpoint':bool(settings.teeinblue_order_url_template),
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),

@@ -34,3 +34,29 @@ def test_shopify_preflight_is_read_only_and_redacted():
     assert data['sample_teeinblue_design_links'] == 1
     assert 'SENSITIVE' not in str(data)
     assert not any('mutation' in x.lower() for x in fake.calls)
+
+def test_legacy_admin_api_token_no_oauth_exchange():
+    from dataclasses import replace
+    from app import shopify as module
+    from unittest.mock import patch
+    class NoNetwork:
+        def post(self, *args, **kwargs):
+            raise AssertionError("Legacy token must not contact the OAuth endpoint")
+    mock_settings = replace(module.settings, shop_domain="warmistry-test.myshopify.com",
+                            shopify_client_id="", shopify_client_secret="",
+                            shopify_admin_api_access_token="legacy-opaque-secret")
+    with patch.object(module, "settings", mock_settings):
+        client = module.Shopify(client=NoNetwork())
+        assert client.token() == "legacy-opaque-secret"
+        assert client.token() == "legacy-opaque-secret"
+
+def test_legacy_admin_token_configuration_in_probe():
+    from dataclasses import replace
+    from app import preflight
+    mock_settings = replace(preflight.settings, shop_domain="warmistry-test.myshopify.com",
+                            shopify_client_id="", shopify_client_secret="",
+                            shopify_admin_api_access_token="legacy-opaque-secret")
+    with patch.object(preflight, "settings", mock_settings):
+        data = collect_shopify_preflight(FakeShopify())
+    assert data["configured"] and data["authenticated"] and data["orders_read"]
+    assert "legacy-opaque-secret" not in str(data)

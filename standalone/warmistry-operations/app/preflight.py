@@ -46,7 +46,7 @@ def collect_shopify_preflight(shopify=None):
         "products_read": False,
         "errors": {}
     }
-    if not (settings.shop_domain and settings.shopify_client_id and settings.shopify_client_secret):
+    if not (settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))):
         result["errors"]["configuration"] = "missing_configuration"
         return result
     result["configured"] = True

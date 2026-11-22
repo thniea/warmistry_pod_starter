@@ -13,6 +13,7 @@ class Settings:
     shop_domain: str = os.getenv('SHOPIFY_SHOP_DOMAIN','')
     shopify_client_id: str = os.getenv('SHOPIFY_CLIENT_ID','')
     shopify_client_secret: str = os.getenv('SHOPIFY_CLIENT_SECRET','')
+    shopify_admin_api_access_token: str = os.getenv('SHOPIFY_ADMIN_API_ACCESS_TOKEN','')
     shopify_api_version: str = os.getenv('SHOPIFY_API_VERSION','2026-10')
     shopify_webhook_secret: str = os.getenv('SHOPIFY_WEBHOOK_SECRET','')
     teeinblue_api_key: str = os.getenv('TEEINBLUE_API_KEY','')
