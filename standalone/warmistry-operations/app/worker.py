@@ -2,12 +2,56 @@
 import json,logging
 from .db import initialize
 from .shopify import sync_orders
-from .airtable import sync_airtable,describe,AirtableError
+from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
 from .config import settings
 from .workflows import poll_tracking
 from .db import SessionLocal
 from .models import Order,Item,Customer
 from sqlalchemy import select
+
+def _safe_value_shape(value):
+    """Diagnostic structural types only. Never log record values."""
+    if isinstance(value,str):
+        try:
+            parsed=json.loads(value)
+            if isinstance(parsed,(dict,list)):return _safe_value_shape(parsed)
+        except (TypeError,ValueError):pass
+        return {'kind':'text','multiline':('\n' in value),
+                'possible_design_reference':any(key in value.lower() for key in ('_tib_design_link','design_url','artwork_url'))}
+    if isinstance(value,list):
+        sample=next((v for v in value if v is not None),None)
+        data={'kind':'list','nonempty':bool(value)}
+        if isinstance(sample,dict):data['item_keys']=sorted(str(x)[:80] for x in sample.keys())[:35]
+        else:data['item_type']=type(sample).__name__ if sample is not None else 'empty'
+        return data
+    if isinstance(value,dict):
+        return {'kind':'object','keys':sorted(str(x)[:80] for x in value.keys())[:35]}
+    return {'kind':type(value).__name__}
+
+def airtable_sample_shapes():
+    """Inspect up to 3 Airtable records per table but return no values."""
+    from .config import settings as cfg
+    api=Airtable()
+    targets={'orders':['Shipping Address','Line Items'],
+             'items':['Image Preview','Product ID'],
+             'customers':['Default Address'],
+             'products':['Product Type']}
+    try:
+        tables=_tables(api.schema())
+        out={}
+        for kind,columns in targets.items():
+            if kind not in tables:continue
+            table=tables[kind]
+            page=api._get(cfg.airtable_base_id+'/'+table['id'],{'pageSize':3})
+            records=page.get('records') or []
+            out[kind]={}
+            for column in columns:
+                value=next((r.get('fields',{}).get(column) for r in records
+                            if r.get('fields',{}).get(column) is not None),None)
+                out[kind][column]=_safe_value_shape(value)
+        return out
+    finally:
+        api.close()
 
 def coverage_summary():
     """Counts only; never returns addresses, names, contacts, file URLs, or other PII."""
@@ -112,6 +156,7 @@ def main():
                           'mapped':table.get('mapped',{})}
                     for kind,table in schema.get('tables',{}).items()
                 }
+                data['sample_shapes']=airtable_sample_shapes()
                 # Column labels ONLY; never customer or order record values.
         except Exception as exc:
             data['coverage_error']=type(exc).__name__
