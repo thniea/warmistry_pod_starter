@@ -7,6 +7,7 @@ before enabling. No speculative API endpoints or response parsing.
 from __future__ import annotations
 import json
 import logging
+import os
 import re
 from urllib.parse import quote, urlsplit
 import httpx
@@ -257,6 +258,39 @@ def merge_order(document: dict, order_id: int) -> dict:
                             detail='Seller API enrichment; staff QA and dispatch remain manual'))
         return {'status':'merged','items':matched_count,'designs':design_count,'address':bool(new_address)}
 
+def _schema_outline(payload):
+    """Return API property NAMES only, with no customer/order values or URLs."""
+    document = _document(payload)
+    def names(data):
+        return sorted(str(k)[:80] for k in data.keys())[:80] if isinstance(data, dict) else []
+    def nested(data, options):
+        if not isinstance(data, dict):
+            return []
+        for key in options:
+            value = data.get(key)
+            if isinstance(value, dict):
+                return names(value)
+        return []
+    lines = _lines(document)
+    item = lines[0] if lines else {}
+    result = {'envelope':names(payload), 'order':names(document),
+              'order_shipping':nested(document, ('shipping_address','shippingAddress','recipient','shipping','address')),
+              'order_customer':nested(document, ('customer','customer_info','customerInfo')),
+              'order_fulfillment':nested(document, ('fulfillment','fulfillment_info','fulfillmentInfo')),
+              'first_line':names(item),
+              'line_fulfillment':nested(item, ('fulfillment','fulfillment_info','fulfillmentInfo')),
+              'line_product_base':nested(item, ('product_base','productBase','product','base')),
+              'line_shipping':nested(item, ('shipping_address','shippingAddress','recipient')),
+              'line_design_entry':[]}
+    if isinstance(item,dict):
+        for key in ('design_urls','order_design_urls','designs','print_files','print_areas','artworks'):
+            value = item.get(key)
+            first = value[0] if isinstance(value,list) and value else None
+            if isinstance(first,dict):
+                result['line_design_entry'] = names(first)
+                break
+    return result
+
 def sync_teeinblue(max_orders=10, client=None):
     if not settings.teeinblue_api_key:
         return {'status':'missing_api_key','checked':0,'matched':0}
@@ -276,6 +310,7 @@ def sync_teeinblue(max_orders=10, client=None):
         batch=ids[:max(1,min(25,max_orders))]
         index=0
     checked=0;matched=0;designs=0;addresses=0;notfound=0;skipped=0
+    diagnostic = None
     http=client or httpx.Client(timeout=20,follow_redirects=False)
     try:
         for oid in batch:
@@ -303,6 +338,8 @@ def sync_teeinblue(max_orders=10, client=None):
                 result=response.json()
             except ValueError as exc:
                 raise TeeinblueSellerError('seller_invalid_json') from exc
+            if diagnostic is None and os.getenv('TEEINBLUE_SCHEMA_DIAGNOSTICS','').lower()=='true':
+                diagnostic = _schema_outline(result)
             applied=merge_order(result,oid)
             if applied['status']=='merged':
                 matched+=1;designs+=applied['designs'];addresses+=int(applied['address'])
@@ -316,5 +353,8 @@ def sync_teeinblue(max_orders=10, client=None):
             else:state.value=str(idx)
     finally:
         if client is None:http.close()
-    return {'status':'ok','checked':checked,'matched':matched,'design_items':designs,
-            'addresses_seen':addresses,'not_found':notfound,'unmatched':skipped}
+    summary={'status':'ok','checked':checked,'matched':matched,'design_items':designs,
+             'addresses_seen':addresses,'not_found':notfound,'unmatched':skipped}
+    if diagnostic is not None:
+        summary['schema_keys_only']=diagnostic
+    return summary
