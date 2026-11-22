@@ -60,3 +60,24 @@ def test_legacy_admin_token_configuration_in_probe():
         data = collect_shopify_preflight(FakeShopify())
     assert data["configured"] and data["authenticated"] and data["orders_read"]
     assert "legacy-opaque-secret" not in str(data)
+
+def test_oauth_http_error_is_safely_classified():
+    import httpx
+    from dataclasses import replace
+    from app import shopify as module, preflight
+    class FakeHttp:
+        def post(self, url, data):
+            assert url.endswith('/admin/oauth/access_token')
+            return httpx.Response(400,text='Oauth error shop_not_permitted and SECRET-DO-NOT-LOG')
+    settings = replace(module.settings, shop_domain='warmistry-test.myshopify.com',
+                       shopify_admin_api_access_token='', shopify_client_id='client',
+                       shopify_client_secret='SUPER-SECRET')
+    with patch.object(module,'settings',settings), patch.object(preflight,'settings',settings), patch.object(preflight,'Shopify',lambda: module.Shopify(FakeHttp())):
+        class Client(FakeHttp):
+            def close(self):pass
+        with patch.object(preflight,'Shopify',lambda:module.Shopify(Client())):
+            result = preflight.collect_shopify_preflight()
+    assert result['errors']['oauth_http_status'] == 400
+    assert result['errors']['oauth_code'] == 'shop_not_permitted'
+    assert 'SUPER-SECRET' not in str(result)
+    assert 'SECRET-DO-NOT-LOG' not in str(result)

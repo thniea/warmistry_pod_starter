@@ -1,6 +1,6 @@
 """Shopify custom-app client credentials for a store in the same organization."""
 from __future__ import annotations
-import time,httpx,logging
+import time,httpx,logging,re
 from urllib.parse import quote
 from .config import settings
 from .ingestion import record_order, enrich_teeinblue, parse_date
@@ -8,7 +8,12 @@ from .models import State,Activity
 from .db import SessionLocal
 from sqlalchemy import select
 logger=logging.getLogger(__name__)
-class ShopifyError(Exception):pass
+class ShopifyError(Exception):
+    def __init__(self,message,http_status=None,oauth_code=None):
+        super().__init__(message)
+        self.http_status = http_status
+        self.oauth_code = oauth_code
+
 
 ORDER_FIELDS='''id name createdAt updatedAt cancelledAt note displayFinancialStatus displayFulfillmentStatus email
 currentTotalPriceSet { shopMoney { amount currencyCode } }
@@ -31,7 +36,13 @@ class Shopify:
         if self._token and time.monotonic()<self._expires:return self._token
         url=f'https://{settings.shop_domain}/admin/oauth/access_token'
         r=self.http.post(url,data={'grant_type':'client_credentials','client_id':settings.shopify_client_id,'client_secret':settings.shopify_client_secret})
-        if r.status_code!=200:raise ShopifyError('Shopify client credentials rejected (app must be installed and in same organization)')
+        if r.status_code != 200:
+            # Only retain a known OAuth error identifier and HTTP status; never log raw response text.
+            safe_codes = ('shop_not_permitted','app_not_installed','invalid_client','invalid_grant',
+                          'invalid_request','unsupported_grant_type','access_denied')
+            raw = r.text[:1500].lower()
+            error_code = next((code for code in safe_codes if re.search(r'(?<![a-z_])'+code+r'(?![a-z_])',raw)), 'unclassified')
+            raise ShopifyError('Shopify client credentials rejected',http_status=r.status_code,oauth_code=error_code)
         result=r.json()
         if not result.get('access_token'):raise ShopifyError('Shopify did not return an access token')
         self._token=result['access_token'];self._expires=time.monotonic()+max(30,int(result.get('expires_in',86400))-180)

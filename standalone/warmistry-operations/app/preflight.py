@@ -61,6 +61,13 @@ def collect_shopify_preflight(shopify=None):
                 return result
         except Exception as exc:
             result["errors"]["authentication"] = classify_error(exc)
+            status = getattr(exc, "http_status", None)
+            code = getattr(exc, "oauth_code", None)
+            if isinstance(status,int):
+                result["errors"]["oauth_http_status"] = status
+            if code in ("shop_not_permitted","app_not_installed","invalid_client","invalid_grant",
+                        "invalid_request","unsupported_grant_type","access_denied","unclassified"):
+                result["errors"]["oauth_code"] = code
             return result
 
         try:
