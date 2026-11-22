@@ -1,0 +1,35 @@
+from unittest.mock import patch
+from app.preflight import collect_shopify_preflight
+
+class FakeShopify:
+    def __init__(self):
+        self.calls=[]
+    def graph(self, q):
+        self.calls.append(q)
+        if 'shop {' in q:
+            return {'shop':{'myshopifyDomain':'warmistry-test.myshopify.com'}}
+        if 'customers(' in q:
+            return {'customers':{'nodes':[{'id':'gid://shopify/Customer/1'}]}}
+        if 'products(' in q:
+            return {'products':{'nodes':[]}}
+        raise AssertionError('Unexpected query')
+    def list_order_ids(self):
+        self.calls.append('list_order_ids')
+        return ['gid://shopify/Order/999'], None
+    def order(self, gid):
+        self.calls.append('order')
+        return {'lineItems':{'nodes':[{'customAttributes':[{'key':'_tib_design_link_1','value':'https://example.com/print.png'}]}]},
+                'shippingAddress':{'address1':'SENSITIVE-ADDRESS','city':'SENSITIVE-CITY'},
+                'customer':{'id':'1','displayName':'SENSITIVE-NAME'},
+                'customAttributes':[]}
+
+def test_shopify_preflight_is_read_only_and_redacted():
+    from app import preflight
+    fake = FakeShopify()
+    with patch.object(preflight.settings, 'shop_client_id','test-id'), patch.object(preflight.settings,'shop_client_secret','test-secret'):
+        data = collect_shopify_preflight(fake)
+    assert data['authenticated'] and data['orders_read'] and data['order_detail_read']
+    assert data['customers_read'] and data['products_read']
+    assert data['sample_teeinblue_design_links'] == 1
+    assert 'SENSITIVE' not in str(data)
+    assert not any('mutation' in x.lower() for x in fake.calls)

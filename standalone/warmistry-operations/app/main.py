@@ -1,5 +1,5 @@
 from __future__ import annotations
-import base64,hashlib,hmac,os,re,secrets,json,logging
+import base64,hashlib,hmac,os,re,secrets,json,logging,threading
 from datetime import datetime,timezone
 from pathlib import Path
 from typing import Annotated
@@ -33,6 +33,10 @@ ph=PasswordHasher()
 @app.on_event('startup')
 def startup():
     initialize()
+    # Opt-in read-only diagnostic. Never log customer content or credentials.
+    if os.getenv('SHOPIFY_PREFLIGHT_ON_BOOT','').lower()=='true':
+        from .preflight import run_shopify_preflight
+        threading.Thread(target=run_shopify_preflight,daemon=True,name='shopify-preflight').start()
     if settings.admin_email and settings.admin_password_hash:
         with SessionLocal.begin() as db:
             u=db.scalar(select(User).where(User.email==settings.admin_email.lower()))
