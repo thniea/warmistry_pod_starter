@@ -1,5 +1,5 @@
 """Scheduled read-only synchronizer. NEVER creates production orders."""
-import json,logging
+import json,logging,os
 from .db import initialize
 from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
@@ -88,6 +88,7 @@ def coverage_summary():
 
 def main():
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger('httpx').setLevel(logging.WARNING)
     initialize()
     data={'imported':0,'tracking':{},'errors':[]}
     if settings.order_source == 'airtable':
@@ -146,10 +147,8 @@ def main():
         try:
             coverage=coverage_summary()
             data['coverage']=coverage
-            if settings.airtable_token and settings.airtable_base_id and (
-                    not coverage['items_with_design_urls'] or
-                    not coverage['orders_with_complete_shipping'] or
-                    not coverage['items_with_provider_hint']):
+            if (os.getenv('AIRTABLE_SCHEMA_DIAGNOSTICS','').lower()=='true'
+                    and settings.airtable_token and settings.airtable_base_id):
                 schema=describe()
                 data['schema_fields']={
                     kind:{'fields':table.get('fields',[])[:100],
