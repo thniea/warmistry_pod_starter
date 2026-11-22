@@ -114,3 +114,20 @@ Airtable API có giới hạn số cuộc gọi; tần suất 15 phút là mặc
 **Ảnh/file in:** Các trường Design/Artwork/Print file được chuẩn hóa thành link HTTPS. Airtable attachment URLs có thể hết hạn; không sử dụng attachment URL tạm làm tệp sản xuất lâu dài. Dùng link Teeinblue in cuối hoặc file storage có URL ổn định trước khi nhân viên duyệt. Xưởng được liệt kê trong Product Management chỉ là provider hint; cần mapping SKU đã xác nhận hoặc thao tác nhân viên, không tự gửi sản xuất.
 
 Shopify webhook và Cron polling Shopify được bỏ qua khi ORDER_SOURCE=airtable. Các biến Shopify cũ được giữ lại để có thể khôi phục phương án dự phòng sau này mà không phải xóa secrets. PROVIDER_TEST_MODE=true được giữ nguyên trong lúc tích hợp.
+
+
+### Teeinblue Seller API bổ sung dữ liệu cho đơn Airtable
+
+Sau khi Airtable tải Orders, Order Items, Product Management và Customer vào PostgreSQL, Cron Job có thể đọc thêm chi tiết từ **Teeinblue Seller Public API**. Đây là luồng read-only, độc lập với API **Print Partner** dùng để xưởng nhận đơn.
+
+Cấu hình **chỉ trên Cron Job** bằng Render Environment (không commit token hoặc URL chứa token):
+
+- `TEEINBLUE_API_KEY`: API key tạo tại Teeinblue Portal → Extras → Integrations → Teeinblue API keys, scope đọc orders (`orders:read`) nếu có.
+- `TEEINBLUE_ORDER_URL_TEMPLATE`: **URL GET Order Detail của Seller API đã được đối chiếu trong tài liệu của tài khoản Teeinblue**; thay giá trị order ID bằng `{order_id}`. Chỉ chấp nhận HTTPS host `api.teeinblue.com`. Không dùng đường dẫn tạo đơn hoặc tài liệu `partner-api-docs`.
+- `SHOPIFY_SHOP_DOMAIN`: tên store .myshopify.com nếu cần kiểm tra domain khi Seller API trả tên store.
+
+Cron chạy tối đa 10 order API GET mỗi lượt (5 phút), luân phiên qua các order đã lưu. Không phát sinh tạo đơn nhà in; không dùng URL không xác minh; nếu thiếu API key/endpoint thì log chỉ trả trạng thái `missing_api_key` hoặc `missing_verified_seller_endpoint`. Tránh truyền secrets qua chat.
+
+**Quy tắc ghép:** Chỉ chấp nhận Teeinblue order khi response chứa Shopify order ID trùng chính xác với Airtable order đã nhập, và item khớp Shopify line item ID hoặc SKU/variant duy nhất. Bỏ qua các quan hệ không rõ thay vì gán sai. URL file thiết kế phải HTTPS, luôn hủy trạng thái QA cũ khi file thay đổi. Tên nhà in từ Teeinblue là `provider_hint` cho nhân viên kiểm tra, **không** tự bật nhà in hoặc tự gửi. Các mã fulfillment chỉ được lấp vào trường còn trống; snapshot của đơn đã gửi xưởng không thay đổi, có cờ cần đối soát khi tài liệu sản xuất đổi.
+
+Seller API có thể yêu cầu endpoint hoặc định dạng JSON khác; mã nguồn chỉ hỗ trợ trường đã được nhận diện rõ ràng và sẽ không tự suy diễn nếu JSON không chứa Shopify order ID. Cần test với một đơn hàng thực tế bằng scope đọc trước khi tin dữ liệu để gửi sản xuất.
