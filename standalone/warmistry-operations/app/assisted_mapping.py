@@ -96,7 +96,7 @@ def printway_detail(code:str,http=None):
         if isinstance(detail,list):
             detail=detail[0] if detail and isinstance(detail[0],dict) else {}
         if not isinstance(detail,dict):raise MatchingError('Printway Product Detail thiếu object data.')
-        row=_normalize(detail)
+        row=_normalize(detail,detail=True)
         if not row['code']:row['code']=code
         # Locations may be on product or variant; surface both without inventing defaults.
         row['made_in_location']=str(detail.get('made_in_location') or '')[:80]

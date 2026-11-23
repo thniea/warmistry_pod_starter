@@ -32,11 +32,11 @@ def _get(provider,url,headers,params=None,http=None):
     finally:
         if own:client.close()
 
-def _variants(row):
+def _variants(row, *, detail=False):
     arr=next((row.get(key) for key in ("variants","item_variants","product_variants","variant")
               if isinstance(row.get(key),list)),[])
     result=[]
-    for v in arr[:20]:
+    for v in (arr if detail else arr[:20]):
         if not isinstance(v,dict):continue
         result.append({
             "id":_short(v.get("id") or v.get("variant_id") or v.get("variantId"),55),
@@ -58,12 +58,12 @@ def _areas(row):
                            "name":_short(x.get("name") or x.get("label"),85)})
     return result
 
-def _normalize(row):
+def _normalize(row, *, detail=False):
     return {
         "id":_short(row.get("id") or row.get("product_id") or row.get("productId"),55),
         "code":_short(row.get("code") or row.get("product_code") or row.get("productCode") or row.get("sku"),100),
         "name":_short(row.get("name") or row.get("product_name") or row.get("productName") or row.get("title"),180),
-        "variants":_variants(row),"print_areas":_areas(row),
+        "variants":_variants(row,detail=detail),"print_areas":_areas(row),
         "schema_fields":sorted(str(k) for k in row.keys())[:40],
     }
 
@@ -91,6 +91,6 @@ def browse(provider:str,*,page:int=1,item_id:str="",http=None):
                   {"page":page,"limit":10},http)
         records=data.get("data",[]) if isinstance(data,dict) else data
     if not isinstance(records,list):raise CatalogError("Vendor catalog list schema needs vendor confirmation.")
-    return {"provider":provider,"page":page,"items":[_normalize(v) for v in records[:20] if isinstance(v,dict)],
+    return {"provider":provider,"page":page,"items":[_normalize(v,detail=bool(item_id)) for v in records[:20] if isinstance(v,dict)],
             "total_page":int(data.get("totalPage") or 0) if isinstance(data,dict)
                            and str(data.get("totalPage") or "").isdigit() else None}

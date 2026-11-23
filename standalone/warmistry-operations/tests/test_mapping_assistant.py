@@ -20,13 +20,15 @@ def test_printway_exact_detail_uses_catalog_read_only_post():
         assert req.method=="POST" and str(req.url).endswith("/products/detail")
         assert req.read().decode()=='{"code":"CRORUS"}'
         return httpx.Response(200,json={"data":{"product_code":"CRORUS","name":"Ceramic ornament",
-          "variants":[{"variant_id":"123","item_sku":"10017849"}],
+          "variants":[{"variant_id":str(n),"item_sku":f"sample-{n}"} for n in range(1,21)]
+              + [{"variant_id":"123","item_sku":"10017849"}],
           "made_in_location":"US","product_location":"PW-1"}})
     client=httpx.Client(transport=httpx.MockTransport(handler))
     with patch("app.assisted_mapping.settings",replace(settings,printway_token="test")):
         result=printway_detail("CRORUS",http=client)
-    assert result["variants"][0]["id"]=="123"
-    assert result["variants"][0]["sku"]=="10017849"
+    assert len(result["variants"])==21
+    assert result["variants"][-1]["id"]=="123"
+    assert result["variants"][-1]["sku"]=="10017849"
 
 def test_source_missing_teeinblue_mcp_requires_manual_crosswalk():
     with patch("app.assisted_mapping.settings",replace(settings,teeinblue_mcp_token="",teeinblue_mcp_url="")):
