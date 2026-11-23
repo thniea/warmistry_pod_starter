@@ -35,6 +35,9 @@ ph=PasswordHasher()
 @app.on_event('startup')
 def startup():
     initialize()
+    # Explicit read-only operator diagnostic; no order writes or secret logging.
+    from .provider_readonly_probe import run_readonly_provider_probes
+    run_readonly_provider_probes()
     # Opt-in read-only diagnostic. Never log customer content or credentials.
     if os.getenv('SHOPIFY_PREFLIGHT_ON_BOOT','').lower()=='true':
         from .preflight import run_shopify_preflight
