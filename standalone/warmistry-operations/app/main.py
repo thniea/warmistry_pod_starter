@@ -342,7 +342,9 @@ def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depend
             'teeinblue_last':last,'teeinblue_mcp_last':mcp_last,
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
-            'dreamship':bool(settings.dreamship_token)}
+            'dreamship':bool(settings.dreamship_token),
+            'direct_live':live_dispatch_enabled(),
+            'printify_manual':os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()=='true'}
     return render(request,'integrations.html',{'states':states},u)
 
 @app.post('/integrations/check-shopify')
