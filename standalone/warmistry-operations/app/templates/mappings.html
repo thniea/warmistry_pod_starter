@@ -54,7 +54,17 @@
 <section class="panel" style="margin-top:20px">
 <div class="panel-heading"><div><h2>Mapping API xưởng trực tiếp</h2><p>Chỉ các dòng đã duyệt và đủ thông tin API mới có thể dùng để kiểm tra gửi xưởng.</p></div></div>
 <div class="table-wrap"><table><thead><tr><th>Shopify SKU</th><th>Xưởng</th><th>Fulfilled SKU</th><th>Supplier Variant</th><th>Printareas</th><th>Duyệt</th></tr></thead><tbody>
-{% for d in direct_mappings %}<tr><td>{{d.shopify_sku}}</td><td>{{d.provider}}</td><td>{{d.fulfilled_sku or '—'}}</td><td>{{d.provider_variant_id or '—'}}</td><td>{{obj(d.printarea_keys_json,[])|join(', ')}}</td><td>{{'✓ Đã duyệt' if d.confirmed else 'Chưa duyệt'}}</td></tr>
+{% for d in direct_mappings %}<tr><td>{{d.shopify_sku}}</td><td>{{d.provider}}</td><td>{{d.fulfilled_sku or '—'}}</td><td>{{d.provider_variant_id or '—'}}</td><td>{{obj(d.printarea_keys_json,[])|join(', ')}}</td><td>{% if d.confirmed %}<span class="pill success">✓ Đã duyệt</span>{% else %}
+<span class="pill amber">Chờ phê duyệt</span>
+{% if user.role=='admin' and d.provider in ('printway','dreamship') %}
+<form method="post" action="/mappings/assistant/approve" style="margin-top:8px;min-width:260px">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="sku" value="{{d.shopify_sku}}">
+<label class="checkrow"><input name="source_verified" type="checkbox" value="yes" required> Đã kiểm tra nguồn Teeinblue Product Base</label>
+<label class="checkrow"><input name="product_verified" type="checkbox" value="yes" required> Cùng vật liệu, kích thước, shape</label>
+<label class="checkrow"><input name="variant_verified" type="checkbox" value="yes" required> Đúng biến thể nhà in</label>
+<label class="checkrow"><input name="areas_verified" type="checkbox" value="yes" required> Đúng print areas và file thiết kế</label>
+<button type="submit" class="btn outline small">Kiểm tra lại API &amp; phê duyệt</button>
+</form>{% endif %}{% endif %}</td></tr>
 {% else %}<tr><td class="emptyrow" colspan="6">Chưa có mapping API xưởng trực tiếp được lưu.</td></tr>{% endfor %}
 </tbody></table></div></section>
 {% if user.role=='admin' %}<section class="panel"><div class="panel-heading"><div><h2>Thêm / cập nhật quy tắc SKU</h2><p>Quy tắc tự gán cho đơn Shopify mới. Đơn đã nhận sẽ không bị ghi đè tùy tiện.</p></div></div><form action="/mappings" method="post" class="padding24"><input type="hidden" name="csrf" value="{{csrf}}"><div class="fields four"><label>SKU trên Shopify<input name="sku" placeholder="ORN-PET-01" required></label><label>Xưởng<select name="provider" required><option value="printway">Printway</option><option value="dreamship">Dreamship</option></select></label><label>Variant ID<input name="variant_id" placeholder="Variant tại xưởng"></label><label>Product / Catalog ID<input name="product_id" placeholder="Product ID"></label><label>Catalog ID<input name="catalog_id"></label><label>Printify Blueprint<input name="blueprint_id"></label><label>Printify Print Provider<input name="print_provider_id"></label><label>Printarea key<input name="printarea_key" value="front"></label><label>Printway Made in<input name="maker_location" placeholder="VN"></label><label>Printway Product Location<input name="product_location" placeholder="PW-2"></label></div><div class="alignright"><button class="btn primary">Lưu quy tắc SKU</button></div></form></section>{% endif %}
