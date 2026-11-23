@@ -189,6 +189,14 @@ def main():
                 data['teeinblue_mcp']={'status':result.get('status'),
                      'read_tools_available':len(result.get('tools',{})),
                      'catalog_list':(result.get('list_products') or {}).get('status')}
+                prior=result
+            # Schema-only diagnostics: field and argument names, never product data.
+            if isinstance(prior,dict) and prior.get('status')=='tools_discovered':
+                data['teeinblue_mcp_schema']={
+                    'tools':prior.get('tools') or {},
+                    'catalog_shape':(prior.get('list_products') or {}).get('shape') or {},
+                    'catalog_status':(prior.get('list_products') or {}).get('status')
+                }
         else:
             data['teeinblue_mcp']={'status':'missing_mcp_access_token'
                 if not settings.teeinblue_mcp_token else 'missing_mcp_endpoint'}
