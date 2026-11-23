@@ -8,7 +8,7 @@ from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
 from .config import settings
 from .workflows import poll_tracking
 from .teeinblue import sync_teeinblue, TeeinblueSellerError
-from .teeinblue_mcp import verify_product_catalog, TeeinblueMCPError
+from .teeinblue_mcp import verify_product_catalog, verify_specific_product_base, TeeinblueMCPError
 from .db import SessionLocal
 from .models import Order,Item,Customer,State
 from sqlalchemy import select
@@ -204,6 +204,27 @@ def main():
         else:
             data['teeinblue_mcp']={'status':'missing_mcp_access_token'
                 if not settings.teeinblue_mcp_token else 'missing_mcp_endpoint'}
+    # Opt-in targeted Product Base review. One MCP read per product ID; do not
+    # map providers or emit private product field values into application logs.
+    target=os.getenv('TEEINBLUE_MCP_VERIFY_PRODUCT_ID','').strip()
+    if (settings.order_source=='airtable' and target
+            and settings.teeinblue_mcp_token and settings.teeinblue_mcp_url):
+        with SessionLocal() as db:
+            previous=db.get(State,'teeinblue_mcp_target')
+            old_report=json.loads(previous.value) if previous else {}
+        if str(old_report.get('product_id') or '')!=target:
+            try:
+                report=verify_specific_product_base(target)
+            except TeeinblueMCPError as exc:
+                report={'product_id':target,'status':str(exc)[:100]}
+            except Exception as exc:
+                report={'product_id':target,'status':'unexpected_'+type(exc).__name__}
+            report['checked_at']=datetime.now(timezone.utc).isoformat()
+            with SessionLocal.begin() as db:
+                row=db.get(State,'teeinblue_mcp_target')
+                if row is None:db.add(State(key='teeinblue_mcp_target',value=json.dumps(report)))
+                else:row.value=json.dumps(report)
+            data['teeinblue_mcp_target']=report
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
     if settings.order_source=='airtable':
