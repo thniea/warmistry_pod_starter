@@ -244,3 +244,23 @@ def test_unknown_order_cannot_receive_tracking_and_no_tracking_is_invented():
         record = db.get(TeeinblueFulfillment, oid)
         assert record.status == 'sent' and record.blocks_dispatch
         assert not obj(record.lines_json)
+
+
+def test_historical_fulfillment_sync_leaves_existing_design_and_address_intact():
+    oid = _insert()
+    before = {}
+    with SessionLocal() as db:
+        order = db.get(Order, oid)
+        before = {'shipping':order.shipping_json, 'designs':order.items[0].designs_json}
+    incoming = _seller_doc()
+    document = incoming['data']['order']
+    document['tib_status'] = '10'
+    document['shipping_address']['address1'] = 'Different synthetic street'
+    with patch.object(teeinblue, 'settings', _settings()):
+        result = teeinblue.sync_teeinblue(max_orders=25, client=HTTP(value=incoming), initial_backfill=True)
+    assert result['scan_complete'] and result['fulfillment_updated'] == 1
+    with SessionLocal() as db:
+        order = db.get(Order, oid)
+        assert order.shipping_json == before['shipping']
+        assert order.items[0].designs_json == before['designs']
+        assert order.teeinblue_fulfillment.status == 'sent'

@@ -306,7 +306,7 @@ def _metadata(remote: dict):
             meta[field]=str(value).strip()[:150]
     return provider,meta
 
-def merge_order(document: dict, order_id: int) -> dict:
+def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dict:
     """Merge only exact matched seller order. Preserve staff decisions and supplier snapshots."""
     document=_document(document)
     with SessionLocal.begin() as db:
@@ -315,6 +315,18 @@ def merge_order(document: dict, order_id: int) -> dict:
             return {'status':'missing_local_order','items':0,'designs':0}
         if not _verified_document(document,order):
             return {'status':'unmatched_seller_order','items':0,'designs':0}
+        if fulfillment_only:
+            used = set()
+            matched = []
+            for remote in _lines(document):
+                item = _line_matches(order, remote, used)
+                if item is not None:
+                    used.add(item.id)
+                provider, _ = _metadata(remote)
+                matched.append((remote, item, provider))
+            updated, tracking_lines = _observed_fulfillment(db, order, document, matched)
+            return {'status':'merged', 'items':len(used), 'designs':0, 'address':False,
+                    'fulfillment_updated':updated, 'tracking_lines':tracking_lines}
         changed=False;matched_count=0;design_count=0;used=set()
         new_address=_shipping(document)
         if new_address:
@@ -475,7 +487,7 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
                 raise TeeinblueSellerError('seller_invalid_json') from exc
             if diagnostic is None and os.getenv('TEEINBLUE_SCHEMA_DIAGNOSTICS','').lower()=='true':
                 diagnostic = _schema_outline(result)
-            applied=merge_order(result,oid)
+            applied=merge_order(result,oid,fulfillment_only=initial_backfill)
             if applied['status']=='merged':
                 matched+=1;designs+=applied['designs'];addresses+=int(applied['address'])
                 fulfillment_updated+=int(applied['fulfillment_updated']);tracking_lines+=applied['tracking_lines']
