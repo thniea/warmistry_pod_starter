@@ -198,14 +198,14 @@ def test_tracking_from_seller_updates_each_line_and_blocks_duplicate_dispatch(au
     data = {
         'platform_order_id': '10001',
         'platform_domain': 'warmistry-test.myshopify.com',
-        'tib_status': 'partially_fulfilled', 'fulfillment_status': 'partial',
+        'tib_status': '13', 'fulfillment_status': 'partial',
         'line_items': [
             {'id': 11, 'platform_sku': 'ORN-PET-01', 'sku': 'SUPPLIER-ONLY',
-             'fulfiller': 'Printway', 'status': 'fulfilled', 'is_fulfilled': True,
+             'fulfiller': 'Printway', 'status': '9', 'is_fulfilled': True,
              'tracking_number': 'SYNTHETIC-TRACK', 'shipment_carrier': 'Mock carrier',
              'tracking_url': 'https://tracking.example.invalid/synthetic'},
             {'id': 12, 'platform_sku': 'SYNTHETIC-SECOND', 'fulfiller': 'Dreamship',
-             'status': 'sent'},
+             'status': '8'},
         ],
     }
     with patch.object(teeinblue, 'settings', _settings()):
@@ -236,7 +236,7 @@ def test_unknown_order_cannot_receive_tracking_and_no_tracking_is_invented():
     from app.models import TeeinblueFulfillment
     from app.ingestion import obj
     oid = _insert()
-    data = {'platform_order_id': '99999', 'tib_status': 'sent'}
+    data = {'platform_order_id': '99999', 'tib_status': 10}
     with patch.object(teeinblue, 'settings', _settings()):
         assert teeinblue.merge_order(data, oid)['status'] == 'unmatched_seller_order'
         assert teeinblue.merge_order({**data, 'platform_order_id': '10001'}, oid)['tracking_lines'] == 0

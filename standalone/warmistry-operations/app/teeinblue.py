@@ -150,18 +150,37 @@ def _line_matches(order: Order, remote: dict, used: set[int]):
     return choices[0] if len(choices)==1 else None
 
 FULFILLMENT_RANK = {
-    'unknown': 0, 'pending': 1, 'ready': 2, 'sent': 3,
-    'partial': 4, 'fulfilled': 5, 'cancelled': 6,
+    'unknown': 0,
+    'pending': 1, 'generating': 1, 'partially_generating': 1, 'paused': 1,
+    'partially_paused': 1, 'error': 1, 'partially_error': 1, 'missing': 1, 'customized': 1,
+    'ready': 2, 'partially_ready': 2,
+    'sending': 3, 'partially_sending': 3,
+    'sent': 4, 'partially_sent': 4, 'partial': 5, 'fulfilled': 6,
+    'cancelled': 7, 'not_eligible': 7, 'restocked': 7,
+}
+ORDER_TIB_STATUS = dict(enumerate((
+    'pending', 'generating', 'partially_generating', 'paused', 'partially_paused',
+    'ready', 'partially_ready', 'sending', 'partially_sending', 'sent', 'partially_sent',
+    'fulfilled', 'partial', 'error', 'partially_error', 'cancelled', 'missing',
+), 1))
+LINE_TIB_STATUS = {
+    1: 'generating', 2: 'ready', 3: 'paused', 6: 'sending', 7: 'error',
+    8: 'sent', 9: 'fulfilled', 10: 'cancelled', 11: 'pending', 12: 'customized', 13: 'missing',
 }
 
 
-def _fulfillment_status(value):
+def _fulfillment_status(value, numeric_codes=None):
     key = re.sub(r'[\s_-]+', ' ', str(value or '').strip().casefold())
+    if numeric_codes and key.isascii() and key.isdigit() and len(key) <= 2:
+        return numeric_codes.get(int(key), 'unknown')
     return {
         'draft': 'pending', 'pending': 'pending', 'unfulfilled': 'pending',
         'ready': 'ready', 'ready to fulfill': 'ready',
-        'sent': 'sent', 'partially fulfilled': 'partial', 'partial': 'partial',
+        'sending': 'sending', 'partially sending': 'partially_sending',
+        'sent': 'sent', 'partially sent': 'partially_sent',
+        'partially fulfilled': 'partial', 'partial': 'partial',
         'fulfilled': 'fulfilled', 'cancelled': 'cancelled', 'canceled': 'cancelled',
+        'not eligible': 'not_eligible', 'restocked': 'restocked',
     }.get(key, 'unknown')
 
 
@@ -169,23 +188,23 @@ def _observed_fulfillment(db, order, document, lines):
     observation = db.get(TeeinblueFulfillment, order.id)
     previous = obj(observation.lines_json, {}) if observation else {}
     merged = dict(previous)
-    order_status = _fulfillment_status(document.get('tib_status'))
+    order_status = _fulfillment_status(document.get('tib_status'), ORDER_TIB_STATUS)
     store_status = _fulfillment_status(document.get('fulfillment_status'))
-    held = store_status in ('partial', 'fulfilled', 'cancelled')
+    held = store_status in ('partial', 'fulfilled', 'cancelled', 'not_eligible', 'restocked')
     for remote, item, provider in lines:
-        status = _fulfillment_status(remote.get('status'))
+        status = _fulfillment_status(remote.get('status'), LINE_TIB_STATUS)
         store_line_status = _fulfillment_status(remote.get('fulfillment_status'))
         if remote.get('is_fulfilled') is True or store_line_status == 'fulfilled':
             if status != 'cancelled':
                 status = 'fulfilled'
-        elif store_line_status in ('partial', 'cancelled'):
+        elif store_line_status in ('partial', 'cancelled', 'not_eligible', 'restocked'):
             if FULFILLMENT_RANK[store_line_status] > FULFILLMENT_RANK[status]:
                 status = store_line_status
         raw_number = remote.get('tracking_number')
         number = str(raw_number).strip()[:180] if isinstance(raw_number, (str, int)) else ''
         url = safe_http_url(remote.get('tracking_url'))
         carrier = str(remote.get('shipment_carrier') or '').strip()[:100]
-        held = held or FULFILLMENT_RANK[status] >= FULFILLMENT_RANK['sent'] or bool(number or url)
+        held = held or FULFILLMENT_RANK[status] >= FULFILLMENT_RANK['sending'] or bool(number or url)
         remote_id = str(remote.get('id') or '')
         if not remote_id and not item:
             continue
@@ -222,7 +241,7 @@ def _observed_fulfillment(db, order, document, lines):
     old_status = observation.status or 'unknown'
     if FULFILLMENT_RANK[old_status] > FULFILLMENT_RANK[order_status]:
         order_status = old_status
-    held = held or bool(observation.blocks_dispatch) or FULFILLMENT_RANK[order_status] >= FULFILLMENT_RANK['sent']
+    held = held or bool(observation.blocks_dispatch) or FULFILLMENT_RANK[order_status] >= FULFILLMENT_RANK['sending']
     changed = previous != merged or old_status != order_status or bool(observation.blocks_dispatch) != held
     observation.status = order_status
     observation.blocks_dispatch = held

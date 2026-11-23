@@ -3,7 +3,7 @@
   <span class="pill alert">Đã hủy</span>
 {% elif o.jobs|selectattr('needs_attention')|list|length %}
   <span class="pill alert">Cần đối soát</span>
-{% elif evidence and evidence.status in ['sent', 'partial', 'fulfilled'] %}
+{% elif evidence and evidence.status in ['sending', 'partially_sending', 'sent', 'partially_sent', 'partial', 'fulfilled'] %}
   <span class="pill {{ 'success' if evidence.status == 'fulfilled' else 'blue' }}">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
 {% elif o.jobs|selectattr('status','equalto','shipped')|list|length %}
   <span class="pill success">Đã vận chuyển</span>
@@ -11,6 +11,8 @@
   <span class="pill blue">Đã gửi xưởng</span>
 {% elif evidence and evidence.blocks_dispatch %}
   <span class="pill alert">Cần đối soát Teeinblue</span>
+{% elif evidence and evidence.status not in ['unknown', 'ready'] %}
+  <span class="pill amber">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
 {% else %}
   <span class="pill amber">Chờ duyệt</span>
 {% endif %}
