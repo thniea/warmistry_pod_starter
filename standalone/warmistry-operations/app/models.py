@@ -71,6 +71,7 @@ class Item(Base):
     review_signature: Mapped[str]=mapped_column(String(64),default='')
     reviewed_by: Mapped[int|None]=mapped_column(ForeignKey('users.id'),nullable=True)
     order: Mapped[Order]=relationship('Order',back_populates='items')
+    artwork_overrides: Mapped[list[ArtworkOverride]]=relationship('ArtworkOverride',back_populates='item',cascade='all,delete-orphan',lazy='selectin')
 class Mapping(Base):
     __tablename__='mappings'
     sku: Mapped[str]=mapped_column(String(250),primary_key=True)
@@ -138,3 +139,19 @@ class DirectSku(Base):
     confirmed: Mapped[bool]=mapped_column(Boolean,default=False)
     confirmed_by: Mapped[int|None]=mapped_column(ForeignKey('users.id'),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+
+class ArtworkOverride(Base):
+    """Per-printarea staff replacement; original Teeinblue designs_json stays untouched."""
+    __tablename__ = 'artwork_overrides'
+    __table_args__ = (UniqueConstraint('item_id', 'area', name='uq_artwork_item_area'),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey('order_items.id'), index=True)
+    area: Mapped[str] = mapped_column(String(50))
+    object_key: Mapped[str] = mapped_column(String(400), unique=True)
+    mime: Mapped[str] = mapped_column(String(40))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    filename: Mapped[str] = mapped_column(String(160), default='')
+    created_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    item: Mapped[Item] = relationship('Item', back_populates='artwork_overrides')
