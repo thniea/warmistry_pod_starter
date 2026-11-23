@@ -329,6 +329,101 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
     direct=db.scalars(select(DirectSku).order_by(DirectSku.shopify_sku)).all()
     return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
 
+@app.get('/mappings/assistant',response_class=HTMLResponse)
+def guided_product_mapping(request:Request,base_id:str='',provider:str='printway',
+    query:str='',code:str='',sku:str='',tib_variant_id:str='',u:User=Depends(require_admin)):
+    """Guided lookup. Supplier responses are candidates, never approved mappings."""
+    from .assisted_mapping import source_product,candidate_products,MatchingError
+    source=None; candidates=[];error=''
+    if provider not in ('printway','dreamship'):provider='printway'
+    if base_id:
+        try:
+            source=source_product(base_id)
+            term=(query or source.get('name') or '').strip()
+            # Searching a code uses vendor's exact read-only detail endpoint.
+            candidates=candidate_products(provider,search=term if query else '',code=code)
+        except MatchingError as exc:
+            error=str(exc)[:220]
+    return render(request,'mapping_assistant.html',{
+        'source':source,'candidates':candidates,'error':error,
+        'base_id':base_id,'provider':provider,'query':query,'code':code,
+        'sku':sku,'tib_variant_id':tib_variant_id},u)
+
+@app.post('/mappings/assistant/draft')
+def guided_mapping_draft(request:Request,
+    base_id:str=Form(''),provider:str=Form(''),sku:str=Form(''),
+    tib_variant_id:str=Form(''),provider_product:str=Form(''),
+    provider_variant_id:str=Form(''),fulfilled_sku:str=Form(''),
+    printarea_keys:str=Form(''),maker_location:str=Form(''),
+    product_location:str=Form(''),csrf:str=Form(''),
+    u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    """Save an UNAPPROVED candidate only after server-side supplier readback."""
+    guard(request,csrf)
+    from .assisted_mapping import printway_detail,MatchingError,source_product
+    from .provider_catalog_browser import browse,CatalogError
+    if provider not in ('printway','dreamship'):
+        return redirect('/mappings/assistant','Chỉ hỗ trợ Printway và Dreamship.')
+    if not re.fullmatch(r'[1-9][0-9]{0,10}',base_id):
+        return redirect('/mappings/assistant','Teeinblue Product Base ID không hợp lệ.')
+    sku=sku.strip();tib_variant_id=tib_variant_id.strip()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{4,250}',sku) or not re.fullmatch(r'[1-9][0-9]{0,17}',tib_variant_id):
+        return redirect('/mappings/assistant','SKU hoặc Teeinblue Variant ID không hợp lệ.')
+    from .teeinblue_crosswalk import parse_shopify_campaign_sku
+    parsed=parse_shopify_campaign_sku(sku)
+    if parsed and parsed['tib_variant_id']!=tib_variant_id:
+        return redirect('/mappings/assistant','SKU không khớp Teeinblue Variant ID.')
+    source=source_product(base_id)
+    if source['status']=='verified' and not any(v['id']==tib_variant_id for v in source['variants']):
+        return redirect('/mappings/assistant','TIB Variant ID không tồn tại trên Product Base được đọc.')
+    try:
+        if provider=='printway':
+            product=printway_detail(provider_product)
+        else:
+            if not re.fullmatch(r'[1-9][0-9]{0,17}',provider_product):
+                raise MatchingError('Dreamship Item ID không hợp lệ.')
+            result=browse('dreamship',item_id=provider_product)
+            if len(result['items'])!=1 or result['items'][0]['id']!=provider_product:
+                raise MatchingError('Không xác minh được Dreamship Item ID.')
+            product=result['items'][0]
+        variants=product['variants']
+        selected=next((v for v in variants if v['id']==provider_variant_id and v['id']),None)
+        if not selected:
+            raise MatchingError('Variant ID chưa được xác minh trong API chi tiết sản phẩm.')
+        areas=[a.strip().lower() for a in printarea_keys.split(',') if a.strip()]
+        if (not areas or len(areas)>10 or len(areas)!=len(set(areas))
+            or any(not re.fullmatch(r'[a-z0-9_-]{1,40}',a) for a in areas)):
+            raise MatchingError('Print Area không hợp lệ.')
+        supplier_areas={a['key'] for a in product['print_areas'] if a['key']}
+        if supplier_areas and not set(areas).issubset(supplier_areas):
+            raise MatchingError('Print Area chưa khớp với catalog nhà in.')
+        # Printway item_sku is supplier-side evidence, not Teeinblue's sku.
+        if provider=='printway' and selected['sku'] and fulfilled_sku.strip()!=selected['sku']:
+            raise MatchingError('Fulfilled SKU phải khớp đúng SKU biến thể Printway trả về.')
+        if provider=='printway' and (not fulfilled_sku.strip()
+             or not maker_location.strip() or not product_location.strip()):
+            raise MatchingError('Printway cần Fulfilled SKU và Made In / Product Location đã xác minh.')
+    except (MatchingError,CatalogError) as exc:
+        return redirect('/mappings/assistant',str(exc)[:200])
+    existing=db.get(DirectSku,sku)
+    if existing and existing.confirmed:
+        return redirect('/mappings','Mapping đã duyệt không thể ghi đè bằng trợ lý.')
+    if existing and existing.provider not in ('',provider):
+        return redirect('/mappings','SKU đã có mapping nháp cho xưởng khác; cần đối soát trước.')
+    row=existing or DirectSku(shopify_sku=sku)
+    db.add(row)
+    row.provider=provider
+    row.teeinblue_product_base_id=base_id
+    row.teeinblue_variant_id=tib_variant_id
+    row.fulfillment_catalog_id=provider_product
+    row.provider_variant_id=provider_variant_id
+    row.fulfilled_sku=fulfilled_sku.strip()[:250] if provider=='printway' else ''
+    row.printarea_keys_json=json.dumps(areas)
+    row.maker_location=maker_location.strip()[:80] if provider=='printway' else ''
+    row.product_location=product_location.strip()[:80] if provider=='printway' else ''
+    row.confirmed=False;row.confirmed_by=None
+    db.commit()
+    return redirect('/mappings','Đã lưu mapping NHÁP từ API nhà in. Admin cần kiểm tra vật liệu, kích thước, vị trí in và phê duyệt riêng trước khi gửi xưởng.')
+
 @app.get('/mappings/catalog/{provider}',response_class=HTMLResponse)
 def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str='',
     u:User=Depends(require_admin)):
