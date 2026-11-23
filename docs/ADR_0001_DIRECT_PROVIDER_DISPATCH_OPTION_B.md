@@ -6,6 +6,9 @@ Status: ACCEPTED by store owner; implementation rollout remains gated.
 ## Decision
 Warmistry Operations is the single production-dispatch owner for eligible orders. Shopify is the commerce/order source; Teeinblue supplies personalization, print-ready artwork and reconciliation metadata. Warmistry Operations sends approved orders DIRECTLY to Printify, Printway or Dreamship using the provider's separate API credentials. Operators must NOT also click Teeinblue **Confirm & Send** for the same lines.
 
+## Confirmed operational behavior (owner report, 2026-11-23)
+A newly appearing Teeinblue order is NOT automatically forwarded to a print provider: staff must explicitly click the manual confirmation/send action. Under Option B, staff must leave this action unused for all orders assigned to Warmistry Operations. This does NOT prove historical or exceptional orders were never manually submitted; every order still requires reconciliation before direct provider Create.
+
 Existing Teeinblue-to-provider API connections are not equivalent to verified independent credentials for Warmistry.
 
 ## Non-negotiable source isolation
