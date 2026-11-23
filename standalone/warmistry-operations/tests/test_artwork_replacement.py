@@ -72,6 +72,20 @@ class ArtworkReplacementTest(unittest.TestCase):
         self.assertEqual(result["items"][0]["code"],"CSSGO")
         self.assertEqual(result["items"][0]["variants"][0]["sku"],"PW-100")
 
+    def test_supplier_catalog_jinja_list_render(self):
+        from pathlib import Path
+        from jinja2 import Environment, FileSystemLoader
+        templates=Path(__file__).resolve().parents[1] / "app" / "templates"
+        env=Environment(loader=FileSystemLoader(str(templates)))
+        output=env.get_template("supplier_catalog.html").render(
+            catalog={"provider":"printway","page":1,"items":[{
+                "id":"22","name":"Ceramic","code":"CRORUS","variants":[],
+                "print_areas":[],"schema_fields":["id","variants"]}],"total_page":1},
+            error="",item_id="",user=type("Staff",(),{"role":"admin"})(),
+            csrf="test",notice="",test_mode=True,config=None,obj=lambda *a,**k:{})
+        self.assertIn("Ceramic",output)
+        self.assertIn("CRORUS",output)
+
     def test_png_valid_and_bad_bytes_rejected(self):
         f=io.BytesIO()
         Image.new("RGB",(300,300),(255,255,255)).save(f,format="PNG")
