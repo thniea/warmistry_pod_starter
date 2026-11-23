@@ -145,6 +145,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
 def signature(item:Item) -> str:
     blob=j({'title':item.title,'sku':item.sku,'quantity':item.quantity,'remaining':item.remaining,
             'personalization':obj(item.properties_json,[]),'designs':obj(item.designs_json,[]),
+            'artwork_overrides':sorted((o.area,o.sha256,o.object_key) for o in item.artwork_overrides),
             'provider':item.provider,'catalog':item.catalog_id,'product':item.product_id,'variant':item.variant_id,
             'blueprint':item.blueprint_id,'maker':item.print_provider_id,'area':item.printarea_key,
             'maker_location':item.maker_location,'product_location':item.product_location})
