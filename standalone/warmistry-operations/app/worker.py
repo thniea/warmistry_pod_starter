@@ -9,6 +9,7 @@ from .config import settings
 from .workflows import poll_tracking
 from .teeinblue import sync_teeinblue, TeeinblueSellerError
 from .teeinblue_mcp import verify_product_catalog, verify_specific_product_base, TeeinblueMCPError
+from .teeinblue_crosswalk import verify_campaign_variant, parse_shopify_campaign_sku
 from .db import SessionLocal
 from .models import Order,Item,Customer,State
 from sqlalchemy import select
@@ -234,6 +235,46 @@ def main():
             'matching_order_items':len(matches),
             'distinct_orders':len({row[0] for row in matches})
         }
+    # Human-supplied Round Ceramic case. Once-only read-only crosswalk audit;
+    # no supplier or manual mapping records are modified.
+    if (settings.order_source=='airtable'
+            and os.getenv('TEEINBLUE_CROSSWALK_AUDIT','').lower()=='true'):
+        case_sku='4nv_1020387_9340039'
+        with SessionLocal() as db:
+            all_items=db.execute(select(Item.sku,Item.order_id)).all()
+            named_orders=db.execute(select(Order.id).where(Order.name.ilike('%WIT1385%'))).all()
+            state=db.get(State,'teeinblue_round_ceramic_crosswalk')
+            previous=json.loads(state.value) if state else {}
+        audit={
+           'case':'Round Ceramic two-sided',
+           'campaign_id':'1020387',
+           'tib_variant_id':'9340039',
+           'fulfilled_sku':'10017849',
+           'shopify_sku_matches':sum(str(sku or '').strip()==case_sku for sku,_ in all_items),
+           'variant_suffix_matches':sum(
+                (parse_shopify_campaign_sku(sku) or {}).get('tib_variant_id')=='9340039'
+                for sku,_ in all_items),
+           'order_wit1385_found':bool(named_orders),
+           'order_wit1385_count':len(named_orders)
+        }
+        try:
+            result=verify_campaign_variant(
+                title='Round Ceramic',campaign_sku=case_sku,
+                fulfilled_sku='10017849',
+                expected_areas={
+                   'artwork_front':{'id':1086348,'width':898,'height':898},
+                   'artwork_back':{'id':1086349,'width':898,'height':898}})
+            audit['mcp_validation']=result
+        except TeeinblueMCPError as exc:
+            audit['mcp_validation']={'status':str(exc)[:100]}
+        except Exception as exc:
+            audit['mcp_validation']={'status':'unexpected_'+type(exc).__name__}
+        audit['checked_at']=datetime.now(timezone.utc).isoformat()
+        with SessionLocal.begin() as db:
+            old=db.get(State,'teeinblue_round_ceramic_crosswalk')
+            if old is None:db.add(State(key='teeinblue_round_ceramic_crosswalk',value=json.dumps(audit)))
+            else:old.value=json.dumps(audit)
+        data['teeinblue_round_ceramic_crosswalk']=audit
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
     if settings.order_source=='airtable':
