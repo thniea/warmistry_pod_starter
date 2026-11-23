@@ -49,6 +49,16 @@ def test_wizard_renders_candidates_and_never_auto_confirms(auth):
     with SessionLocal() as db:
         assert db.query(DirectSku).count()==0
 
+def test_wizard_reports_provider_catalog_error(auth):
+    from app.provider_catalog_browser import CatalogError
+
+    client,_=auth
+    with patch("app.assisted_mapping.source_product",return_value={"name":"Ceramic"}), \
+         patch("app.assisted_mapping.candidate_products",side_effect=CatalogError("Catalog unavailable")):
+        response=client.get("/mappings/assistant",params={"base_id":"377197","provider":"dreamship"})
+    assert response.status_code==200
+    assert "Catalog unavailable" in response.text
+
 def test_wizard_saves_draft_and_blocks_unverified_variant(auth):
     client,_=auth
     page=client.get("/mappings/assistant")
@@ -99,7 +109,19 @@ def test_wizard_requires_manual_checks_before_approval(auth):
         assert db.get(DirectSku,info['sku']).confirmed is False
     with patch('app.assisted_mapping.source_product',return_value={
         'status':'verified','variants':[{'id':'9340039'}]
-    }),patch('app.assisted_mapping.printway_detail',return_value=SAMPLE):
+    }),patch('app.assisted_mapping.printway_detail',return_value=SAMPLE) as catalog:
+        catalog.return_value={**SAMPLE,"print_areas":[]}
+        client.post('/mappings/assistant/approve',data=info,follow_redirects=False)
+        with SessionLocal.begin() as db:
+            assert not db.get(DirectSku,info['sku']).confirmed
+            db.add(Mapping(sku=info['sku'],provider='printway',variant_id='existing'))
+        catalog.return_value=SAMPLE
+        client.post('/mappings/assistant/approve',data=info,follow_redirects=False)
+        with SessionLocal.begin() as db:
+            assert not db.get(DirectSku,info['sku']).confirmed
+            existing=db.get(Mapping,info['sku'])
+            assert existing.variant_id=='existing'
+            db.delete(existing)
         accepted=client.post('/mappings/assistant/approve',data=info,follow_redirects=False)
     assert accepted.status_code==303
     with SessionLocal() as db:

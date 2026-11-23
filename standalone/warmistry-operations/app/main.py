@@ -334,6 +334,7 @@ def guided_product_mapping(request:Request,base_id:str='',provider:str='printway
     query:str='',code:str='',sku:str='',tib_variant_id:str='',u:User=Depends(require_admin)):
     """Guided lookup. Supplier responses are candidates, never approved mappings."""
     from .assisted_mapping import source_product,candidate_products,MatchingError
+    from .provider_catalog_browser import CatalogError
     source=None; candidates=[];error=''
     if provider not in ('printway','dreamship'):provider='printway'
     if base_id:
@@ -344,7 +345,7 @@ def guided_product_mapping(request:Request,base_id:str='',provider:str='printway
             # This remains only a proposal; never infer product equivalence.
             lookup_code=code or (source.get('catalog_code','') if provider=='printway' else '')
             candidates=candidate_products(provider,search=term,code=lookup_code)
-        except MatchingError as exc:
+        except (MatchingError,CatalogError) as exc:
             error=str(exc)[:220]
     return render(request,'mapping_assistant.html',{
         'source':source,'candidates':candidates,'error':error,
@@ -361,7 +362,7 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
     sku=sku.strip()
     if any(flag!='yes' for flag in (source_verified,product_verified,variant_verified,areas_verified)):
         return redirect('/mappings','Admin cần xác nhận đủ nguồn, vật liệu/size, variant và print areas.')
-    row=db.get(DirectSku,sku)
+    row=db.get(DirectSku,sku,with_for_update=True)
     if not row or row.confirmed or row.provider not in ('printway','dreamship'):
         return redirect('/mappings','Mapping nháp không tồn tại, đã duyệt hoặc chọn sai nhà in.')
     from .assisted_mapping import source_product,printway_detail,MatchingError
@@ -375,8 +376,8 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
             vendor=printway_detail(row.fulfillment_catalog_id)
         else:
             result=browse('dreamship',item_id=row.fulfillment_catalog_id)
-            if len(result['items'])!=1:
-                raise MatchingError('Không đọc được Dreamship Item.')
+            if len(result['items'])!=1 or result['items'][0]['id']!=row.fulfillment_catalog_id:
+                raise MatchingError('Dreamship Item ID không khớp mapping.')
             vendor=result['items'][0]
         variant=next((v for v in vendor['variants'] if v['id']==row.provider_variant_id and v['id']),None)
         if not variant:raise MatchingError('Nhà in không còn trả Variant đã chọn.')
@@ -384,27 +385,29 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
         if not isinstance(expected,list) or not expected:
             raise MatchingError('Mapping thiếu vùng in.')
         available={a['key'] for a in vendor['print_areas'] if a['key']}
-        if available and not set(expected).issubset(available):
-            raise MatchingError('Vùng in không còn khớp catalog.')
+        if not available or not set(expected).issubset(available):
+            raise MatchingError('Chưa xác minh được vùng in trong catalog nhà in.')
         if row.provider=='printway':
             if not all((row.fulfilled_sku,row.maker_location,row.product_location)):
                 raise MatchingError('Printway thiếu Fulfilled SKU hoặc production location.')
-            if variant['sku'] and variant['sku']!=row.fulfilled_sku:
-                raise MatchingError('Printway Item SKU đã thay đổi; không thể duyệt.')
+            if variant['sku']!=row.fulfilled_sku:
+                raise MatchingError('Không xác minh được SKU biến thể Printway.')
     except (MatchingError,CatalogError,ValueError,TypeError) as exc:
         return redirect('/mappings','Chưa duyệt: '+str(exc)[:180])
-    existing=db.get(Mapping,sku)
-    if existing and existing.provider not in ('',row.provider):
-        return redirect('/mappings','SKU đã gán nhà in khác; cần đối soát, không ghi đè.')
+    fields={
+        'provider':row.provider,
+        'catalog_id':row.fulfillment_catalog_id,
+        'product_id':row.teeinblue_product_base_id,
+        'variant_id':row.provider_variant_id,
+        'printarea_key':expected[0],
+        'maker_location':row.maker_location,
+        'product_location':row.product_location,
+    }
+    existing=db.get(Mapping,sku,with_for_update=True)
+    if existing and any(getattr(existing,key)!=value for key,value in fields.items()):
+        return redirect('/mappings','SKU đã có mapping khác; cần đối soát trước khi thay đổi.')
     if not existing:
-        existing=Mapping(sku=sku);db.add(existing)
-    existing.provider=row.provider
-    existing.catalog_id=row.fulfillment_catalog_id
-    existing.product_id=row.teeinblue_product_base_id
-    existing.variant_id=row.provider_variant_id
-    existing.printarea_key=expected[0]
-    existing.maker_location=row.maker_location
-    existing.product_location=row.product_location
+        db.add(Mapping(sku=sku,**fields))
     row.confirmed=True;row.confirmed_by=u.id
     db.commit()
     return redirect('/mappings','Đã phê duyệt mapping sau khi xác minh lại API. Chưa gửi đơn sản xuất.')
@@ -464,7 +467,7 @@ def guided_mapping_draft(request:Request,
             raise MatchingError('Printway cần Fulfilled SKU và Made In / Product Location đã xác minh.')
     except (MatchingError,CatalogError) as exc:
         return redirect('/mappings/assistant',str(exc)[:200])
-    existing=db.get(DirectSku,sku)
+    existing=db.get(DirectSku,sku,with_for_update=True)
     if existing and existing.confirmed:
         return redirect('/mappings','Mapping đã duyệt không thể ghi đè bằng trợ lý.')
     if existing and existing.provider not in ('',provider):
