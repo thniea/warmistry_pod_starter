@@ -49,7 +49,7 @@ def upload_artwork(*, order_id: int, item_id: int, area: str, data: bytes):
     client, bucket = _storage()
     key = f"replacements/{order_id}/{item_id}/{uuid.uuid4().hex}/{area}.{ext}"
     client.put_object(Bucket=bucket, Key=key, Body=data, ContentType=mime,
-                      ServerSideEncryption="AES256", Metadata={"sha256": hashlib.sha256(data).hexdigest()})
+                      Metadata={"sha256": hashlib.sha256(data).hexdigest()})
     return {"key": key, "mime": mime, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
 
 def provider_artwork_url(object_key: str) -> str:
@@ -63,3 +63,13 @@ def provider_artwork_url(object_key: str) -> str:
 def delete_artwork(object_key: str):
     client, bucket = _storage()
     client.delete_object(Bucket=bucket, Key=object_key)
+
+def read_artwork(object_key: str) -> bytes:
+    """Fetch a staff preview through the authenticated app, not a public bucket."""
+    if not object_key.startswith("replacements/") or ".." in object_key:
+        raise ProviderError("Invalid private artwork storage key.")
+    client, bucket = _storage()
+    response = client.get_object(Bucket=bucket, Key=object_key)
+    if int(response.get("ContentLength", MAX_UPLOAD_BYTES + 1)) > MAX_UPLOAD_BYTES:
+        raise ProviderError("Replacement artwork object is unexpectedly large.")
+    return response["Body"].read(MAX_UPLOAD_BYTES + 1)
