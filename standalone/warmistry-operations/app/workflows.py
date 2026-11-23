@@ -1,5 +1,5 @@
 from __future__ import annotations
-import hashlib,json,uuid,logging
+import hashlib,json,uuid,logging,os
 from datetime import datetime,timezone
 from sqlalchemy import select,update
 from sqlalchemy.orm import Session
@@ -75,6 +75,17 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
         if not order:raise WorkflowError('Order not found')
         check_shipping(order)
         items=group_items(order,provider)
+        if client is None:
+            from .direct_fulfillment import check, live_dispatch_enabled
+            inspection=check(order,provider,db)
+            if not inspection['ok']:
+                raise WorkflowError('Direct provider preflight failed: '+', '.join(inspection['errors'])[:250])
+            # Independent live dispatch kill switch. Changing PROVIDER_TEST_MODE alone
+            # is not enough to allow a paid production order.
+            if not settings.provider_test_mode and not live_dispatch_enabled():
+                raise WorkflowError('Live supplier submission disabled: ENABLE_LIVE_DISPATCH=true is required')
+            if provider=='printify' and not settings.provider_test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
+                raise WorkflowError('Printify Order Approval must be set to Manual and explicitly confirmed')
         job=db.scalar(select(Job).where(Job.order_id==order_id,Job.provider==provider))
         if job and job.status!='ready':raise WorkflowError('Job already sent or awaiting reconciliation. Never send twice.')
         if not job:
