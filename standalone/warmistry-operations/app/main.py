@@ -177,20 +177,7 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
     if not it or it.order_id!=order_id:raise HTTPException(status_code=404)
     fields=dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location)
     if design_urls.strip():
-        from .ingestion import safe_http_url
-        links=[x.strip() for x in design_urls.strip().splitlines() if x.strip()]
-        mappings=[]
-        for row in links:
-            # Accept `front|https://...` or `back|https://...`; a bare URL
-            # uses the selected default print area. Multiple areas must be
-            # specified explicitly so Teeinblue files cannot swap surfaces.
-            area,sep,url=row.partition('|')
-            if not sep:area,url=(printarea_key or 'front'),row
-            area=area.strip().lower()
-            if not re.fullmatch(r'[a-z0-9_\-]{1,40}',area) or not safe_http_url(url.strip()):
-                return redirect(f'/orders/{order_id}','Printarea/URL không hợp lệ. Dùng front|https://... hoặc back|https://...')
-            mappings.append({'key':area,'url':url.strip()})
-        fields['designs_json']=mappings
+        return redirect(f'/orders/{order_id}','Không ghi đè file Teeinblue gốc bằng URL. Vui lòng dùng Upload file thay thế.')
     try:
         update_item_mapping(db,item_id,fields,u.id);db.commit()
         return redirect(f'/orders/{order_id}', 'Đã lưu phân công; cần duyệt lại file.')
@@ -214,9 +201,12 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
         return redirect(f'/orders/{order_id}','Đơn đã tạo lệnh nhà in; không thể đổi artwork. Cần đối soát.')
     # A previously unknown print area cannot silently be created by uploading.
     original_areas=set()
-    from .providers import artwork_manifest
     try:original_areas=set(artwork_manifest(item))
     except ProviderError:original_areas={item.printarea_key}
+    approved_mapping=db.get(DirectSku,item.sku) if item.sku else None
+    if approved_mapping and approved_mapping.confirmed and approved_mapping.provider==item.provider:
+        areas=obj(approved_mapping.printarea_keys_json,[])
+        if isinstance(areas,list):original_areas.update(str(x) for x in areas)
     if area not in original_areas:
         return redirect(f'/orders/{order_id}','Vùng in không khớp file Teeinblue/mapping.')
     data=await artwork.read(MAX_UPLOAD_BYTES+1)
