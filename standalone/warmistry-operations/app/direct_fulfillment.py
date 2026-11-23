@@ -70,11 +70,24 @@ def check(order:Order, provider:str, db):
                     errors.append('SKU '+item.sku+': File in phải đúng các mặt '+', '.join(expected))
         rows.append(row)
     if provider=='printify':
-        notices.append('Kiểm tra Printify Order Approval = Manual trước khi tạo đơn. Auto-approval có thể tự chạy sản xuất.')
+        notices.append('Printify shop có thể bật auto-approval: đơn mới có nguy cơ được sản xuất tự động.')
+        if not (settings.printify_token and settings.printify_shop_id):
+            errors.append('Chưa có Printify API token / Shop ID trên Web Service')
+        if not settings.provider_test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
+            errors.append('Chưa xác nhận Printify Order Approval đã chuyển sang Manual')
     if provider=='printway':
         notices.append('Printway: tạo đơn có thể kích hoạt auto-charge nếu cấu hình tài khoản cho phép.')
-    if provider=='dreamship' and settings.provider_test_mode:
-        notices.append('Dreamship: chỉ tạo test_order=true, không tính phí hoặc sản xuất.')
+        if not settings.printway_token:
+            errors.append('Chưa cấu hình Printway API token trực tiếp trên Web Service')
+        from .providers import Printway
+        try:Printway.configured_path('PRINTWAY_CREATE_PATH')
+        except ProviderError:
+            errors.append('Chưa xác nhận chính xác Printway V3 Create Order path')
+    if provider=='dreamship':
+        if not settings.dreamship_token:
+            errors.append('Chưa có Dreamship API token trực tiếp trên Web Service')
+        if settings.provider_test_mode:
+            notices.append('Dreamship: chỉ tạo test_order=true, không tính phí hoặc sản xuất.')
     if not settings.provider_test_mode and not live_dispatch_enabled():
         notices.append('Chưa mở khóa gửi đơn thật: ENABLE_LIVE_DISPATCH=false')
     if settings.provider_test_mode and provider!='dreamship':
