@@ -11,7 +11,7 @@
 <button class="btn outline">Tìm Item</button></form>
 {% endif %}
 <div class="panel"><div class="panel-heading"><div><h2>Danh mục / trang {{catalog.page}}</h2><p>Chỉ lưu mapping sau khi kiểm tra đúng vật liệu, kích thước, Item Variant và Print Area.</p></div></div>
-{% for item in catalog.items %}
+{% for item in catalog['items'] %}
 <div class="item-card" style="padding:16px">
 <h3>{{item.name or '(Tên không có trong phản hồi)'}}</h3>
 <p><b>ID:</b> <code>{{item.id or '—'}}</code> · <b>Code:</b> <code>{{item.code or '—'}}</code></p>
