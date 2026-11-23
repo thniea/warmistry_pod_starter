@@ -329,6 +329,19 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
     direct=db.scalars(select(DirectSku).order_by(DirectSku.shopify_sku)).all()
     return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
 
+@app.get('/mappings/catalog/{provider}',response_class=HTMLResponse)
+def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str='',
+    u:User=Depends(require_admin)):
+    from .provider_catalog_browser import browse,CatalogError
+    try:
+        result=browse(provider,page=page,item_id=item_id)
+        error=''
+    except CatalogError as exc:
+        result={'provider':provider,'page':page,'items':[],'total_page':None}
+        error=str(exc)[:200]
+    return render(request,'supplier_catalog.html',{'catalog':result,'error':error,
+        'item_id':item_id},u)
+
 @app.post('/mappings')
 def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
     guard(request,csrf)
