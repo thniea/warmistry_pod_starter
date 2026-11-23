@@ -15,7 +15,7 @@ class MatchingError(Exception):pass
 def source_product(base_id:str, client=None):
     if not re.fullmatch(r'[1-9][0-9]{0,10}',str(base_id)):
         raise MatchingError("Product Base ID phải là số dương.")
-    result={'id':str(base_id),'name':'','variants':[],'areas':[],'status':'manual'}
+    result={'id':str(base_id),'name':'','catalog_code':'','variants':[],'areas':[],'status':'manual'}
     if not (settings.teeinblue_mcp_token and settings.teeinblue_mcp_url):
         result['message']="Web Service chưa cấu hình Teeinblue MCP; điền Shopify SKU và Teeinblue Variant theo Product Base, chưa coi là tự xác minh."
         return result
@@ -32,6 +32,7 @@ def source_product(base_id:str, client=None):
         variants=_list_data(api.call('list-product-variants-tool',{'product_id':int(base_id)}),'variants')
         areas=_list_data(api.call('list-printareas-tool',{'product_id':int(base_id)}),'printareas')
         result['name']=str(product.get('title') or product.get('name') or '')[:160]
+        result['catalog_code']=str(product.get('fulfillment_catalog_id') or product.get('catalog_id') or product.get('catalogId') or '')[:80]
         result['variants']=[{
             'id':str(v.get('id') or '')[:80],
             'sku':str(v.get('sku') or '')[:100],
