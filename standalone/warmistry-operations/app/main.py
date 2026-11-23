@@ -168,7 +168,8 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
-                                       'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled()},u)
+                                       'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),
+                                       'artwork_storage_ready':all(os.getenv(x,'').strip() for x in ('ARTWORK_S3_BUCKET','ARTWORK_S3_ENDPOINT_URL','ARTWORK_S3_ACCESS_KEY_ID','ARTWORK_S3_SECRET_ACCESS_KEY'))},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
 def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
