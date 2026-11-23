@@ -22,6 +22,8 @@ def validated_artworks(item)->dict[str,str]:
         if not u:continue
         k=str(row.get('key','front')).lower()
         k=re.sub(r'^_?tib_design_link_?','',k)
+        # Teeinblue uses artwork_front/artwork_back; provider adapters use front/back.
+        if k.startswith('artwork_'):k=k[len('artwork_'):]
         # Default Shopify Teeinblue key '1' is a source index, not a print-area key.
         k=item.printarea_key if not k or k.isdigit() else k
         k=re.sub(r'[^a-z0-9_\-]','',k)
@@ -134,12 +136,31 @@ class Printway(Provider):
         sh=obj(order.shipping_json)
         rows=[]
         for i in items:
-            if not i.variant_id or not i.sku or not i.maker_location or not i.product_location:
-                raise ProviderError('Printway needs variant_id, item SKU, made_in_location and product_location.')
+            # The Shopify SKU (4nv_campaign_variant) is NOT Printway's Fulfilled SKU.
+            from .models import DirectSku
+            from .db import SessionLocal
+            with SessionLocal() as db:
+                mapping=db.get(DirectSku,i.sku)
+                if mapping:
+                    sku_approved=(mapping.confirmed and mapping.provider=='printway'
+                                  and bool(mapping.fulfilled_sku and mapping.provider_variant_id
+                                           and mapping.maker_location and mapping.product_location))
+                    supplier_sku=mapping.fulfilled_sku
+                    supplier_variant=mapping.provider_variant_id
+                    maker=mapping.maker_location
+                    product_location=mapping.product_location
+                    expected=obj(mapping.printarea_keys_json,[])
+                else:
+                    sku_approved=False;supplier_sku='';supplier_variant=''
+                    maker='';product_location='';expected=[]
+            if not sku_approved or i.variant_id!=supplier_variant:
+                raise ProviderError('Printway direct supplier SKU / variant requires verified mapping.')
             arts=validated_artworks(i)
-            row={'product_name':i.title,'variant_title':i.variant,'item_sku':i.sku,
-                 'variant_id':i.variant_id,'made_in_location':i.maker_location,
-                 'product_location':i.product_location,'unfulfill_quantity':i.remaining}
+            if not isinstance(expected,list) or not expected or set(arts)!=set(expected):
+                raise ProviderError('Printway expected print areas do not match verified Product Base.')
+            row={'product_name':i.title,'variant_title':i.variant,'item_sku':supplier_sku,
+                 'variant_id':supplier_variant,'made_in_location':maker,
+                 'product_location':product_location,'unfulfill_quantity':i.remaining}
             for k,url in arts.items():row['artwork_'+k]=url
             rows.append(row)
         body={'order_id':external_ref,'firstName':sh.get('firstName') or order.customer_name.split(' ')[0],
