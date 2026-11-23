@@ -340,8 +340,10 @@ def guided_product_mapping(request:Request,base_id:str='',provider:str='printway
         try:
             source=source_product(base_id)
             term=(query or source.get('name') or '').strip()
-            # Searching a code uses vendor's exact read-only detail endpoint.
-            candidates=candidate_products(provider,search=term,code=code)
+            # When Teeinblue explicitly supplies catalog code, query its details.
+            # This remains only a proposal; never infer product equivalence.
+            lookup_code=code or (source.get('catalog_code','') if provider=='printway' else '')
+            candidates=candidate_products(provider,search=term,code=lookup_code)
         except MatchingError as exc:
             error=str(exc)[:220]
     return render(request,'mapping_assistant.html',{
