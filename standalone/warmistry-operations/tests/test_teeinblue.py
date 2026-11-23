@@ -264,3 +264,33 @@ def test_historical_fulfillment_sync_leaves_existing_design_and_address_intact()
         assert order.shipping_json == before['shipping']
         assert order.items[0].designs_json == before['designs']
         assert order.teeinblue_fulfillment.status == 'sent'
+
+
+def test_bulk_tracking_scan_uses_cursor_and_exact_shopify_id():
+    oid = _insert()
+    calls = []
+
+    def respond(request):
+        calls.append(str(request.url))
+        assert request.method == 'GET' and request.url.path == '/openapi/v1/orders'
+        assert request.url.params['platform'] == 'shopify'
+        if 'cursor' not in request.url.params:
+            return httpx.Response(200, json={
+                'data':[{'platform_order_id':'99999','tib_status':'12'}],
+                'meta':{'next_cursor':'opaque-next'},
+            })
+        assert request.url.params['cursor'] == 'opaque-next'
+        return httpx.Response(200, json={
+            'data':[{'platform_order_id':'10001','platform_domain':'warmistry-test.myshopify.com',
+                     'tib_status':'12','line_items':[{'id':11,'status':'9',
+                     'tracking_number':'MOCK-TRACK'}]}],
+            'meta':{'next_cursor':None},
+        })
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as stub, patch.object(teeinblue, 'settings', _settings()):
+        report = teeinblue.backfill_teeinblue_fulfillment(client=stub)
+    assert report['scan_complete'] and report['matched'] == report['tracking_lines'] == 1
+    assert len(calls) == 2
+    with SessionLocal() as db:
+        assert db.get(Order, oid).teeinblue_fulfillment.status == 'fulfilled'
+        assert db.scalar(select(Job)) is None

@@ -427,6 +427,69 @@ def _schema_outline(payload):
                 break
     return result
 
+
+def backfill_teeinblue_fulfillment(client=None):
+    """Use the documented Shopify orders list to avoid one API call per order."""
+    if not settings.teeinblue_api_key:
+        return {'status':'missing_api_key','checked':0,'matched':0}
+    with SessionLocal() as db:
+        missing = {
+            number: order.id for order in db.scalars(
+                select(Order).where(~Order.teeinblue_fulfillment.has()))
+            if (number := _order_number(order))
+        }
+    initial_count = len(missing)
+    headers = {'Authorization': 'Bearer ' + settings.teeinblue_api_key, 'Accept':'application/json'}
+    params = {'platform':'shopify', 'per_page':100}
+    cursors = set()
+    checked = matched = updated = tracking = 0
+    http = client or httpx.Client(timeout=20, follow_redirects=False)
+    try:
+        for _ in range(20):
+            if not missing:
+                break
+            try:
+                response = http.get('https://api.teeinblue.com/openapi/v1/orders',
+                                    headers=headers, params=params)
+            except httpx.HTTPError as exc:
+                raise TeeinblueSellerError('seller_list_network_error') from exc
+            if response.status_code != 200:
+                raise TeeinblueSellerError('seller_list_http_' + str(response.status_code))
+            try:
+                page = response.json()
+            except ValueError as exc:
+                raise TeeinblueSellerError('seller_list_invalid_json') from exc
+            if not isinstance(page, dict) or not isinstance(page.get('data'), list) or not isinstance(page.get('meta'), dict):
+                raise TeeinblueSellerError('seller_list_invalid_schema')
+            for document in page['data']:
+                if not isinstance(document, dict) or document.get('test_order') is True:
+                    continue
+                number = _shopify_id(document.get('platform_order_id'))
+                if number not in missing:
+                    continue
+                checked += 1
+                result = merge_order(document, missing[number], fulfillment_only=True)
+                if result['status'] != 'merged':
+                    continue
+                matched += 1
+                updated += int(result['fulfillment_updated'])
+                tracking += result['tracking_lines']
+                del missing[number]
+            cursor = page['meta'].get('next_cursor')
+            if not cursor:
+                break
+            if not isinstance(cursor, str) or cursor in cursors:
+                raise TeeinblueSellerError('seller_list_invalid_cursor')
+            cursors.add(cursor)
+            params['cursor'] = cursor
+    finally:
+        if client is None:
+            http.close()
+    return {'status':'ok','checked':checked,'matched':matched,
+            'fulfillment_updated':updated,'tracking_lines':tracking,
+            'scan_complete':not missing,'remaining':len(missing),'initial_count':initial_count}
+
+
 def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
     if not settings.teeinblue_api_key:
         return {'status':'missing_api_key','checked':0,'matched':0}

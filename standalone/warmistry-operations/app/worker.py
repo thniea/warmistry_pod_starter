@@ -1,5 +1,6 @@
 """Scheduled read-only synchronizer. NEVER creates production orders."""
 import json,logging,os
+from collections import Counter
 from datetime import datetime,timezone
 from datetime import datetime,timezone
 from .db import initialize
@@ -7,11 +8,12 @@ from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
 from .config import settings
 from .workflows import poll_tracking
-from .teeinblue import sync_teeinblue, TeeinblueSellerError
+from .teeinblue import backfill_teeinblue_fulfillment, sync_teeinblue, TeeinblueSellerError
 from .teeinblue_mcp import verify_product_catalog, verify_specific_product_base, TeeinblueMCPError
 from .teeinblue_crosswalk import verify_campaign_variant, parse_shopify_campaign_sku
 from .db import SessionLocal
-from .models import Order,Item,Customer,State
+from .models import Order,Item,Customer,State,TeeinblueFulfillment
+from .ingestion import obj
 from sqlalchemy import select
 
 def _safe_value_shape(value):
@@ -150,12 +152,24 @@ def main():
         try:
             with SessionLocal() as db:
                 initial_backfill = db.get(State, 'teeinblue_fulfillment_backfilled') is None
-            data['teeinblue']=sync_teeinblue(
-                max_orders=500 if initial_backfill else 25, initial_backfill=initial_backfill)
+                needs_bulk = initial_backfill and db.get(State, 'teeinblue_fulfillment_bulk_scanned') is None
+            if needs_bulk:
+                try:
+                    data['teeinblue'] = backfill_teeinblue_fulfillment()
+                except TeeinblueSellerError as exc:
+                    # Leave the stable per-order cursor for recovery if the list
+                    # endpoint isn't available for this merchant's read token.
+                    data['teeinblue'] = {'status':str(exc)[:80]}
+                with SessionLocal.begin() as db:
+                    db.add(State(key='teeinblue_fulfillment_bulk_scanned',
+                                 value=datetime.now(timezone.utc).isoformat()))
+            else:
+                data['teeinblue'] = sync_teeinblue(
+                    max_orders=25, initial_backfill=initial_backfill)
             summary=data['teeinblue']
             safe={key:summary[key] for key in ('status','checked','matched',
                   'design_items','addresses_seen','not_found','unmatched',
-                  'fulfillment_updated','tracking_lines','scan_complete') if key in summary}
+                  'fulfillment_updated','tracking_lines','scan_complete','remaining') if key in summary}
             safe['timestamp']=datetime.now(timezone.utc).isoformat()
             with SessionLocal.begin() as db:
                 state=db.get(State,'teeinblue_last_sync')
@@ -163,6 +177,14 @@ def main():
                 else:state.value=json.dumps(safe)
                 if initial_backfill and summary.get('scan_complete'):
                     db.add(State(key='teeinblue_fulfillment_backfilled',value=safe['timestamp']))
+                observations = db.scalars(select(TeeinblueFulfillment)).all()
+                data['teeinblue_coverage'] = {
+                    'orders': len(observations),
+                    'statuses': dict(Counter(row.status for row in observations)),
+                    'blocked_orders': sum(row.blocks_dispatch for row in observations),
+                    'tracking_lines': sum(sum(bool(line.get('tracking'))
+                        for line in obj(row.lines_json, {}).values()) for row in observations),
+                }
         except TeeinblueSellerError as exc:
             # Exception strings are internal fixed categories, not vendor responses.
             data['teeinblue']={'status':str(exc)[:80]}
