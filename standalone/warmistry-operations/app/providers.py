@@ -15,23 +15,39 @@ class ProviderError(Exception):pass
 class AmbiguousSend(ProviderError):pass
 
 def artwork_manifest(item):
-    """Resolve Teeinblue keys + explicit overrides; never mutate source designs."""
+    """Resolve original named Teeinblue areas and explicit staff replacements.
+
+    Multiple numeric _tib_design_link_N entries do NOT prove side order. With
+    multiple numeric references, require explicit replacement files for each
+    verified supplier area rather than risking front/back inversion.
+    """
     values={}
+    numeric=[]
     for row in obj(item.designs_json,[]):
         if not isinstance(row,dict):continue
         u=safe_http_url(row.get('url',''))
         if not u:continue
-        k=str(row.get('key','front')).lower()
-        k=re.sub(r'^_?tib_design_link_?','',k)
+        raw=str(row.get('key','')).lower().strip()
+        k=re.sub(r'^_?tib_design_link_?','',raw)
         if k.startswith('artwork_'):k=k[len('artwork_'):]
-        k=item.printarea_key if not k or k.isdigit() else k
+        if not k or k.isdigit():
+            numeric.append(u)
+            continue
         k=re.sub(r'[^a-z0-9_\\-]','',k)
-        if not k:raise ProviderError('Printarea key is missing')
+        if not k:raise ProviderError('Teiinblue print area cannot be resolved')
         if k in values and values[k]!=('source',u):
             raise ProviderError(f'Conflicting Teeinblue URLs for print area {k}')
         values[k]=('source',u)
+    if len(numeric)==1:
+        default=re.sub(r'[^a-z0-9_\\-]','',(item.printarea_key or 'front').lower())
+        if not default:raise ProviderError('Printarea key is missing')
+        if default in values and values[default]!=('source',numeric[0]):
+            raise ProviderError('Conflicting original artwork on the same print area')
+        values[default]=('source',numeric[0])
     for override in item.artwork_overrides:
         values[override.area]=('override',override.object_key)
+    if len(numeric)>1 and not item.artwork_overrides:
+        raise ProviderError('Multiple numbered Teeinblue design links are ambiguous: verify supplier print areas and upload front/back separately.')
     if not values:raise ProviderError('No original or replacement artwork available.')
     return values
 
