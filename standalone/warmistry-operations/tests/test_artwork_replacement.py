@@ -82,7 +82,8 @@ class ArtworkReplacementTest(unittest.TestCase):
                 "id":"22","name":"Ceramic","code":"CRORUS","variants":[],
                 "print_areas":[],"schema_fields":["id","variants"]}],"total_page":1},
             error="",item_id="",user=type("Staff",(),{"role":"admin"})(),
-            csrf="test",notice="",test_mode=True,config=None,obj=lambda *a,**k:{})
+            csrf="test",notice="",test_mode=True,config=None,obj=lambda *a,**k:{},
+            request=type("Req",(),{"url":type("Url",(),{"path":"/mappings/catalog/printway"})()})())
         self.assertIn("Ceramic",output)
         self.assertIn("CRORUS",output)
 
