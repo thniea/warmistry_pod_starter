@@ -161,8 +161,8 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
     o=db.get(Order,order_id)
     if not o:raise HTTPException(status_code=404)
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
-    inspections={p:direct_preflight(o,p,db) for p in ('printify','printway','dreamship')}
-    return render(request,'order.html',{'order':o,'activity':activity,'providers':['printify','printway','dreamship'],
+    inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
+    return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
                                        'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled()},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
@@ -245,7 +245,7 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
 @app.post('/mappings')
 def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
     guard(request,csrf)
-    if provider not in ('printify','printway','dreamship'):raise HTTPException(400,detail='Invalid provider')
+    if provider not in ('printway','dreamship'):raise HTTPException(400,detail='Printify is retired for new fulfillment')
     sku=sku.strip()[:250]
     if not sku:raise HTTPException(400,detail='SKU is required')
     m=db.get(Mapping,sku)
