@@ -74,3 +74,36 @@ def test_wizard_saves_draft_and_blocks_unverified_variant(auth):
         assert row is not None and row.confirmed is False
         assert row.provider_variant_id=="123"
         assert db.get(Mapping,data["sku"]) is None
+
+def test_wizard_requires_manual_checks_before_approval(auth):
+    client,_=auth
+    import re
+    from app.models import DirectSku
+    from app.db import SessionLocal
+    with SessionLocal.begin() as db:
+        db.add(DirectSku(shopify_sku='4nv_1020387_9340039',provider='printway',
+            teeinblue_product_base_id='377197',teeinblue_variant_id='9340039',
+            fulfilled_sku='10017849',fulfillment_catalog_id='CRORUS',
+            provider_variant_id='123',printarea_keys_json='["front","back"]',
+            maker_location='US',product_location='PW-1',confirmed=False))
+    page=client.get('/mappings')
+    assert page.status_code==200
+    token=re.search(r'name="csrf" value="([^"]+)"',page.text).group(1)
+    info={'csrf':token,'sku':'4nv_1020387_9340039',
+          'source_verified':'yes','product_verified':'yes',
+          'variant_verified':'yes','areas_verified':'yes'}
+    rejected=client.post('/mappings/assistant/approve',
+                          data={**info,'areas_verified':''},follow_redirects=False)
+    assert rejected.status_code==303
+    with SessionLocal() as db:
+        assert db.get(DirectSku,info['sku']).confirmed is False
+    with patch('app.assisted_mapping.source_product',return_value={
+        'status':'verified','variants':[{'id':'9340039'}]
+    }),patch('app.assisted_mapping.printway_detail',return_value=SAMPLE):
+        accepted=client.post('/mappings/assistant/approve',data=info,follow_redirects=False)
+    assert accepted.status_code==303
+    with SessionLocal() as db:
+        assert db.get(DirectSku,info['sku']).confirmed is True
+        mapping=db.get(Mapping,info['sku'])
+        assert mapping.provider=='printway'
+        assert mapping.variant_id=='123'
