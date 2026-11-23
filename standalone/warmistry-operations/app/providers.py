@@ -14,7 +14,8 @@ logger=logging.getLogger(__name__)
 class ProviderError(Exception):pass
 class AmbiguousSend(ProviderError):pass
 
-def validated_artworks(item)->dict[str,str]:
+def artwork_manifest(item):
+    """Resolve Teeinblue keys + explicit overrides; never mutate source designs."""
     values={}
     for row in obj(item.designs_json,[]):
         if not isinstance(row,dict):continue
@@ -22,17 +23,24 @@ def validated_artworks(item)->dict[str,str]:
         if not u:continue
         k=str(row.get('key','front')).lower()
         k=re.sub(r'^_?tib_design_link_?','',k)
-        # Teeinblue uses artwork_front/artwork_back; provider adapters use front/back.
         if k.startswith('artwork_'):k=k[len('artwork_'):]
-        # Default Shopify Teeinblue key '1' is a source index, not a print-area key.
         k=item.printarea_key if not k or k.isdigit() else k
-        k=re.sub(r'[^a-z0-9_\-]','',k)
+        k=re.sub(r'[^a-z0-9_\\-]','',k)
         if not k:raise ProviderError('Printarea key is missing')
-        # Multiple links for same print area require explicit mapping; do not silently lose an artwork.
-        if k in values and values[k]!=u:raise ProviderError(f'Conflicting artwork URLs for print area {k}')
-        values[k]=u
-    if not values:raise ProviderError('No Teeinblue design URL. Wait for rendering or verify design mapping.')
+        if k in values and values[k]!=('source',u):
+            raise ProviderError(f'Conflicting Teeinblue URLs for print area {k}')
+        values[k]=('source',u)
+    for override in item.artwork_overrides:
+        values[override.area]=('override',override.object_key)
+    if not values:raise ProviderError('No original or replacement artwork available.')
     return values
+
+def validated_artworks(item)->dict[str,str]:
+    """Presign replacement artwork only when an authorized operation needs URLs."""
+    from .artwork_storage import provider_artwork_url
+    values=artwork_manifest(item)
+    return {key:(provider_artwork_url(value) if kind=='override' else value)
+            for key,(kind,value) in values.items()}
 
 class Provider:
     name=''
