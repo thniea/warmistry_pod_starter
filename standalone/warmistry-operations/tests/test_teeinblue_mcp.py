@@ -61,3 +61,52 @@ def test_requires_separate_mcp_access():
     setting=replace(m.settings,teeinblue_mcp_token='')
     with patch.object(m,'settings',setting):
         assert m.verify_product_catalog()['status']=='missing_mcp_access_token'
+
+
+def test_specific_product_base_read_only_and_exact_mapping_checks():
+    class MockCatalog:
+        def __init__(self, client=None):self.calls=[]
+        def initialize(self):self.calls.append('initialize')
+        def discovery(self):
+            return {key:{} for key in ('get-product-tool','list-product-variants-tool','list-printareas-tool')}
+        def call(self,name,args):
+            self.calls.append(name)
+            assert args=={'product_id':384278}
+            if name=='get-product-tool':
+                return {'structuredContent':{'id':384278,'title':'SQUARE CERAMIC ORNAMENT',
+                    'variants':[{'id':9466761,'sku':'SQUARE/TWO-SIDES'}]}}
+            if name=='list-product-variants-tool':
+                return {'structuredContent':{'data':[{'id':9466761,'sku':'SQUARE/TWO-SIDES'}]}}
+            if name=='list-printareas-tool':
+                return {'structuredContent':{'data':[{'id':1106621,'name':'artwork_front',
+                    'width':1820,'height':910,'product_id':384278}]}}
+        def close(self):pass
+    with patch.object(m,'settings',replace(m.settings,
+        teeinblue_mcp_token='mock-secret',
+        teeinblue_mcp_url='https://api.teeinblue.com/mcp')), patch.object(m,'TeeinblueMCP',MockCatalog):
+        result=m.verify_specific_product_base(384278)
+    assert result['status']=='product_verified'
+    assert result['name_matches_screenshot']
+    assert result['variant_id_9466761_found']
+    assert not result['variant_sku_10078321_found']
+    assert result['printarea_id_1106621_found']
+    assert result['printarea_key_artwork_front_found']
+    assert result['printarea_dimensions_match']
+    assert not result['provider_field_available']
+    assert not result['catalog_field_available']
+    assert 'mock-secret' not in str(result)
+
+def test_specific_product_base_does_not_confirm_different_product():
+    class WrongProduct:
+        def __init__(self,client=None):pass
+        def initialize(self):pass
+        def discovery(self):
+            return {key:{} for key in ('get-product-tool','list-product-variants-tool','list-printareas-tool')}
+        def call(self,name,args):
+            assert name=='get-product-tool'
+            return {'structuredContent':{'id':999999,'title':'Other'}}
+        def close(self):pass
+    with patch.object(m,'settings',replace(m.settings,
+        teeinblue_mcp_token='mock-secret',teeinblue_mcp_url='https://api.teeinblue.com/mcp')), patch.object(m,'TeeinblueMCP',WrongProduct):
+        result=m.verify_specific_product_base(384278)
+    assert result['status']=='product_id_not_verified'
