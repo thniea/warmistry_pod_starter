@@ -89,14 +89,14 @@ def test_readonly_preflight_contains_no_customer_data(auth):
     assert '1 Main St' not in page.text
 
 def test_no_live_dispatch_without_independent_flag():
-    order=ready('printify')
+    order=ready('dreamship')
     fake=replace(settings,provider_test_mode=False)
     with patch('app.workflows.settings',fake),patch('app.direct_fulfillment.settings',fake),patch.dict('os.environ',{
        'ENABLE_LIVE_DISPATCH':'false','PRINTIFY_MANUAL_APPROVAL_CONFIRMED':'true'}):
         try:
             release_order(order.id,'printify',actor_id=1)
         except WorkflowError as error:
-            assert 'ENABLE_LIVE_DISPATCH' in str(error)
+            assert 'Printify direct dispatch is disabled' in str(error)
         else:
             raise AssertionError('Real supplier dispatch must be blocked')
     from app.models import Job
@@ -105,10 +105,10 @@ def test_no_live_dispatch_without_independent_flag():
 
 def test_release_requires_new_explicit_confirmation(auth):
     client,_=auth
-    order=ready('printify')
+    order=ready('dreamship')
     csrf=re.search(r'name="csrf" value="([^"]+)"',client.get(f'/orders/{order.id}').text).group(1)
     r=client.post(f'/orders/{order.id}/release',
-        data={'csrf':csrf,'provider':'printify','confirmation':'SEND'},
+        data={'csrf':csrf,'provider':'dreamship','confirmation':'SEND'},
         follow_redirects=False)
     assert r.status_code==303
     assert 'DIRECT%20SEND' in r.headers['location'] or 'DIRECT+SEND' in r.headers['location'] or 'DIRECT' in r.headers['location']
