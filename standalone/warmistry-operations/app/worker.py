@@ -191,7 +191,8 @@ def main():
                      'catalog_list':(result.get('list_products') or {}).get('status')}
                 prior=result
             # Schema-only diagnostics: field and argument names, never product data.
-            if isinstance(prior,dict) and prior.get('status')=='tools_discovered':
+            if (os.getenv('TEEINBLUE_MCP_SCHEMA_DIAGNOSTICS','').lower()=='true'
+                    and isinstance(prior,dict) and prior.get('status')=='tools_discovered'):
                 data['teeinblue_mcp_schema']={
                     'tools':prior.get('tools') or {},
                     'catalog_shape':(prior.get('list_products') or {}).get('shape') or {},
