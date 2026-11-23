@@ -14,12 +14,13 @@ from sqlalchemy import select,func
 from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
 from .db import SessionLocal,initialize
-from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State
+from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature
 from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
+from .direct_fulfillment import check as direct_preflight,live_dispatch_enabled
 
 log=logging.getLogger(__name__)
 app=FastAPI(title='Warmistry Operations',docs_url=None,redoc_url=None,openapi_url=None)
@@ -160,7 +161,9 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
     o=db.get(Order,order_id)
     if not o:raise HTTPException(status_code=404)
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
-    return render(request,'order.html',{'order':o,'activity':activity,'providers':['printify','printway','dreamship']},u)
+    inspections={p:direct_preflight(o,p,db) for p in ('printify','printway','dreamship')}
+    return render(request,'order.html',{'order':o,'activity':activity,'providers':['printify','printway','dreamship'],
+                                       'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled()},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
 def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -198,9 +201,10 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),c
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/release')
-def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user)):
+def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin)):
     guard(request,csrf)
-    if confirmation!='SEND':return redirect(f'/orders/{order_id}','Nhập SEND để xác nhận tạo đơn ở nhà cung cấp.')
+    if confirmation!='DIRECT SEND' or source_checked!='yes':
+        return redirect(f'/orders/{order_id}','Admin cần xác nhận đơn chưa được gửi từ Teeinblue/Shopify, sau đó nhập DIRECT SEND.')
     try:jid=release_order(order_id,provider,u.id);return redirect(f'/orders/{order_id}',f'Đã gửi {provider}; lệnh {jid}.')
     except (WorkflowError,ProviderError) as e:return redirect(f'/orders/{order_id}',str(e))
 
@@ -235,7 +239,8 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
     from .ingestion import obj
     evidence=obj(candidate.value,{}) if candidate else {}
     if not isinstance(evidence,dict):evidence={}
-    return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence},u)
+    direct=db.scalars(select(DirectSku).order_by(DirectSku.shopify_sku)).all()
+    return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
 
 @app.post('/mappings')
 def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
@@ -248,6 +253,79 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     for key,val in dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location).items():setattr(m,key,val[:250])
     db.commit()
     return redirect('/mappings','Đã lưu SKU. Áp dụng cho đơn mới; đơn hiện có cần xác nhận riêng.')
+
+@app.post('/mappings/direct-printway')
+def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base_id:str=Form(''),
+    teeinblue_variant_id:str=Form(''),fulfilled_sku:str=Form(''),fulfillment_catalog_id:str=Form(''),
+    provider_variant_id:str=Form(''),printarea_keys:str=Form('front,back'),maker_location:str=Form(''),
+    product_location:str=Form(''),confirm_mapping:str=Form(''),supplier_verified:str=Form(''),
+    csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    sku=sku.strip()
+    if not re.fullmatch(r'[A-Za-z0-9_\-]{4,250}',sku):
+        return redirect('/mappings','SKU Shopify không hợp lệ')
+    if not (re.fullmatch(r'\d+',teeinblue_product_base_id or '') and
+            re.fullmatch(r'\d+',teeinblue_variant_id or '')):
+        return redirect('/mappings','Cần Teeinblue Product Base ID và TIB Variant ID hợp lệ')
+    from .teeinblue_crosswalk import parse_shopify_campaign_sku
+    parsed=parse_shopify_campaign_sku(sku)
+    if parsed and parsed['tib_variant_id']!=teeinblue_variant_id:
+        return redirect('/mappings','Shopify SKU không khớp TIB Variant ID')
+    areas=[x.strip().lower() for x in printarea_keys.split(',') if x.strip()]
+    if not areas or len(areas)>10 or len(set(areas))!=len(areas) or any(
+       not re.fullmatch(r'[a-z0-9_\-]{1,50}',a) for a in areas):
+        return redirect('/mappings','Danh sách printarea không hợp lệ, ví dụ front,back')
+    if any(len(v)>150 for v in (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,
+                                  maker_location,product_location)):
+        return redirect('/mappings','Thông tin quá dài')
+    approval=confirm_mapping=='yes' and supplier_verified=='yes'
+    if approval and not all(x.strip() for x in
+         (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,maker_location,product_location)):
+        return redirect('/mappings','Chưa đủ mã sản phẩm Printway và vị trí sản xuất để duyệt')
+    row=db.get(DirectSku,sku)
+    if not row:
+        row=DirectSku(shopify_sku=sku);db.add(row)
+    if row.confirmed:
+        return redirect('/mappings','Mapping đã duyệt: cần quy trình đối soát riêng trước khi thay đổi')
+    row.provider='printway'
+    row.teeinblue_product_base_id=teeinblue_product_base_id.strip()
+    row.teeinblue_variant_id=teeinblue_variant_id.strip()
+    row.fulfilled_sku=fulfilled_sku.strip()
+    row.fulfillment_catalog_id=fulfillment_catalog_id.strip()
+    row.provider_variant_id=provider_variant_id.strip()
+    row.printarea_keys_json=json.dumps(areas)
+    row.maker_location=maker_location.strip()
+    row.product_location=product_location.strip()
+    row.confirmed=approval
+    row.confirmed_by=u.id if approval else None
+    if approval:
+        # Only after explicit human vendor-data verification do we seed the
+        # existing mapping used for future order import. No orders are dispatched.
+        existing=db.get(Mapping,sku)
+        if existing and existing.provider not in ('','printway'):
+            db.rollback()
+            return redirect('/mappings','SKU đã được gán xưởng khác; không thể ghi đè')
+        if not existing:
+            existing=Mapping(sku=sku);db.add(existing)
+        existing.provider='printway'
+        existing.variant_id=provider_variant_id.strip()
+        existing.product_id=teeinblue_product_base_id.strip()
+        existing.catalog_id=fulfillment_catalog_id.strip()
+        existing.printarea_key=areas[0]
+        existing.maker_location=maker_location.strip()
+        existing.product_location=product_location.strip()
+    db.commit()
+    return redirect('/mappings','Đã duyệt mapping trực tiếp Printway' if approval else 'Đã lưu bản nháp mapping; chưa áp dụng cho đơn')
+
+
+@app.get('/orders/{order_id}/preflight/{provider}')
+def check_direct_order(order_id:int,provider:str,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    order=db.get(Order,order_id)
+    if not order:raise HTTPException(status_code=404)
+    report=direct_preflight(order,provider,db)
+    # No customer contact, shipping address, artwork URL or API tokens returned.
+    return JSONResponse(report,headers={'Cache-Control':'no-store'})
+
 
 @app.get('/integrations',response_class=HTMLResponse)
 def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depends(get_db)):
