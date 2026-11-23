@@ -350,6 +350,53 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     db.commit()
     return redirect('/mappings','Đã lưu SKU. Áp dụng cho đơn mới; đơn hiện có cần xác nhận riêng.')
 
+@app.post('/mappings/direct-dreamship')
+def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_base_id:str=Form(''),
+    teeinblue_variant_id:str=Form(''),dreamship_item_id:str=Form(''),
+    provider_variant_id:str=Form(''),printarea_keys:str=Form('front'),
+    confirm_mapping:str=Form(''),supplier_verified:str=Form(''),csrf:str=Form(''),
+    u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    sku=sku.strip()
+    if not re.fullmatch(r'[A-Za-z0-9_\\-]{4,250}',sku):
+        return redirect('/mappings','SKU Shopify không hợp lệ.')
+    if any(not re.fullmatch(r'[1-9][0-9]{0,17}',v.strip()) for v in
+           (teeinblue_product_base_id,teeinblue_variant_id,dreamship_item_id,provider_variant_id)):
+        return redirect('/mappings','Teeinblue Product Base, Variant, Dreamship Item và Item Variant phải là mã số thật.')
+    from .teeinblue_crosswalk import parse_shopify_campaign_sku
+    parsed=parse_shopify_campaign_sku(sku)
+    if parsed and parsed['tib_variant_id'] != teeinblue_variant_id:
+        return redirect('/mappings','SKU Shopify không khớp TIB Variant ID.')
+    areas=[x.strip().lower() for x in printarea_keys.split(',') if x.strip()]
+    if not areas or len(areas)>10 or len(set(areas))!=len(areas) or any(
+        not re.fullmatch(r'[a-z0-9_\\-]{1,40}',a) for a in areas):
+        return redirect('/mappings','Dreamship Print Area keys không hợp lệ.')
+    approved=confirm_mapping=='yes' and supplier_verified=='yes'
+    row=db.get(DirectSku,sku)
+    if row and row.confirmed:
+        return redirect('/mappings','Mapping đã duyệt; không được ghi đè bằng form này.')
+    if not row:row=DirectSku(shopify_sku=sku);db.add(row)
+    row.provider='dreamship';row.teeinblue_product_base_id=teeinblue_product_base_id.strip()
+    row.teeinblue_variant_id=teeinblue_variant_id.strip()
+    row.fulfillment_catalog_id=dreamship_item_id.strip()
+    row.provider_variant_id=provider_variant_id.strip()
+    row.fulfilled_sku='';row.maker_location='';row.product_location=''
+    row.printarea_keys_json=json.dumps(areas)
+    row.confirmed=approved;row.confirmed_by=u.id if approved else None
+    if approved:
+        existing=db.get(Mapping,sku)
+        if existing and existing.provider not in ('','dreamship'):
+            db.rollback()
+            return redirect('/mappings','SKU đã được gán xưởng khác; không thể ghi đè.')
+        if not existing:existing=Mapping(sku=sku);db.add(existing)
+        existing.provider='dreamship'
+        existing.variant_id=provider_variant_id.strip()
+        existing.product_id=teeinblue_product_base_id.strip()
+        existing.catalog_id=dreamship_item_id.strip()
+        existing.printarea_key=areas[0]
+    db.commit()
+    return redirect('/mappings','Đã duyệt mapping Dreamship (không gửi đơn).' if approved else 'Đã lưu mapping Dreamship dạng nháp.')
+
 @app.post('/mappings/direct-printway')
 def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base_id:str=Form(''),
     teeinblue_variant_id:str=Form(''),fulfilled_sku:str=Form(''),fulfillment_catalog_id:str=Form(''),
