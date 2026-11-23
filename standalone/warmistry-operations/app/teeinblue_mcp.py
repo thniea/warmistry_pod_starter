@@ -167,6 +167,56 @@ def _json_shapes(result):
                 'product_fields':sorted(str(x)[:100] for x in sample.keys())[:80] if sample else []}
     return {'result_kind':'unknown'}
 
+def _payload_object(response):
+    obj=response.get('structuredContent')
+    if obj is not None:
+        return obj
+    for section in response.get('content') or []:
+        if not isinstance(section,dict) or section.get('type')!='text':
+            continue
+        try:
+            value=json.loads(section.get('text') or 'null')
+            if isinstance(value,(dict,list)):
+                return value
+        except (TypeError,ValueError):
+            pass
+    return None
+
+def _first_id(response):
+    obj=_payload_object(response)
+    if isinstance(obj,dict):
+        rows=obj.get('data') or obj.get('products') or obj.get('items')
+        if isinstance(rows,dict):
+            rows=rows.get('products') or rows.get('items') or []
+    else:
+        rows=obj
+    if not isinstance(rows,list):
+        return None
+    for record in rows[:5]:
+        if isinstance(record,dict):
+            value=record.get('id')
+            if isinstance(value,int) and value>0:
+                return value
+            if isinstance(value,str) and value.strip() and len(value)<80:
+                return value.strip()
+    return None
+
+def _nested_key_names(response):
+    obj=_payload_object(response)
+    root=obj.get('data',obj) if isinstance(obj,dict) else obj
+    if isinstance(root,list):
+        root=next((r for r in root if isinstance(r,dict)),None)
+    if not isinstance(root,dict):
+        return {}
+    out={}
+    for key,value in root.items():
+        name=str(key)[:70]
+        if isinstance(value,dict):
+            out[name]=sorted(str(k)[:70] for k in value.keys())[:50]
+        elif isinstance(value,list) and value and isinstance(value[0],dict):
+            out[name]=sorted(str(k)[:70] for k in value[0].keys())[:50]
+    return dict(list(out.items())[:30])
+
 def verify_product_catalog(client=None):
     if not settings.teeinblue_mcp_token:
         return {'status':'missing_mcp_access_token','tools':{}}
@@ -182,6 +232,27 @@ def verify_product_catalog(client=None):
             if not found['list-products-tool']['required']:
                 reply=api.call('list-products-tool')
                 result['list_products']={'status':'called','shape':_json_shapes(reply)}
+                product_id=_first_id(reply)
+                if product_id is not None and 'get-product-tool' in found:
+                    try:
+                        detail=api.call('get-product-tool',{'product_id':product_id})
+                        result['get_product']={'status':'called','shape':_json_shapes(detail),
+                            'nested_fields':_nested_key_names(detail)}
+                    except TeeinblueMCPError as exc:
+                        result['get_product']={'status':str(exc)[:100]}
+                if product_id is not None and 'list-product-variants-tool' in found:
+                    try:
+                        variants=api.call('list-product-variants-tool',{'product_id':product_id})
+                        result['product_variants']={'status':'called','shape':_json_shapes(variants),
+                            'nested_fields':_nested_key_names(variants)}
+                    except TeeinblueMCPError as exc:
+                        result['product_variants']={'status':str(exc)[:100]}
+                if product_id is not None and 'list-printareas-tool' in found:
+                    try:
+                        areas=api.call('list-printareas-tool',{'product_id':product_id})
+                        result['product_printareas']={'status':'called','shape':_json_shapes(areas)}
+                    except TeeinblueMCPError as exc:
+                        result['product_printareas']={'status':str(exc)[:100]}
             else:
                 result['list_products']={'status':'requires_arguments',
                                         'required':found['list-products-tool']['required']}
