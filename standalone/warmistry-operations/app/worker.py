@@ -225,6 +225,15 @@ def main():
                 if row is None:db.add(State(key='teeinblue_mcp_target',value=json.dumps(report)))
                 else:row.value=json.dumps(report)
             data['teeinblue_mcp_target']=report
+    # Exact SKU audit for this merchant-supplied Product Base. Counts only, no PII.
+    if settings.order_source=='airtable' and target=='384278':
+        with SessionLocal() as db:
+            matches=db.execute(select(Item.order_id).where(Item.sku=='10078321')).all()
+        data['teeinblue_mcp_order_sku_audit']={
+            'product_base_id':384278,'sku':'10078321',
+            'matching_order_items':len(matches),
+            'distinct_orders':len({row[0] for row in matches})
+        }
     try:data['tracking']=poll_tracking(max_jobs=300)
     except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
     if settings.order_source=='airtable':
