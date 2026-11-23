@@ -195,7 +195,10 @@ def main():
                 data['teeinblue_mcp_schema']={
                     'tools':prior.get('tools') or {},
                     'catalog_shape':(prior.get('list_products') or {}).get('shape') or {},
-                    'catalog_status':(prior.get('list_products') or {}).get('status')
+                    'catalog_status':(prior.get('list_products') or {}).get('status'),
+                    'product_detail':prior.get('get_product') or {},
+                    'variant_detail':prior.get('product_variants') or {},
+                    'printareas':prior.get('product_printareas') or {}
                 }
         else:
             data['teeinblue_mcp']={'status':'missing_mcp_access_token'
