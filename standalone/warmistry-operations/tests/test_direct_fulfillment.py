@@ -1,5 +1,6 @@
 """No real provider calls. Validate option B readiness, mapping, artwork and kill switch."""
 import json
+import re
 from dataclasses import replace
 from unittest.mock import patch
 import httpx
@@ -64,7 +65,8 @@ def test_printway_payload_uses_approved_supplier_sku_not_shopify_sku():
     assert line['item_sku']!='ORN-PET-01'
 
 def test_admin_staging_does_not_auto_approve_mapping(auth):
-    client,csrf=auth
+    client,_=auth
+    csrf=re.search(r'name="csrf" value="([^"]+)"',client.get('/mappings').text).group(1)
     response=client.post('/mappings/direct-printway',data={
        'csrf':csrf,'sku':'4nv_1020387_9340039',
        'teeinblue_product_base_id':'377197','teeinblue_variant_id':'9340039',
@@ -102,8 +104,9 @@ def test_no_live_dispatch_without_independent_flag():
         assert db.scalars(select(Job)).first() is None
 
 def test_release_requires_new_explicit_confirmation(auth):
-    client,csrf=auth
+    client,_=auth
     order=ready('printify')
+    csrf=re.search(r'name="csrf" value="([^"]+)"',client.get(f'/orders/{order.id}').text).group(1)
     r=client.post(f'/orders/{order.id}/release',
         data={'csrf':csrf,'provider':'printify','confirmation':'SEND'},
         follow_redirects=False)
