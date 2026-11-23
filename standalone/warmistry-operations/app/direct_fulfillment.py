@@ -1,0 +1,84 @@
+"""Preflight for direct print-provider orders. No supplier API calls or side effects.
+
+Supplier payloads must never be based on Teeinblue variant IDs alone. Printway
+requires separately verified supplier SKU, supplier variant and factory location.
+"""
+from __future__ import annotations
+import os,re
+from sqlalchemy import select
+from .models import Order,Item,Job,DirectSku
+from .ingestion import obj,signature
+from .providers import ProviderError,validated_artworks
+from .config import settings
+
+PROVIDERS=('printify','printway','dreamship')
+
+def live_dispatch_enabled():
+    return os.getenv('ENABLE_LIVE_DISPATCH','false').lower()=='true' and not settings.provider_test_mode
+
+def check(order:Order, provider:str, db):
+    errors=[];notices=[];rows=[]
+    if provider not in PROVIDERS:
+        return {'ok':False,'errors':['Xưởng không hợp lệ'],'notices':[],'items':[],'live_enabled':False}
+    if order.cancelled:errors.append('Đơn đã hủy')
+    if order.payment!='PAID':errors.append('Đơn chưa được xác nhận thanh toán đầy đủ')
+    if order.fulfillment not in ('UNFULFILLED',''):
+        errors.append('Đơn có trạng thái fulfillment khác UNFULFILLED: phải kiểm tra nguy cơ gửi trùng')
+    shipping=obj(order.shipping_json,{})
+    if not isinstance(shipping,dict):shipping={}
+    for key in ('address1','city','zip'):
+        if not shipping.get(key):errors.append('Thiếu địa chỉ: '+key)
+    if not (shipping.get('countryCodeV2') or shipping.get('country_code') or shipping.get('country')):
+        errors.append('Thiếu mã quốc gia giao hàng')
+    lines=[i for i in order.items if i.provider==provider and i.remaining>0]
+    if not lines:errors.append('Không có dòng sản phẩm đã phân xưởng '+provider)
+    jobs=db.scalars(select(Job).where(Job.order_id==order.id,Job.provider==provider)).all()
+    if any(j.status!='ready' for j in jobs):
+        errors.append('Đã có lệnh gửi đến xưởng hoặc đang chờ đối soát: chặn gửi trùng')
+    if any(j.needs_attention for j in jobs):
+        errors.append('Lệnh xưởng cần đối soát')
+    for item in lines:
+        row={'sku':item.sku,'item_id':item.id,'artwork_keys':[],'reviewed':item.reviewed}
+        if item.remaining<1:errors.append('Sản phẩm không có số lượng cần gửi')
+        if not item.reviewed or item.review_signature!=signature(item):
+            errors.append('SKU '+item.sku+': Chưa duyệt file/mapping hiện tại')
+        try:arts=validated_artworks(item)
+        except ProviderError as exc:
+            errors.append('SKU '+item.sku+': '+str(exc));arts={}
+        row['artwork_keys']=sorted(arts.keys())
+        if provider=='printify':
+            if not (item.blueprint_id.isdigit() and item.print_provider_id.isdigit()
+                    and item.variant_id.isdigit()):
+                errors.append('SKU '+item.sku+': Thiếu Printify Blueprint, Print Provider hoặc Variant ID')
+        elif provider=='dreamship':
+            if not item.variant_id.isdigit():
+                errors.append('SKU '+item.sku+': Thiếu Dreamship Item Variant ID')
+        elif provider=='printway':
+            mapping=db.get(DirectSku,item.sku) if item.sku else None
+            if not mapping or not mapping.confirmed or mapping.provider!='printway':
+                errors.append('SKU '+item.sku+': Chưa duyệt SKU mapping Printway trực tiếp')
+            else:
+                if not (mapping.fulfilled_sku and mapping.provider_variant_id and
+                        mapping.maker_location and mapping.product_location):
+                    errors.append('SKU '+item.sku+': Thiếu Fulfilled SKU, Printway Variant ID hoặc vị trí sản xuất')
+                if item.variant_id!=mapping.provider_variant_id:
+                    errors.append('SKU '+item.sku+': Variant ID trên đơn khác mã Printway đã xác minh')
+                expected=obj(mapping.printarea_keys_json,[])
+                if not isinstance(expected,list) or not expected:
+                    errors.append('SKU '+item.sku+': Chưa cấu hình vùng in Printway')
+                elif set(expected)!=set(arts):
+                    errors.append('SKU '+item.sku+': File in phải đúng các mặt '+', '.join(expected))
+        rows.append(row)
+    if provider=='printify':
+        notices.append('Kiểm tra Printify Order Approval = Manual trước khi tạo đơn. Auto-approval có thể tự chạy sản xuất.')
+    if provider=='printway':
+        notices.append('Printway: tạo đơn có thể kích hoạt auto-charge nếu cấu hình tài khoản cho phép.')
+    if provider=='dreamship' and settings.provider_test_mode:
+        notices.append('Dreamship: chỉ tạo test_order=true, không tính phí hoặc sản xuất.')
+    if not settings.provider_test_mode and not live_dispatch_enabled():
+        notices.append('Chưa mở khóa gửi đơn thật: ENABLE_LIVE_DISPATCH=false')
+    if settings.provider_test_mode and provider!='dreamship':
+        notices.append('Chế độ thử nghiệm: Printify và Printway không tạo đơn.')
+    return {'ok':not errors,'errors':errors,'notices':notices,'items':rows,
+            'live_enabled':live_dispatch_enabled(),
+            'test_mode':settings.provider_test_mode,'provider':provider,'order_id':order.id}
