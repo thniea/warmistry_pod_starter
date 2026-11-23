@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError,VerificationError
-from fastapi import FastAPI,Request,Form,HTTPException,Depends
+from fastapi import FastAPI,Request,Form,File,UploadFile,HTTPException,Depends
 from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -14,7 +14,7 @@ from sqlalchemy import select,func
 from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
 from .db import SessionLocal,initialize
-from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku
+from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku,ArtworkOverride
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature
 from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
@@ -193,6 +193,83 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
         update_item_mapping(db,item_id,fields,u.id);db.commit()
         return redirect(f'/orders/{order_id}', 'Đã lưu phân công; cần duyệt lại file.')
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
+
+@app.post('/orders/{order_id}/items/{item_id}/artwork-upload')
+async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
+    artwork:UploadFile=File(...),area:str=Form('front'),csrf:str=Form(''),
+    u:User=Depends(require_user),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    from .artwork_storage import upload_artwork,MAX_UPLOAD_BYTES,delete_artwork
+    from .providers import artwork_manifest
+    area=area.strip().lower()
+    if not re.fullmatch(r'[a-z0-9_\\-]{1,40}',area):
+        return redirect(f'/orders/{order_id}','Vùng in không hợp lệ.')
+    item=db.get(Item,item_id)
+    if not item or item.order_id!=order_id:raise HTTPException(status_code=404)
+    if item.remaining<1 or item.order.cancelled:
+        return redirect(f'/orders/{order_id}','Không thể thay thiết kế cho dòng hàng đã hoàn tất hoặc bị hủy.')
+    if any(job.status!='ready' for job in item.order.jobs):
+        return redirect(f'/orders/{order_id}','Đơn đã tạo lệnh nhà in; không thể đổi artwork. Cần đối soát.')
+    # A previously unknown print area cannot silently be created by uploading.
+    original_areas=set()
+    from .providers import artwork_manifest
+    try:original_areas=set(artwork_manifest(item))
+    except ProviderError:original_areas={item.printarea_key}
+    if area not in original_areas:
+        return redirect(f'/orders/{order_id}','Vùng in không khớp file Teeinblue/mapping.')
+    data=await artwork.read(MAX_UPLOAD_BYTES+1)
+    if len(data)>MAX_UPLOAD_BYTES:
+        return redirect(f'/orders/{order_id}','File lớn hơn 12 MB; chưa tải lên.')
+    try:
+        info=upload_artwork(order_id=order_id,item_id=item_id,area=area,data=data)
+    except ProviderError as exc:
+        return redirect(f'/orders/{order_id}',str(exc)[:150])
+    except Exception:
+        log.exception('Artwork replacement storage failure (no file content logged)')
+        return redirect(f'/orders/{order_id}','Không tải được lên kho file an toàn. Kiểm tra cấu hình S3.')
+    old=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
+    old_key=old.object_key if old else None
+    try:
+        row=old or ArtworkOverride(item_id=item_id,area=area)
+        row.object_key=info['key'];row.sha256=info['sha256'];row.size_bytes=info['size']
+        row.mime=info['mime'];row.filename=os.path.basename(artwork.filename or '')[:160]
+        row.created_by=u.id
+        db.add(row)
+        item.reviewed=False;item.review_signature='';item.reviewed_by=None
+        db.add(Activity(order_id=order_id,actor=str(u.id),event='artwork_replaced',
+                        detail=f'Staff uploaded replacement: item {item_id}, area {area}, sha256 prefix {info["sha256"][:12]}; QA reset'))
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:delete_artwork(info['key'])
+        except Exception:pass
+        raise
+    if old_key:
+        try:delete_artwork(old_key)
+        except Exception:log.warning('Old replacement object cleanup failed: item=%s',item_id)
+    return redirect(f'/orders/{order_id}','Đã thay file thiết kế. File Teeinblue gốc được giữ nguyên; cần duyệt lại trước khi gửi.')
+
+@app.post('/orders/{order_id}/items/{item_id}/artwork-restore')
+def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
+    area:str=Form('front'),csrf:str=Form(''),u:User=Depends(require_user),
+    db:Session=Depends(get_db)):
+    guard(request,csrf)
+    item=db.get(Item,item_id)
+    if not item or item.order_id!=order_id:raise HTTPException(status_code=404)
+    if item.remaining<1 or any(job.status!='ready' for job in item.order.jobs):
+        return redirect(f'/orders/{order_id}','Đơn đã gửi hoặc hoàn tất; không thể khôi phục file.')
+    row=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
+    if not row:return redirect(f'/orders/{order_id}','Không có file thay thế cho vùng in này.')
+    from .artwork_storage import delete_artwork
+    key=row.object_key
+    db.delete(row)
+    item.reviewed=False;item.review_signature='';item.reviewed_by=None
+    db.add(Activity(order_id=order_id,actor=str(u.id),event='artwork_restored',
+                    detail=f'Restored original Teeinblue print area {area}; QA reset'))
+    db.commit()
+    try:delete_artwork(key)
+    except Exception:log.warning('Restored artwork object cleanup failed: item=%s',item_id)
+    return redirect(f'/orders/{order_id}','Đã quay lại file Teeinblue gốc; cần duyệt lại.')
 
 @app.post('/orders/{order_id}/items/{item_id}/review')
 def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
