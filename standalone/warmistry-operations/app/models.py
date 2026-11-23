@@ -117,3 +117,24 @@ class State(Base):
     __tablename__='states'
     key: Mapped[str]=mapped_column(String(100),primary_key=True)
     value: Mapped[str]=mapped_column(Text,default='')
+
+
+class DirectSku(Base):
+    """Direct supplier SKU approval, separate from Teeinblue and Shopify identifiers.
+
+    A new table is used so existing production tables do not require ALTER.
+    """
+    __tablename__='direct_supplier_skus'
+    shopify_sku: Mapped[str]=mapped_column(String(250),primary_key=True)
+    provider: Mapped[str]=mapped_column(String(30),default='')
+    teeinblue_product_base_id: Mapped[str]=mapped_column(String(150),default='')
+    teeinblue_variant_id: Mapped[str]=mapped_column(String(150),default='')
+    fulfilled_sku: Mapped[str]=mapped_column(String(250),default='')
+    fulfillment_catalog_id: Mapped[str]=mapped_column(String(150),default='')
+    provider_variant_id: Mapped[str]=mapped_column(String(150),default='')
+    printarea_keys_json: Mapped[str]=mapped_column(Text,default='[]')
+    maker_location: Mapped[str]=mapped_column(String(80),default='')
+    product_location: Mapped[str]=mapped_column(String(80),default='')
+    confirmed: Mapped[bool]=mapped_column(Boolean,default=False)
+    confirmed_by: Mapped[int|None]=mapped_column(ForeignKey('users.id'),nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
