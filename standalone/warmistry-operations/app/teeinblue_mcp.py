@@ -217,6 +217,116 @@ def _nested_key_names(response):
             out[name]=sorted(str(k)[:70] for k in value[0].keys())[:50]
     return dict(list(out.items())[:30])
 
+def _list_data(response, nested_key=None):
+    raw=_payload_object(response)
+    if isinstance(raw,list):
+        return [v for v in raw if isinstance(v,dict)]
+    if not isinstance(raw,dict):
+        return []
+    data=raw.get('data',raw)
+    if isinstance(data,list):
+        return [v for v in data if isinstance(v,dict)]
+    if isinstance(data,dict):
+        for key in (nested_key, 'variants','printareas','items','data'):
+            if key and isinstance(data.get(key),list):
+                return [v for v in data[key] if isinstance(v,dict)]
+    return []
+
+def _single_product(response):
+    value=_payload_object(response)
+    if isinstance(value,dict):
+        if isinstance(value.get('data'),dict):
+            value=value['data']
+        if isinstance(value.get('product'),dict):
+            value=value['product']
+        return value
+    return {}
+
+def verify_specific_product_base(product_id,client=None):
+    """Read-only exact-ID verification using the Product Base URL's numeric ID.
+
+    Return booleans and structural field names only. The comparison targets
+    were supplied in the merchant's Product Base screenshot.
+    """
+    try:pid=int(product_id)
+    except (ValueError,TypeError):
+        raise TeeinblueMCPError('invalid_product_id')
+    if pid<=0 or pid>999999999:
+        raise TeeinblueMCPError('invalid_product_id')
+    if not settings.teeinblue_mcp_token:
+        return {'product_id':pid,'status':'missing_mcp_access_token'}
+    if not settings.teeinblue_mcp_url:
+        return {'product_id':pid,'status':'missing_mcp_endpoint'}
+    api=TeeinblueMCP(client)
+    try:
+        api.initialize()
+        tools=api.discovery()
+        required=('get-product-tool','list-product-variants-tool','list-printareas-tool')
+        missing=[n for n in required if n not in tools]
+        if missing:
+            return {'product_id':pid,'status':'required_read_tools_missing','missing_tools':missing}
+        try:
+            p=api.call('get-product-tool',{'product_id':pid})
+        except TeeinblueMCPError as e:
+            return {'product_id':pid,'status':'get_product_failed','reason':str(e)[:90]}
+        product=_single_product(p)
+        if str(product.get('id') or '')!=str(pid):
+            return {'product_id':pid,'status':'product_id_not_verified',
+                    'detail_fields':sorted(str(k)[:60] for k in product)[:60]}
+        try:
+            v=api.call('list-product-variants-tool',{'product_id':pid})
+            variants=_list_data(v,'variants')
+            variant_status='ok'
+        except TeeinblueMCPError as e:
+            variants=[];variant_status=str(e)[:90]
+        try:
+            a=api.call('list-printareas-tool',{'product_id':pid})
+            areas=_list_data(a,'printareas')
+            area_status='ok'
+        except TeeinblueMCPError as e:
+            areas=[];area_status=str(e)[:90]
+
+        def has_match(rows, field, expected):
+            return any(str(row.get(field) or '').strip()==str(expected) for row in rows)
+        # Verify against exact TIB IDs displayed on the supplied Product Base image.
+        variant_id='9466761'
+        printarea_id='1106621'
+        area_match=next((row for row in areas if str(row.get('id'))==printarea_id),None)
+        source_variants=variants or ([r for r in product.get('variants',[]) if isinstance(r,dict)]
+                                     if isinstance(product.get('variants'),list) else [])
+        provider_fields={'fulfillment_provider','provider','provider_name','fulfillment_provider_id'}
+        catalog_fields={'catalog_id','fulfillment_catalog_id','catalogId','fulfillment_catalog'}
+        all_keys=set(product.keys())
+        for row in source_variants[:10]:
+            all_keys.update(row.keys())
+        for row in areas[:10]:
+            all_keys.update(row.keys())
+        # Do not assume the Teeinblue Variant SKU is the same as Fulfilled SKU.
+        result={
+            'product_id':pid,'status':'product_verified',
+            'name_matches_screenshot':str(product.get('title') or '').strip().upper()=='SQUARE CERAMIC ORNAMENT',
+            'detail_fields':sorted(str(k) for k in product.keys())[:80],
+            'variant_status':variant_status,
+            'variant_count_returned':len(source_variants),
+            'variant_id_9466761_found':has_match(source_variants,'id',variant_id),
+            'variant_sku_10078321_found':has_match(source_variants,'sku','10078321'),
+            'variant_fields':sorted(str(k) for k in source_variants[0].keys())[:60] if source_variants else [],
+            'printareas_status':area_status,'printareas_returned':len(areas),
+            'printarea_id_1106621_found':area_match is not None,
+            'printarea_key_artwork_front_found':any(
+                 str(row.get('name') or '')=='artwork_front'
+                 or str(row.get('position') or '')=='artwork_front'
+                 for row in areas),
+            'printarea_dimensions_match':bool(area_match and str(area_match.get('width'))=='1820'
+                  and str(area_match.get('height'))=='910'),
+            'printarea_fields':sorted(str(k) for k in areas[0].keys())[:60] if areas else [],
+            'provider_field_available':bool(all_keys & provider_fields),
+            'catalog_field_available':bool(all_keys & catalog_fields)
+        }
+        return result
+    finally:
+        api.close()
+
 def verify_product_catalog(client=None):
     if not settings.teeinblue_mcp_token:
         return {'status':'missing_mcp_access_token','tools':{}}
