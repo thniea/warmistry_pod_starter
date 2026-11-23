@@ -294,3 +294,20 @@ def test_bulk_tracking_scan_uses_cursor_and_exact_shopify_id():
     with SessionLocal() as db:
         assert db.get(Order, oid).teeinblue_fulfillment.status == 'fulfilled'
         assert db.scalar(select(Job)) is None
+
+
+def test_detail_scan_fills_lines_for_summary_only_orders():
+    oid = _insert()
+    summary = {'platform_order_id':'10001','tib_status':'12'}
+    detail = {**summary, 'line_items':[{'id':11, 'status':'9',
+        'tracking_number':'MOCK-TRACK', 'shipment_carrier':'Mock carrier'}]}
+    with patch.object(teeinblue, 'settings', _settings()):
+        teeinblue.merge_order(summary, oid, fulfillment_only=True)
+        stub = HTTP(value=detail)
+        found = teeinblue.sync_teeinblue(max_orders=5, client=stub,
+            initial_backfill=True, missing_lines_only=True)
+        second = teeinblue.sync_teeinblue(max_orders=5, client=stub,
+            initial_backfill=True, missing_lines_only=True)
+    assert found['tracking_lines'] == 1 and found['scan_complete']
+    assert second['checked'] == 0 and second['scan_complete']
+    assert len(stub.calls) == 1

@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import re
-from time import monotonic
+from time import monotonic, sleep
 from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 import httpx
@@ -490,25 +490,28 @@ def backfill_teeinblue_fulfillment(client=None):
             'scan_complete':not missing,'remaining':len(missing),'initial_count':initial_count}
 
 
-def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
+def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missing_lines_only=False):
     if not settings.teeinblue_api_key:
         return {'status':'missing_api_key','checked':0,'matched':0}
     if not settings.teeinblue_order_url_template:
         return {'status':'missing_verified_seller_endpoint','checked':0,'matched':0}
     # Validate endpoint before any API calls, using no customer/order data.
     _url('123456')
-    cursor_key = 'teeinblue_fulfillment_cursor'
+    cursor_key = 'teeinblue_tracking_cursor' if missing_lines_only else 'teeinblue_fulfillment_cursor'
     with SessionLocal() as db:
         state = db.get(State, cursor_key)
         cursor = int(state.value) if state and state.value.isdigit() else 0
         limit = max(1, min(500 if initial_backfill else 25, max_orders))
         query = select(Order.id).order_by(Order.id).limit(limit + 1)
+        if missing_lines_only:
+            query = query.where(Order.teeinblue_fulfillment.has(TeeinblueFulfillment.lines_json == '{}'))
         ids = db.scalars(query.where(Order.id > cursor)).all()
-        if not ids:
+        if not ids and not missing_lines_only:
             cursor = 0
             ids = db.scalars(query).all()
     if not ids:
-        return {'status':'no_orders','checked':0,'matched':0}
+        return {'status':'ok' if missing_lines_only else 'no_orders',
+                'checked':0,'matched':0,'scan_complete':True}
     batch = ids[:limit]
     advanced = cursor
     started = monotonic()
@@ -516,10 +519,15 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
     fulfillment_updated=0;tracking_lines=0
     diagnostic = None
     http=client or httpx.Client(timeout=20,follow_redirects=False)
+    next_read = started
+    paused_for_rate_limit = False
     try:
         for oid in batch:
-            if initial_backfill and monotonic() - started > 240:
+            if initial_backfill and monotonic() - started > 245:
                 break
+            if missing_lines_only and client is None:
+                sleep(max(0, next_read - monotonic()))
+                next_read = monotonic() + 1.1
             with SessionLocal() as db:
                 order=db.get(Order,oid)
                 number=_order_number(order) if order is not None else ''
@@ -541,6 +549,9 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
             if response.status_code in (401,403):
                 raise TeeinblueSellerError('seller_auth_or_scope_denied')
             if response.status_code==429:
+                if missing_lines_only:
+                    paused_for_rate_limit = True
+                    break
                 raise TeeinblueSellerError('seller_rate_limited')
             if response.status_code!=200:
                 raise TeeinblueSellerError('seller_http_'+str(response.status_code))
@@ -567,7 +578,8 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
                     db.add(State(key=cursor_key,value=str(advanced)))
                 else:
                     state.value = str(advanced)
-    summary={'status':'ok','checked':checked,'matched':matched,'design_items':designs,
+    summary={'status':'seller_rate_limited' if paused_for_rate_limit else 'ok',
+             'checked':checked,'matched':matched,'design_items':designs,
              'addresses_seen':addresses,'not_found':notfound,'unmatched':skipped,
              'fulfillment_updated':fulfillment_updated,'tracking_lines':tracking_lines,
              'scan_complete':len(ids) <= limit and advanced == batch[-1]}

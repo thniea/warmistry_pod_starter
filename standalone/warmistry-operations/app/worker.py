@@ -153,6 +153,8 @@ def main():
             with SessionLocal() as db:
                 initial_backfill = db.get(State, 'teeinblue_fulfillment_backfilled') is None
                 needs_bulk = initial_backfill and db.get(State, 'teeinblue_fulfillment_bulk_scanned') is None
+                needs_tracking_detail = (not initial_backfill
+                    and db.get(State, 'teeinblue_tracking_details_scanned') is None)
             if needs_bulk:
                 try:
                     data['teeinblue'] = backfill_teeinblue_fulfillment()
@@ -163,6 +165,9 @@ def main():
                 with SessionLocal.begin() as db:
                     db.add(State(key='teeinblue_fulfillment_bulk_scanned',
                                  value=datetime.now(timezone.utc).isoformat()))
+            elif needs_tracking_detail:
+                data['teeinblue'] = sync_teeinblue(max_orders=500, initial_backfill=True,
+                                                  missing_lines_only=True)
             else:
                 data['teeinblue'] = sync_teeinblue(
                     max_orders=25, initial_backfill=initial_backfill)
@@ -177,11 +182,14 @@ def main():
                 else:state.value=json.dumps(safe)
                 if initial_backfill and summary.get('scan_complete'):
                     db.add(State(key='teeinblue_fulfillment_backfilled',value=safe['timestamp']))
+                if needs_tracking_detail and summary.get('scan_complete'):
+                    db.add(State(key='teeinblue_tracking_details_scanned',value=safe['timestamp']))
                 observations = db.scalars(select(TeeinblueFulfillment)).all()
                 data['teeinblue_coverage'] = {
                     'orders': len(observations),
                     'statuses': dict(Counter(row.status for row in observations)),
                     'blocked_orders': sum(row.blocks_dispatch for row in observations),
+                    'orders_with_line_details': sum(row.lines_json != '{}' for row in observations),
                     'tracking_lines': sum(sum(bool(line.get('tracking'))
                         for line in obj(row.lines_json, {}).values()) for row in observations),
                 }
