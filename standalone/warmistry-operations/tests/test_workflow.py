@@ -1,9 +1,12 @@
-import json,os,hmac,hashlib,base64
+import json,os,hmac,hashlib,base64,re
+from dataclasses import replace
 from unittest.mock import patch
 import httpx,pytest
 from sqlalchemy import select
 from app.ingestion import record_order
-from app.models import Item,Order,Job,Mapping,User
+from app.models import DirectSku,Item,Order,Job,Mapping,User
+from app.config import settings
+from app.providers import Dreamship,ProviderError
 from app.db import SessionLocal
 from app.workflows import review_item,release_order,WorkflowError,apply_provider_status
 from .test_ingestion import fixture_order
@@ -11,9 +14,12 @@ from .test_ingestion import fixture_order
 class FakeProvider:
     name='dreamship'
     def __init__(self):self.calls=0
-    def create(self,ref,order,items):
-        self.calls+=1;assert ref.startswith('WM-')
+    def prepare_create(self,ref,order,items):
+        assert ref.startswith('WM-')
         assert items[0].reviewed is True
+        return (ref,)
+    def send_create(self,ref):
+        self.calls+=1
         return 'ds-1000'
     def get(self,j):return {'remote_id':j.remote_id,'status':'shipped','shipments':[{'number':'TRACK888','carrier':'USPS','url':'https://carrier.example.com/track'}]}
 
@@ -48,7 +54,7 @@ def test_provider_send_once_and_tracking():
 def test_uncertain_delivery_never_retries():
     oid,iid=prepare()
     class Failure(FakeProvider):
-        def create(self,*args):
+        def send_create(self,*args):
             self.calls+=1
             raise httpx.ReadTimeout('upstream failed')
     p=Failure()
@@ -57,6 +63,62 @@ def test_uncertain_delivery_never_retries():
         with pytest.raises(WorkflowError):release_order(oid,'dreamship',1,client=p)
     assert p.calls==1
     with SessionLocal() as db:assert db.scalar(select(Job)).status=='uncertain'
+
+def test_admin_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch):
+    client,_=auth
+    oid,iid=prepare()
+    with SessionLocal.begin() as db:
+        db.add(DirectSku(shopify_sku='ORN-PET-01',provider='dreamship',
+                         provider_variant_id='12345',printarea_keys_json='["front"]',confirmed=True))
+        approved_address=json.loads(db.get(Order,oid).shipping_json)['address1']
+    calls=[]
+
+    def handle(request):
+        assert request.method=='POST'
+        assert str(request.url)=='https://api.dreamship.com/v1/orders/'
+        body=json.loads(request.content)
+        calls.append(body)
+        with SessionLocal.begin() as db:
+            job=db.scalar(select(Job))
+            assert job.status=='creating'
+            assert body['reference_id']==job.external_ref
+            assert body['address']['street1']==approved_address
+            assert body['line_items']==[{'item_variant':12345,'quantity':1,'print_areas':[
+                {'key':'front','url':'https://cdn.teeinblue.com/print/milo.png'}]}]
+            assert body['test_order'] is True
+            db.get(Item,iid).remaining=0
+        return httpx.Response(201,json={'id':'DS-MOCK-42'})
+
+    fake=replace(settings,dreamship_token='mock-token')
+    monkeypatch.setattr('app.providers.settings',fake)
+    monkeypatch.setattr('app.direct_fulfillment.settings',fake)
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr('app.workflows.adapter',lambda name,client:Dreamship(http))
+        page=client.get(f'/orders/{oid}').text
+        assert 'pattern="DIRECT SEND"' in page
+        assert 'Xác nhận gửi đơn thử' in page
+        csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
+        form={'csrf':csrf,'provider':'dreamship','source_checked':'yes','confirmation':'DIRECT SEND'}
+        assert client.post(f'/orders/{oid}/release',data={**form,'confirmation':'SEND'}).status_code==200
+        assert not calls
+        assert client.post(f'/orders/{oid}/release',data={**form,'source_checked':''}).status_code==200
+        assert not calls
+        response=client.post(f'/orders/{oid}/release',data=form)
+        assert response.status_code==200
+        assert 'Mã đơn tại xưởng DS-MOCK-42' in response.text
+        assert 'Đơn thử nghiệm' in response.text
+        client.post(f'/orders/{oid}/release',data=form)
+        assert len(calls)==1
+
+def test_local_payload_error_leaves_no_claim(monkeypatch):
+    oid,_=prepare()
+    fake=replace(settings,dreamship_token='')
+    monkeypatch.setattr('app.providers.settings',fake)
+    with httpx.Client(transport=httpx.MockTransport(lambda request:pytest.fail('Unexpected provider request'))) as http:
+        with pytest.raises(ProviderError,match='API key missing'):
+            release_order(oid,'dreamship',1,client=http)
+    with SessionLocal() as db:
+        assert db.scalar(select(Job)) is None
 
 def test_shopify_webhook_signature(client):
     raw=fixture_order()

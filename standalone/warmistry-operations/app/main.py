@@ -305,11 +305,15 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),c
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/release')
-def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin)):
+def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
     guard(request,csrf)
     if confirmation!='DIRECT SEND' or source_checked!='yes':
-        return redirect(f'/orders/{order_id}','Admin cần xác nhận đơn chưa được gửi từ Teeinblue/Shopify, sau đó nhập DIRECT SEND.')
-    try:jid=release_order(order_id,provider,u.id);return redirect(f'/orders/{order_id}',f'Đã gửi {provider}; lệnh {jid}.')
+        return redirect(f'/orders/{order_id}','Xác nhận đã kiểm tra Teeinblue, Shopify và xưởng, rồi nhập DIRECT SEND.')
+    try:
+        job_id=release_order(order_id,provider,u.id)
+        job=db.get(Job,job_id)
+        kind=' đơn thử' if settings.provider_test_mode else ' đơn'
+        return redirect(f'/orders/{order_id}',f'{provider.capitalize()} đã nhận{kind} {job.remote_id}.')
     except (WorkflowError,ProviderError) as e:return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/note')

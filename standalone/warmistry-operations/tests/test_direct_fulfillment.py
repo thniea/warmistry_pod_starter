@@ -60,9 +60,53 @@ def test_printway_payload_uses_approved_supplier_sku_not_shopify_sku():
     line=calls[0]['order_items'][0]
     assert line['item_sku']=='10017849'
     assert line['variant_id']=='PV-12345'
+    assert line['unfulfill_quantity']==1
     assert line['artwork_front']=='https://cdn.example.com/front.png'
     assert line['artwork_back']=='https://cdn.example.com/back.png'
     assert line['item_sku']!='ORN-PET-01'
+
+def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch):
+    browser,_=auth
+    order=ready('printway')
+    with SessionLocal.begin() as db:
+        db.add(DirectSku(shopify_sku='ORN-PET-01',provider='printway',fulfilled_sku='PW-TEST-SKU',
+                         provider_variant_id='12345',printarea_keys_json='["front"]',
+                         maker_location='VN',product_location='PW-2',confirmed=True))
+    calls=[]
+
+    def handle(request):
+        assert request.method=='POST'
+        assert request.url.path=='/v3/order/create-new-order'
+        body=json.loads(request.content)
+        assert body['order_id'].startswith('WM-')
+        assert body['order_items'][0]['unfulfill_quantity']==1
+        calls.append(body)
+        return httpx.Response(200,json={'result':{'pw_order_id':'PW-MOCK-42'}})
+
+    monkeypatch.setenv('PRINTWAY_CREATE_PATH','/order/create-new-order')
+    monkeypatch.setenv('ENABLE_LIVE_DISPATCH','true')
+    fake=replace(settings,printway_token='mock-token')
+    for module in ('direct_fulfillment','main','providers','workflows'):
+        monkeypatch.setattr(f'app.{module}.settings',fake)
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr('app.workflows.adapter',lambda name,client:Printway(http))
+        page=browser.get(f'/orders/{order.id}').text
+        csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
+        form={'csrf':csrf,'provider':'printway','source_checked':'yes','confirmation':'DIRECT SEND'}
+        assert 'Live supplier creation is disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
+
+        fake=replace(fake,provider_test_mode=False)
+        for module in ('direct_fulfillment','main','providers','workflows'):
+            monkeypatch.setattr(f'app.{module}.settings',fake)
+        monkeypatch.setenv('ENABLE_LIVE_DISPATCH','false')
+        assert 'Live supplier submission disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
+        assert not calls
+
+        monkeypatch.setenv('ENABLE_LIVE_DISPATCH','true')
+        response=browser.post(f'/orders/{order.id}/release',data=form)
+        assert 'Mã đơn tại xưởng PW-MOCK-42' in response.text
+        browser.post(f'/orders/{order.id}/release',data=form)
+        assert len(calls)==1
 
 def test_admin_staging_does_not_auto_approve_mapping(auth):
     client,_=auth

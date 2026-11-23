@@ -1,12 +1,12 @@
 from __future__ import annotations
-import hashlib,json,uuid,logging,os
+import hashlib,json,uuid,logging
 from datetime import datetime,timezone
 from sqlalchemy import select,update
 from sqlalchemy.orm import Session
 from .models import Order,Item,Job,Activity,Mapping
 from .db import SessionLocal
 from .config import settings
-from .providers import adapter,ProviderError,AmbiguousSend,normalize_status,normalize_shipments,validated_artworks
+from .providers import adapter,ProviderError,AmbiguousSend,normalize_status,normalize_shipments,validated_artworks,artwork_manifest
 from .ingestion import obj,j,signature
 logger=logging.getLogger(__name__)
 class WorkflowError(Exception):pass
@@ -70,6 +70,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
     No retry after any network call of uncertain outcome.
     """
     if provider not in ('printway','dreamship'):raise WorkflowError('Printify direct dispatch is disabled; only Printway and Dreamship are supported')
+    supplier=adapter(provider,client)
     with SessionLocal.begin() as db:
         order=db.get(Order,order_id,with_for_update=True)
         if not order:raise WorkflowError('Order not found')
@@ -84,56 +85,44 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
             # is not enough to allow a paid production order.
             if not settings.provider_test_mode and not live_dispatch_enabled():
                 raise WorkflowError('Live supplier submission disabled: ENABLE_LIVE_DISPATCH=true is required')
-            if provider=='printify' and not settings.provider_test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
-                raise WorkflowError('Printify Order Approval must be set to Manual and explicitly confirmed')
+            if settings.provider_test_mode and provider!='dreamship':
+                raise WorkflowError('Live supplier creation is disabled in PROVIDER_TEST_MODE')
         job=db.scalar(select(Job).where(Job.order_id==order_id,Job.provider==provider))
         if job and job.status!='ready':raise WorkflowError('Job already sent or awaiting reconciliation. Never send twice.')
         if not job:
             job=Job(order_id=order_id,provider=provider,status='ready',external_ref='WM-'+uuid.uuid4().hex)
             db.add(job);db.flush()
-        # Local preflight runs before the job is claimed and before any outbound
-        # request; missing integration credentials must be a fixable validation
-        # error, not an ambiguous paid supplier order.
-        if settings.provider_test_mode and provider!='dreamship' and client is None:
-            raise WorkflowError('Live supplier creation is disabled in PROVIDER_TEST_MODE')
-        if client is None:
-            if provider=='printify' and not (settings.printify_token and settings.printify_shop_id):
-                raise WorkflowError('Printify token and Shop ID are required')
-            if provider=='dreamship' and not settings.dreamship_token:
-                raise WorkflowError('Dreamship API key is required')
-            if provider=='printway':
-                from .providers import Printway
-                if not settings.printway_token:raise WorkflowError('Printway access token is required')
-                Printway.configured_path('PRINTWAY_CREATE_PATH')
         # Never ship when already fully fulfilled (even if stale local QA)
         if order.fulfillment=='FULFILLED':raise WorkflowError('Order marked fulfilled in Shopify; investigate before dispatch')
+        # Freeze the reviewed payload before committing the claim. Never reload mutable
+        # Shopify data or rebuild signed artwork URLs after the job enters 'creating'.
+        ref=job.external_ref
+        prepared=supplier.prepare_create(ref,order,items)
         snapshot={'order':{'shopify_id':order.shopify_id,'name':order.name,'customer_name':order.customer_name,
                            'customer_email':order.customer_email,'shipping':obj(order.shipping_json)},
                   'items':[{'shopify_id':i.shopify_id,'title':i.title,'sku':i.sku,'quantity':i.remaining,
-                            'designs':obj(i.designs_json,[]),'review_signature':i.review_signature,'provider':provider,
+                            'designs':obj(i.designs_json,[]),'artwork':artwork_manifest(i),
+                            'review_signature':i.review_signature,'provider':provider,
                             'variant_id':i.variant_id,'blueprint_id':i.blueprint_id,'print_provider_id':i.print_provider_id,
                             'printarea_key':i.printarea_key,'maker_location':i.maker_location,
                             'product_location':i.product_location} for i in items],
-                  'actor':actor_id,'released_at':datetime.now(timezone.utc).isoformat()}
+                  'actor':actor_id,'test_order':settings.provider_test_mode,
+                  'released_at':datetime.now(timezone.utc).isoformat()}
         # Atomic claim: competing workers cannot re-claim the same ready job.
         result=db.execute(update(Job).where(Job.id==job.id,Job.status=='ready').values(status='creating',submitted_snapshot=j(snapshot),updated_at=datetime.now(timezone.utc)))
         if result.rowcount!=1:raise WorkflowError('Job currently being processed')
-        job_id=job.id;ref=job.external_ref
-    # Validate adapter request before actual provider request. A production release is a paid action.
-    # Mocked provider client is used in tests; no real provider is contacted on startup/sync.
-    with SessionLocal() as db:
-        job=db.get(Job,job_id);order=db.get(Order,order_id)
-        items=[i for i in order.items if i.provider==provider and i.remaining>0]
-        try:
-            if settings.provider_test_mode and provider!='dreamship' and client is None:
-                raise ProviderError('Live API creation disabled in PROVIDER_TEST_MODE. Use Dreamship test orders or turn test mode off after approval.')
-            remote=adapter(provider,client).create(ref,order,items)
-        except Exception as ex:
-            # Even HTTP 4xx may hide partial upstream side effects. Do not reset ready automatically.
-            with SessionLocal.begin() as db2:
-                j2=db2.get(Job,job_id);j2.status='uncertain';j2.last_error=str(ex)[:500];j2.needs_attention=True
-                db2.add(Activity(order_id=order_id,actor='system',event='uncertain',detail=f'{provider}: reconcile external ref {ref}'))
-            raise WorkflowError(str(ex)) from ex
+        job_id=job.id
+    try:
+        remote=supplier.send_create(*prepared)
+        if not remote or not str(remote).strip() or len(str(remote))>200:
+            raise AmbiguousSend('Xưởng chưa trả về mã đơn hợp lệ.')
+    except Exception as ex:
+        # A failed or incomplete response may follow real upstream creation.
+        with SessionLocal.begin() as db:
+            job=db.get(Job,job_id)
+            job.status='uncertain';job.last_error=str(ex)[:500];job.needs_attention=True
+            db.add(Activity(order_id=order_id,actor='system',event='uncertain',detail=f'{provider}: reconcile external ref {ref}'))
+        raise WorkflowError(f'Chưa nhận xác nhận từ xưởng. Đối soát mã {ref} trước khi xử lý tiếp.') from ex
     with SessionLocal.begin() as db:
         j2=db.get(Job,job_id)
         if j2.status!='creating':raise WorkflowError('Job changed while provider call was running; reconcile')

@@ -119,6 +119,8 @@ class Dreamship(Provider):
         if not settings.dreamship_token:raise ProviderError('Dreamship API key missing')
         return {'Authorization':f'Bearer {settings.dreamship_token}','Content-Type':'application/json'}
     def create(self,external_ref,order,items):
+        return self.send_create(*self.prepare_create(external_ref,order,items))
+    def prepare_create(self,external_ref,order,items):
         sh=obj(order.shipping_json)
         lines=[]
         for i in items:
@@ -134,7 +136,9 @@ class Dreamship(Provider):
                          'city':sh.get('city',''),'state':sh.get('provinceCode') or sh.get('province',''),
                          'zip':sh.get('zip',''),'country':sh.get('countryCodeV2') or sh.get('country_code') or sh.get('country','')},
               'line_items':lines}
-        data=self._request('POST',self.base+'/orders/',headers=self.headers(),json=body)
+        return self.base+'/orders/',self.headers(),body
+    def send_create(self,url,headers,body):
+        data=self._request('POST',url,headers=headers,json=body)
         remote=data.get('id') or data.get('order_id')
         if not remote:raise AmbiguousSend('Dreamship did not return order ID. Use reference_id to reconcile.')
         return str(remote)
@@ -157,6 +161,8 @@ class Printway(Provider):
             raise ProviderError(f'{envname} must be set to the exact verified Printway v3 path before production use.')
         return path
     def create(self,external_ref,order,items):
+        return self.send_create(*self.prepare_create(external_ref,order,items))
+    def prepare_create(self,external_ref,order,items):
         sh=obj(order.shipping_json)
         rows=[]
         for i in items:
@@ -184,7 +190,7 @@ class Printway(Provider):
                 raise ProviderError('Printway expected print areas do not match verified Product Base.')
             row={'product_name':i.title,'variant_title':i.variant,'item_sku':supplier_sku,
                  'variant_id':supplier_variant,'made_in_location':maker,
-                 'product_location':product_location,'quantity':i.remaining}
+                 'product_location':product_location,'unfulfill_quantity':i.remaining}
             for k,url in arts.items():row['artwork_'+k]=url
             rows.append(row)
         body={'order_id':external_ref,'firstName':sh.get('firstName') or order.customer_name.split(' ')[0],
@@ -196,10 +202,13 @@ class Printway(Provider):
               'shipping_country':sh.get('country',''),'shipping_country_code':sh.get('countryCodeV2',''),
               'shipping_service':os.getenv('PRINTWAY_SHIPPING_SERVICE','US'),'order_items':rows}
         path=self.configured_path('PRINTWAY_CREATE_PATH')
-        d=self._request('POST',self.base+path,headers=self.headers(),json=body)
+        return self.base+path,self.headers(),body
+    def send_create(self,url,headers,body):
+        d=self._request('POST',url,headers=headers,json=body)
         result=d.get('result') if isinstance(d.get('result'),dict) else d
         remote=result.get('pw_order_id') or result.get('order_id') or result.get('id')
-        if not remote:raise AmbiguousSend('Printway create response missing order_id. Reconcile your order_id before retry.')
+        if not remote or str(remote)==body['order_id']:
+            raise AmbiguousSend('Printway did not return a distinct supplier order ID. Use order_id to reconcile.')
         return str(remote)
     def get(self,job):
         path=self.configured_path('PRINTWAY_DETAIL_PATH')
