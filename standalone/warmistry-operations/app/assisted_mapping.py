@@ -55,9 +55,12 @@ def candidate_products(provider:str,search:str='',code:str='',pages:int=3):
     """Discover candidates, not equivalence claims. Bounded catalog reads."""
     if provider not in ('printway','dreamship'):
         raise MatchingError('Chỉ hỗ trợ Printway và Dreamship.')
-    if code and provider=='printway':
-        # Exact Product Code gets authoritative catalog detail (read-only POST).
-        return [printway_detail(code)]
+    if code:
+        if provider=='printway':
+            # Exact Product Code uses supplier's read-only detail POST, NOT order-create.
+            return [printway_detail(code)]
+        detail=browse('dreamship',item_id=code)
+        return detail['items']
     out=[]
     term=search.lower().strip()
     for p in range(1,pages+1):
