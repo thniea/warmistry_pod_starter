@@ -6,7 +6,7 @@ from typing import Annotated
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError,VerificationError
 from fastapi import FastAPI,Request,Form,File,UploadFile,HTTPException,Depends
-from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse
+from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -248,6 +248,20 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
         try:delete_artwork(old_key)
         except Exception:log.warning('Old replacement object cleanup failed: item=%s',item_id)
     return redirect(f'/orders/{order_id}','Đã thay file thiết kế. File Teeinblue gốc được giữ nguyên; cần duyệt lại trước khi gửi.')
+
+@app.get('/orders/{order_id}/items/{item_id}/artwork-preview/{area}')
+def preview_staff_artwork(order_id:int,item_id:int,area:str,
+    u:User=Depends(require_user),db:Session=Depends(get_db)):
+    item=db.get(Item,item_id)
+    if not item or item.order_id!=order_id:raise HTTPException(status_code=404)
+    row=db.scalar(select(ArtworkOverride).where(
+        ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
+    if not row:raise HTTPException(status_code=404)
+    from .artwork_storage import read_artwork
+    try:data=read_artwork(row.object_key)
+    except Exception:raise HTTPException(status_code=503,detail='Private artwork preview unavailable')
+    return Response(content=data,media_type=row.mime,
+        headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 @app.post('/orders/{order_id}/items/{item_id}/artwork-restore')
 def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
