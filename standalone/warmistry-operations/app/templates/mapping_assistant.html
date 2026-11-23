@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% block breadcrumb %}<a href="/mappings">Xưởng & SKU</a> / Trợ lý Mapping{% endblock %}
+{% block title %}Trợ lý Product Mapping · Warmistry{% endblock %}
+{% block content %}
+<div class="pageheading"><div><div class="overline">ASSISTED PRODUCT MAPPING / READ-ONLY DISCOVERY</div>
+<h1>Trợ lý tìm Product Mapping</h1><p>Đọc Teeinblue Product Base và catalog nhà in, chọn biến thể từ API, rồi lưu bản nháp cho Admin kiểm duyệt.</p></div>
+<a class="btn outline" href="/mappings">← Xưởng & SKU</a></div>
+<div class="notice subtle">Không tự xác nhận mapping theo tên. Không gọi API tạo đơn. Printify đã ngừng fulfillment mới.</div>
+<section class="panel">
+<div class="panel-heading"><div><h2>1 · Nhập Product Base Teeinblue</h2><p>Nhập ID trên URL Product Base, chọn xưởng và tìm mã sản phẩm/keyword trong catalog.</p></div></div>
+<form method="get" action="/mappings/assistant" class="padding24">
+<div class="fields four">
+<label>Product Base ID<input name="base_id" value="{{base_id}}" required pattern="[0-9]+" placeholder="377197"></label>
+<label>Nhà in<select name="provider"><option value="printway" {% if provider=='printway' %}selected{% endif %}>Printway</option><option value="dreamship" {% if provider=='dreamship' %}selected{% endif %}>Dreamship</option></select></label>
+<label>Product Code / Item ID (nếu có)<input name="code" value="{{code}}" placeholder="CRORUS"></label>
+<label>Từ khóa danh mục<input name="query" value="{{query}}" placeholder="ceramic ornament"></label>
+</div>
+<div class="alignright"><button class="btn primary" type="submit">Tra cứu sản phẩm (chỉ đọc)</button></div>
+</form></section>
+{% if error %}<div class="warning">{{error}}</div>{% endif %}
+{% if source %}
+<section class="panel" style="margin-top:18px">
+<div class="panel-heading"><div><h2>2 · Kiểm tra Product Base nguồn</h2><p>Teeinblue Product Base ID: <code>{{source.id}}</code> · {{source.name or 'Chưa nhận tên từ MCP'}}</p></div></div>
+<div class="padding24">
+{% if source.status=='verified' %}<span class="pill success">Đã đọc Teeinblue MCP</span>{% else %}<span class="pill amber">Cần xác minh Teeinblue thủ công</span>{% endif %}
+<p class="soft-note">{{source.message}}</p>
+{% if source.variants %}<h3>Biến thể Teeinblue (chỉ để đối chiếu nguồn)</h3>
+<div class="table-wrap"><table><thead><tr><th>TIB Variant ID</th><th>TIB SKU</th><th>Tên</th></tr></thead><tbody>
+{% for v in source.variants %}<tr><td><code>{{v.id}}</code></td><td><code>{{v.sku}}</code></td><td>{{v.title}}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% if source.areas %}<p><b>Vùng in nguồn:</b> {% for a in source.areas %}<code>{{a.name}}</code> {% endfor %}</p>{% endif %}
+</div></section>
+<section class="panel" style="margin-top:18px">
+<div class="panel-heading"><div><h2>3 · Chọn sản phẩm tương ứng ở {{provider|capitalize}}</h2>
+<p>Danh sách gợi ý không chứng minh sản phẩm tương đương. Nhân viên phải kiểm tra vật liệu, hình dạng, size, mặt in và vị trí sản xuất.</p></div></div>
+<div class="padding24">
+{% for product in candidates %}
+<div class="item-card" style="margin:10px 0;padding:16px">
+<h3>{{product.name or '(Chưa có tên sản phẩm)'}}</h3>
+<p><b>Mã:</b> <code>{{product.code or product.id}}</code> &nbsp; <b>Item ID:</b> <code>{{product.id or '—'}}</code></p>
+{% if provider=='printway' and product.code %}
+<a class="btn outline small" href="/mappings/assistant?base_id={{base_id|urlencode}}&amp;provider=printway&amp;code={{product.code|urlencode}}&amp;sku={{sku|urlencode}}&amp;tib_variant_id={{tib_variant_id|urlencode}}">Xem chi tiết Printway</a>
+{% elif provider=='dreamship' and product.id %}
+<a class="btn outline small" href="/mappings/assistant?base_id={{base_id|urlencode}}&amp;provider=dreamship&amp;code={{product.id|urlencode}}&amp;sku={{sku|urlencode}}&amp;tib_variant_id={{tib_variant_id|urlencode}}">Xem Dreamship Item</a>
+{% endif %}
+{% if product.print_areas %}<p><b>Print Areas trả về:</b> {% for a in product.print_areas %}<code>{{a.key}}</code> {% endfor %}</p>{% endif %}
+{% if product.variants %}
+<h4>Variant nhà in · Chọn một biến thể để lưu mapping nháp</h4>
+{% for variant in product.variants %}
+{% if variant.id %}
+<form action="/mappings/assistant/draft" method="post" style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<input type="hidden" name="base_id" value="{{base_id}}">
+<input type="hidden" name="provider" value="{{provider}}">
+<input type="hidden" name="provider_product" value="{{product.code if provider=='printway' else product.id}}">
+<input type="hidden" name="provider_variant_id" value="{{variant.id}}">
+<p><strong>Variant:</strong> <code>{{variant.id}}</code> — {{variant.name}} {{variant.size}} {{variant.color}} {% if variant.sku %}· SKU <code>{{variant.sku}}</code>{% endif %}</p>
+<div class="fields four">
+<label>Shopify SKU<input name="sku" required value="{{sku}}" placeholder="4nv_..._..."></label>
+<label>Teeinblue Variant ID<input name="tib_variant_id" required value="{{tib_variant_id}}" placeholder="TIB Variant ID"></label>
+<label>Fulfilled SKU Printway{% if provider=='dreamship' %} (không dùng){% endif %}<input name="fulfilled_sku" value="{{variant.sku if provider=='printway' else ''}}" {% if provider=='dreamship' %}readonly{% endif %}></label>
+<label>Print Area keys (phân cách dấu phẩy)<input name="printarea_keys" required value="{% for area in product.print_areas %}{{',' if not loop.first else ''}}{{area.key}}{% endfor %}" placeholder="front,back"></label>
+{% if provider=='printway' %}
+<label>Made In Location<input name="maker_location" required value="{{product.made_in_location or ''}}" placeholder="Theo Printway"></label>
+<label>Product Location<input name="product_location" required value="{{product.product_location or ''}}" placeholder="Theo Printway"></label>
+{% endif %}
+</div>
+<p class="soft-note">Nhân viên đối chiếu lại thông số nhà in trước khi lưu. Chỉ lưu bản nháp chưa xác nhận; không gửi xưởng.</p>
+<button class="btn outline small" type="submit">Lưu mapping nháp cho Variant {{variant.id}}</button>
+</form>
+{% endif %}
+{% endfor %}
+{% else %}<p class="soft-note">Không có Variant ID đã xác minh trong phản hồi này. Chưa thể tạo mapping. Cần lấy Product Detail từ nhà in.</p>{% endif %}
+{% if product.schema_fields %}<small class="soft-note">API fields: {{product.schema_fields|join(', ')}}</small>{% endif %}
+</div>
+{% else %}<p class="soft-note">Chưa tìm được sản phẩm trong các trang catalog đã đọc. Nhập Product Code chính xác hoặc tìm theo từ khóa khác. Không tự chọn sản phẩm chỉ dựa trên tên.</p>{% endfor %}
+</div>
+</section>
+{% endif %}
+{% endblock %}
