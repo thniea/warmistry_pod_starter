@@ -51,8 +51,15 @@ def check(order:Order, provider:str, db):
                     and item.variant_id.isdigit()):
                 errors.append('SKU '+item.sku+': Thiếu Printify Blueprint, Print Provider hoặc Variant ID')
         elif provider=='dreamship':
-            if not item.variant_id.isdigit():
-                errors.append('SKU '+item.sku+': Thiếu Dreamship Item Variant ID')
+            mapping=db.get(DirectSku,item.sku) if item.sku else None
+            if not mapping or not mapping.confirmed or mapping.provider!='dreamship':
+                errors.append('SKU '+item.sku+': Chưa duyệt SKU mapping Dreamship trực tiếp')
+            else:
+                if not item.variant_id.isdigit() or item.variant_id!=mapping.provider_variant_id:
+                    errors.append('SKU '+item.sku+': Dreamship Item Variant ID chưa khớp mapping xác minh')
+                expected=obj(mapping.printarea_keys_json,[])
+                if not isinstance(expected,list) or not expected or set(expected)!=set(arts):
+                    errors.append('SKU '+item.sku+': Dreamship print areas chưa khớp mapping đã duyệt')
         elif provider=='printway':
             mapping=db.get(DirectSku,item.sku) if item.sku else None
             if not mapping or not mapping.confirmed or mapping.provider!='printway':
@@ -91,7 +98,7 @@ def check(order:Order, provider:str, db):
     if not settings.provider_test_mode and not live_dispatch_enabled():
         notices.append('Chưa mở khóa gửi đơn thật: ENABLE_LIVE_DISPATCH=false')
     if settings.provider_test_mode and provider!='dreamship':
-        notices.append('Chế độ thử nghiệm: Printify và Printway không tạo đơn.')
+        notices.append('Chế độ thử nghiệm: Printway không tạo đơn.')
     return {'ok':not errors,'errors':errors,'notices':notices,'items':rows,
             'live_enabled':live_dispatch_enabled(),
             'test_mode':settings.provider_test_mode,'provider':provider,'order_id':order.id}
