@@ -71,7 +71,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
     """
     if provider not in ('printway','dreamship'):raise WorkflowError('Printify direct dispatch is disabled; only Printway and Dreamship are supported')
     with SessionLocal.begin() as db:
-        order=db.get(Order,order_id)
+        order=db.get(Order,order_id,with_for_update=True)
         if not order:raise WorkflowError('Order not found')
         check_shipping(order)
         items=group_items(order,provider)

@@ -185,3 +185,62 @@ def test_integrations_displays_cron_status_without_web_teeinblue_key(auth):
     assert 'Seller API hoạt động (Cron)' in response.text
     assert '11 sản phẩm có file' in response.text
     assert '8 địa chỉ được nhận' in response.text
+
+
+def test_tracking_from_seller_updates_each_line_and_blocks_duplicate_dispatch(auth):
+    from app.models import Activity, TeeinblueFulfillment
+    from app.ingestion import obj
+    client, _ = auth
+    oid = _insert()
+    with SessionLocal.begin() as db:
+        db.add(Item(order_id=oid, shopify_id='gid://shopify/LineItem/12',
+                    title='Second synthetic item', sku='SYNTHETIC-SECOND', quantity=1))
+    data = {
+        'platform_order_id': '10001',
+        'platform_domain': 'warmistry-test.myshopify.com',
+        'tib_status': 'partially_fulfilled', 'fulfillment_status': 'partial',
+        'line_items': [
+            {'id': 11, 'platform_sku': 'ORN-PET-01', 'sku': 'SUPPLIER-ONLY',
+             'fulfiller': 'Printway', 'status': 'fulfilled', 'is_fulfilled': True,
+             'tracking_number': 'SYNTHETIC-TRACK', 'shipment_carrier': 'Mock carrier',
+             'tracking_url': 'https://tracking.example.invalid/synthetic'},
+            {'id': 12, 'platform_sku': 'SYNTHETIC-SECOND', 'fulfiller': 'Dreamship',
+             'status': 'sent'},
+        ],
+    }
+    with patch.object(teeinblue, 'settings', _settings()):
+        result = teeinblue.merge_order(data, oid)
+        assert result['fulfillment_updated'] and result['tracking_lines'] == 1
+        assert not teeinblue.merge_order(data, oid)['fulfillment_updated']
+        stale = {**data, 'tib_status': 'ready', 'fulfillment_status': 'unfulfilled',
+                 'line_items': [{**data['line_items'][0], 'status': 'ready',
+                     'is_fulfilled': False, 'tracking_number': '', 'tracking_url': ''},
+                     data['line_items'][1]]}
+        assert not teeinblue.merge_order(stale, oid)['fulfillment_updated']
+    with SessionLocal() as db:
+        evidence = db.get(TeeinblueFulfillment, oid)
+        lines = obj(evidence.lines_json)
+        assert evidence.status == 'partial' and evidence.blocks_dispatch
+        assert lines['tib:11']['status'] == 'fulfilled'
+        assert lines['tib:11']['tracking']['SYNTHETIC-TRACK']['carrier'] == 'Mock carrier'
+        assert lines['tib:12']['status'] == 'sent' and not lines['tib:12']['tracking']
+        assert not db.scalars(select(Job)).all()
+        assert len(db.scalars(select(Activity).where(Activity.event == 'fulfillment_sync')).all()) == 1
+    assert 'Fulfill một phần' in client.get('/orders?status=released').text
+    assert 'SYNTHETIC-TRACK' in client.get(f'/orders/{oid}').text
+    check = client.get(f'/orders/{oid}/preflight/printway').json()
+    assert not check['ok'] and any('Teeinblue ghi nhận' in e for e in check['errors'])
+
+
+def test_unknown_order_cannot_receive_tracking_and_no_tracking_is_invented():
+    from app.models import TeeinblueFulfillment
+    from app.ingestion import obj
+    oid = _insert()
+    data = {'platform_order_id': '99999', 'tib_status': 'sent'}
+    with patch.object(teeinblue, 'settings', _settings()):
+        assert teeinblue.merge_order(data, oid)['status'] == 'unmatched_seller_order'
+        assert teeinblue.merge_order({**data, 'platform_order_id': '10001'}, oid)['tracking_lines'] == 0
+    with SessionLocal() as db:
+        record = db.get(TeeinblueFulfillment, oid)
+        assert record.status == 'sent' and record.blocks_dispatch
+        assert not obj(record.lines_json)

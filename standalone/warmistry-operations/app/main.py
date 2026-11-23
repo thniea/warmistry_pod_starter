@@ -14,7 +14,7 @@ from sqlalchemy import select,func
 from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
 from .db import SessionLocal,initialize
-from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku,ArtworkOverride
+from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku,ArtworkOverride,TeeinblueFulfillment
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature
 from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
@@ -30,6 +30,11 @@ app.add_middleware(SessionMiddleware,secret_key=settings.secret_key or secrets.t
 root=Path(__file__).resolve().parent
 app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
+templates.env.globals['tib_status_labels'] = {
+    'unknown': 'Chưa rõ', 'pending': 'Chờ xử lý', 'ready': 'Sẵn sàng',
+    'sent': 'Đã gửi xưởng', 'partial': 'Fulfill một phần',
+    'fulfilled': 'Đã fulfill', 'cancelled': 'Đã hủy',
+}
 ph=PasswordHasher()
 
 @app.on_event('startup')
@@ -142,8 +147,11 @@ def logout(request:Request,_=Depends(guard)):
 def dashboard(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
     orders=db.scalar(select(func.count()).select_from(Order)) or 0
     customers=db.scalar(select(func.count()).select_from(Customer)) or 0
-    needing=db.scalar(select(func.count()).select_from(Item).where(Item.reviewed.is_(False),Item.remaining>0)) or 0
-    in_progress=db.scalar(select(func.count()).select_from(Job).where(Job.status.in_(['submitted','production']))) or 0
+    held=select(TeeinblueFulfillment.order_id).where(TeeinblueFulfillment.blocks_dispatch.is_(True))
+    needing=db.scalar(select(func.count()).select_from(Item).where(Item.reviewed.is_(False),Item.remaining>0,Item.order_id.not_in(held))) or 0
+    in_progress=db.scalar(select(func.count()).select_from(Order).where(
+        Order.jobs.any(Job.status.in_(['submitted','production'])) |
+        Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sent','partial'])))) or 0
     attention=db.scalar(select(func.count()).select_from(Job).where(Job.needs_attention.is_(True))) or 0
     latest=db.scalars(select(Order).order_by(Order.created_at.desc()).limit(10)).all()
     activity=db.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(12)).all()
@@ -154,8 +162,10 @@ def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends
     page=max(1,min(10000,page))
     s=select(Order)
     if q.strip():s=s.where((Order.name.ilike('%'+q[:100]+'%'))|(Order.customer_name.ilike('%'+q[:100]+'%'))|(Order.customer_email.ilike('%'+q[:100]+'%')))
-    if status=='needs_review':s=s.where(Order.items.any((Item.reviewed.is_(False))&(Item.remaining>0)))
-    elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','production','shipped'])))
+    if status=='needs_review':s=s.where(Order.items.any((Item.reviewed.is_(False))&(Item.remaining>0)),
+        ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True)))
+    elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','production','shipped'])) |
+        Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sent','partial','fulfilled'])))
     elif status=='attention':s=s.where(Order.jobs.any(Job.needs_attention.is_(True)))
     count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
     records=db.scalars(s.order_by(Order.created_at.desc()).offset((page-1)*50).limit(50)).all()

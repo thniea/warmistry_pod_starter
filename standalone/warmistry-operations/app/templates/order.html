@@ -1,6 +1,20 @@
 {% extends 'base.html' %}{% block breadcrumb %}<a href="/orders">Đơn hàng</a> / {{order.name}}{% endblock %}{% block title %}{{order.name}} · Warmistry{% endblock %}
 {% block content %}<div class="pageheading"><div><div class="overline">ORDER DETAILS / {{order.name}}</div><h1>{{order.name}} <span class="pill {{'success' if order.payment=='PAID' else 'amber'}}">{{order.payment}}</span></h1><p>{{order.customer_name}} · {{order.created_at.strftime('%d/%m/%Y %H:%M') if order.created_at else ''}}</p></div><a class="btn outline" href="/orders">← Về đơn hàng</a></div>
 {% if order.cancelled %}<div class="warning">Đơn đã bị hủy trong Shopify. Không gửi thêm sang xưởng.</div>{% endif %}
+{% set evidence = order.teeinblue_fulfillment %}
+{% if evidence %}
+<section class="panel" style="margin-bottom:18px">
+  <div class="panel-heading"><div><h2>Fulfillment và tracking từ Teeinblue</h2>
+    <p>{{ tib_status_labels[evidence.status] }} · Lần đọc gần nhất {{ evidence.checked_at.strftime('%d/%m/%Y %H:%M') }} UTC</p></div></div>
+  {% if evidence.blocks_dispatch %}<div class="notice subtle">Đơn cần đối soát trước khi gửi từ Warmistry Operations.</div>{% endif %}
+  {% set lines = obj(evidence.lines_json,{}) %}
+  {% if lines %}<div class="table-wrap"><table><thead><tr><th>Sản phẩm</th><th>Nhà in ghi trên Teeinblue</th><th>Trạng thái</th><th>Tracking</th></tr></thead>
+    <tbody>{% for line in lines.values() %}<tr><td>{{ line.title or line.sku or 'Dòng Teeinblue' }}{% if line.sku %}<small>{{ line.sku }}</small>{% endif %}</td>
+    <td>{{ line.provider|capitalize if line.provider else '—' }}</td><td>{{ tib_status_labels[line.status] }}</td>
+    <td>{% for t in line.tracking.values() %}<div>{{ t.carrier }} {{ t.number }}{% if t.url %} <a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">Theo dõi ↗</a>{% endif %}</div>{% else %}Chưa có tracking{% endfor %}</td></tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+</section>
+{% endif %}
 {% for job in order.jobs %}{% if job.needs_attention %}<div class="warning"><strong>Cần đối soát xưởng {{job.provider}}</strong> · {{job.last_error}}</div>{% endif %}{% endfor %}
 <div class="detail-grid"><div class="main-detail"><section class="panel"><div class="panel-heading"><div><h2>Sản phẩm & file thiết kế</h2><p>Kiểm tra file xuất từ Teeinblue và các thuộc tính khách cá nhân hóa.</p></div><span class="pill muted">{{order.items|length}} sản phẩm</span></div>
 {% for item in order.items %}<div class="item-card"><div class="item-top"><div class="product-art">✧</div><div class="item-topinfo"><strong>{{item.title}}</strong><small>{{item.sku or 'Chưa có SKU'}} · {{item.variant}} · SL {{item.quantity}} · Chưa xử lý {{item.remaining}}</small></div><span class="pill {{'success' if item.reviewed else 'amber'}}">{{'Đã duyệt file' if item.reviewed else 'Chưa duyệt'}}</span></div>

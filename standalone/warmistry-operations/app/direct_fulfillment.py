@@ -24,6 +24,9 @@ def check(order:Order, provider:str, db):
     if order.payment!='PAID':errors.append('Đơn chưa được xác nhận thanh toán đầy đủ')
     if order.fulfillment not in ('UNFULFILLED',''):
         errors.append('Đơn có trạng thái fulfillment khác UNFULFILLED: phải kiểm tra nguy cơ gửi trùng')
+    observation=order.teeinblue_fulfillment
+    if observation and observation.blocks_dispatch:
+        errors.append('Teeinblue ghi nhận đơn đã gửi xưởng, đã fulfill hoặc đã hủy: cần đối soát trước khi gửi')
     shipping=obj(order.shipping_json,{})
     if not isinstance(shipping,dict):shipping={}
     for key in ('address1','city','zip'):

@@ -148,15 +148,21 @@ def main():
         except Exception as exc:data['errors'].append('shopify:'+type(exc).__name__)
     if settings.order_source=='airtable':
         try:
-            data['teeinblue']=sync_teeinblue(max_orders=10)
+            with SessionLocal() as db:
+                initial_backfill = db.get(State, 'teeinblue_fulfillment_backfilled') is None
+            data['teeinblue']=sync_teeinblue(
+                max_orders=500 if initial_backfill else 25, initial_backfill=initial_backfill)
             summary=data['teeinblue']
             safe={key:summary[key] for key in ('status','checked','matched',
-                  'design_items','addresses_seen','not_found','unmatched') if key in summary}
+                  'design_items','addresses_seen','not_found','unmatched',
+                  'fulfillment_updated','tracking_lines','scan_complete') if key in summary}
             safe['timestamp']=datetime.now(timezone.utc).isoformat()
             with SessionLocal.begin() as db:
                 state=db.get(State,'teeinblue_last_sync')
                 if state is None:db.add(State(key='teeinblue_last_sync',value=json.dumps(safe)))
                 else:state.value=json.dumps(safe)
+                if initial_backfill and summary.get('scan_complete'):
+                    db.add(State(key='teeinblue_fulfillment_backfilled',value=safe['timestamp']))
         except TeeinblueSellerError as exc:
             # Exception strings are internal fixed categories, not vendor responses.
             data['teeinblue']={'status':str(exc)[:80]}

@@ -1,0 +1,16 @@
+{% set evidence = o.teeinblue_fulfillment %}
+{% if o.cancelled or (evidence and evidence.status == 'cancelled') %}
+  <span class="pill alert">Đã hủy</span>
+{% elif o.jobs|selectattr('needs_attention')|list|length %}
+  <span class="pill alert">Cần đối soát</span>
+{% elif evidence and evidence.status in ['sent', 'partial', 'fulfilled'] %}
+  <span class="pill {{ 'success' if evidence.status == 'fulfilled' else 'blue' }}">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
+{% elif o.jobs|selectattr('status','equalto','shipped')|list|length %}
+  <span class="pill success">Đã vận chuyển</span>
+{% elif o.jobs|selectattr('status','in',['submitted','production'])|list|length %}
+  <span class="pill blue">Đã gửi xưởng</span>
+{% elif evidence and evidence.blocks_dispatch %}
+  <span class="pill alert">Cần đối soát Teeinblue</span>
+{% else %}
+  <span class="pill amber">Chờ duyệt</span>
+{% endif %}

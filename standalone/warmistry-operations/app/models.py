@@ -44,6 +44,18 @@ class Order(Base):
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
     items: Mapped[list[Item]]=relationship('Item',back_populates='order',cascade='all,delete-orphan',order_by='Item.id')
     jobs: Mapped[list[Job]]=relationship('Job',back_populates='order',cascade='all,delete-orphan',order_by='Job.id')
+    teeinblue_fulfillment: Mapped[TeeinblueFulfillment | None]=relationship(
+        'TeeinblueFulfillment', cascade='all,delete-orphan', lazy='selectin')
+
+class TeeinblueFulfillment(Base):
+    """Observed supplier activity for an order, separate from Warmistry dispatch jobs."""
+    __tablename__='teeinblue_fulfillments'
+    order_id: Mapped[int]=mapped_column(ForeignKey('orders.id'),primary_key=True)
+    status: Mapped[str]=mapped_column(String(30),default='unknown',index=True)
+    blocks_dispatch: Mapped[bool]=mapped_column(Boolean,default=False)
+    lines_json: Mapped[str]=mapped_column(Text,default='{}')
+    checked_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+
 class Item(Base):
     __tablename__='order_items'
     id: Mapped[int]=mapped_column(Integer,primary_key=True)

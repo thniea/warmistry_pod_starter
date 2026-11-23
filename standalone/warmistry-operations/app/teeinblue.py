@@ -9,13 +9,15 @@ import json
 import logging
 import os
 import re
+from time import monotonic
+from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 import httpx
 from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
 from .ingestion import j, obj, safe_http_url
-from .models import Order, Item, Job, State, Activity
+from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
 
 logger = logging.getLogger(__name__)
 PROVIDERS = {'printify', 'printway', 'dreamship'}
@@ -135,16 +137,101 @@ def _line_matches(order: Order, remote: dict, used: set[int]):
         if len(matches)==1 and matches[0].id not in used:
             return matches[0]
         return None
-    sku=_get(remote,'sku','variant_sku','variantSku')
+    platform_sku=_get(remote,'platform_sku')
+    sku=platform_sku or _get(remote,'sku','variant_sku','variantSku')
     if isinstance(remote.get('variant'),dict) and not sku:
         sku=remote['variant'].get('sku')
     if not isinstance(sku,str) or not sku.strip():
         return None
     choices=[x for x in order.items if x.sku and x.sku.strip()==sku.strip() and x.id not in used]
     variant=_get(remote,'variant_title','variantTitle','variant_name')
-    if isinstance(variant,str) and variant.strip():
+    if not platform_sku and isinstance(variant,str) and variant.strip():
         choices=[x for x in choices if x.variant.strip()==variant.strip()]
     return choices[0] if len(choices)==1 else None
+
+FULFILLMENT_RANK = {
+    'unknown': 0, 'pending': 1, 'ready': 2, 'sent': 3,
+    'partial': 4, 'fulfilled': 5, 'cancelled': 6,
+}
+
+
+def _fulfillment_status(value):
+    key = re.sub(r'[\s_-]+', ' ', str(value or '').strip().casefold())
+    return {
+        'draft': 'pending', 'pending': 'pending', 'unfulfilled': 'pending',
+        'ready': 'ready', 'ready to fulfill': 'ready',
+        'sent': 'sent', 'partially fulfilled': 'partial', 'partial': 'partial',
+        'fulfilled': 'fulfilled', 'cancelled': 'cancelled', 'canceled': 'cancelled',
+    }.get(key, 'unknown')
+
+
+def _observed_fulfillment(db, order, document, lines):
+    observation = db.get(TeeinblueFulfillment, order.id)
+    previous = obj(observation.lines_json, {}) if observation else {}
+    merged = dict(previous)
+    order_status = _fulfillment_status(document.get('tib_status'))
+    store_status = _fulfillment_status(document.get('fulfillment_status'))
+    held = store_status in ('partial', 'fulfilled', 'cancelled')
+    for remote, item, provider in lines:
+        status = _fulfillment_status(remote.get('status'))
+        store_line_status = _fulfillment_status(remote.get('fulfillment_status'))
+        if remote.get('is_fulfilled') is True or store_line_status == 'fulfilled':
+            if status != 'cancelled':
+                status = 'fulfilled'
+        elif store_line_status in ('partial', 'cancelled'):
+            if FULFILLMENT_RANK[store_line_status] > FULFILLMENT_RANK[status]:
+                status = store_line_status
+        raw_number = remote.get('tracking_number')
+        number = str(raw_number).strip()[:180] if isinstance(raw_number, (str, int)) else ''
+        url = safe_http_url(remote.get('tracking_url'))
+        carrier = str(remote.get('shipment_carrier') or '').strip()[:100]
+        held = held or FULFILLMENT_RANK[status] >= FULFILLMENT_RANK['sent'] or bool(number or url)
+        remote_id = str(remote.get('id') or '')
+        if not remote_id and not item:
+            continue
+        key = 'tib:' + remote_id if remote_id else 'local:' + str(item.id)
+        old = merged.get(key, {})
+        if FULFILLMENT_RANK.get(old.get('status'), 0) > FULFILLMENT_RANK[status]:
+            status = old['status']
+        # A replacement tracking number starts a new shipment record. Missing
+        # fields on later snapshots do not erase previously seen tracking.
+        tracking = dict(old.get('tracking', {}))
+        if number or url:
+            tracking_key = number or url
+            last = tracking.get(tracking_key, {})
+            tracking[tracking_key] = {
+                'number': number or last.get('number', ''),
+                'url': url or last.get('url', ''),
+                'carrier': carrier or last.get('carrier', ''),
+            }
+        merged[key] = {
+            'item_id': item.id if item else old.get('item_id'),
+            'sku': str(remote.get('platform_sku') or (item.sku if item else '') or '')[:250],
+            'title': str(remote.get('title') or (item.title if item else '') or '')[:200],
+            'provider': provider or old.get('provider', ''),
+            'status': status,
+            'tracking': tracking,
+        }
+    if order_status == 'unknown':
+        order_status = store_status
+    if order_status == 'unknown' and not merged and not held:
+        return False, 0
+    if observation is None:
+        observation = TeeinblueFulfillment(order_id=order.id)
+        db.add(observation)
+    old_status = observation.status or 'unknown'
+    if FULFILLMENT_RANK[old_status] > FULFILLMENT_RANK[order_status]:
+        order_status = old_status
+    held = held or bool(observation.blocks_dispatch) or FULFILLMENT_RANK[order_status] >= FULFILLMENT_RANK['sent']
+    changed = previous != merged or old_status != order_status or bool(observation.blocks_dispatch) != held
+    observation.status = order_status
+    observation.blocks_dispatch = held
+    observation.lines_json = j(merged)
+    observation.checked_at = datetime.now(timezone.utc)
+    if changed:
+        db.add(Activity(order_id=order.id, actor='teeinblue', event='fulfillment_sync',
+                        detail='Đã đồng bộ trạng thái và tracking hiện có từ Teeinblue.'))
+    return changed, sum(bool(x['tracking']) for x in merged.values())
 
 def _designs(remote: dict):
     result=[];seen=set()
@@ -204,7 +291,7 @@ def merge_order(document: dict, order_id: int) -> dict:
     """Merge only exact matched seller order. Preserve staff decisions and supplier snapshots."""
     document=_document(document)
     with SessionLocal.begin() as db:
-        order=db.get(Order,order_id)
+        order=db.get(Order,order_id,with_for_update=True)
         if order is None:
             return {'status':'missing_local_order','items':0,'designs':0}
         if not _verified_document(document,order):
@@ -232,8 +319,11 @@ def merge_order(document: dict, order_id: int) -> dict:
                     if not isinstance(old_customer,dict):old_customer={}
                     if not all(old_customer.get(k) for k in required):
                         customer.address_json=j({**old_customer,**new_address})
+        fulfillment_lines = []
         for remote in _lines(document):
             item=_line_matches(order,remote,used)
+            provider,meta=_metadata(remote)
+            fulfillment_lines.append((remote,item,provider))
             if item is None:
                 continue
             used.add(item.id);matched_count+=1
@@ -245,7 +335,6 @@ def merge_order(document: dict, order_id: int) -> dict:
                     item.review_signature=''
                     changed=True
                 design_count+=1
-            provider,meta=_metadata(remote)
             if provider and not item.provider_hint:
                 item.provider_hint=provider
             # A suggestion from Seller API never silently replaces staff-approved provider.
@@ -267,7 +356,9 @@ def merge_order(document: dict, order_id: int) -> dict:
         if changed or matched_count:
             db.add(Activity(order_id=order.id,actor='teeinblue',event='enrich',
                             detail='Seller API enrichment; staff QA and dispatch remain manual'))
-        return {'status':'merged','items':matched_count,'designs':design_count,'address':bool(new_address)}
+        fulfillment_changed,tracking_lines=_observed_fulfillment(db,order,document,fulfillment_lines)
+        return {'status':'merged','items':matched_count,'designs':design_count,'address':bool(new_address),
+                'fulfillment_updated':fulfillment_changed,'tracking_lines':tracking_lines}
 
 def _schema_outline(payload):
     """Return API property NAMES only, with no customer/order values or URLs."""
@@ -305,34 +396,43 @@ def _schema_outline(payload):
                 break
     return result
 
-def sync_teeinblue(max_orders=10, client=None):
+def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False):
     if not settings.teeinblue_api_key:
         return {'status':'missing_api_key','checked':0,'matched':0}
     if not settings.teeinblue_order_url_template:
         return {'status':'missing_verified_seller_endpoint','checked':0,'matched':0}
     # Validate endpoint before any API calls, using no customer/order data.
     _url('123456')
+    cursor_key = 'teeinblue_fulfillment_cursor'
     with SessionLocal() as db:
-        ids=db.scalars(select(Order.id).order_by(Order.source_updated.desc())).all()
-        state=db.get(State,'teeinblue_cursor')
-        index=int(state.value) if state and str(state.value).isdigit() else 0
+        state = db.get(State, cursor_key)
+        cursor = int(state.value) if state and state.value.isdigit() else 0
+        limit = max(1, min(500 if initial_backfill else 25, max_orders))
+        query = select(Order.id).order_by(Order.id).limit(limit + 1)
+        ids = db.scalars(query.where(Order.id > cursor)).all()
+        if not ids:
+            cursor = 0
+            ids = db.scalars(query).all()
     if not ids:
         return {'status':'no_orders','checked':0,'matched':0}
-    if index >= len(ids):index=0
-    batch=ids[index:index+max(1,min(25,max_orders))]
-    if not batch:
-        batch=ids[:max(1,min(25,max_orders))]
-        index=0
+    batch = ids[:limit]
+    advanced = cursor
+    started = monotonic()
     checked=0;matched=0;designs=0;addresses=0;notfound=0;skipped=0
+    fulfillment_updated=0;tracking_lines=0
     diagnostic = None
     http=client or httpx.Client(timeout=20,follow_redirects=False)
     try:
         for oid in batch:
+            if initial_backfill and monotonic() - started > 240:
+                break
             with SessionLocal() as db:
                 order=db.get(Order,oid)
                 number=_order_number(order) if order is not None else ''
             if not number:
-                skipped+=1;continue
+                skipped+=1
+                advanced=oid
+                continue
             try:
                 response=http.get(_url(number),
                     headers={'Authorization':'Bearer '+settings.teeinblue_api_key,
@@ -341,7 +441,9 @@ def sync_teeinblue(max_orders=10, client=None):
                 raise TeeinblueSellerError('seller_network_error') from exc
             checked+=1
             if response.status_code==404:
-                notfound+=1;continue
+                notfound+=1
+                advanced=oid
+                continue
             if response.status_code in (401,403):
                 raise TeeinblueSellerError('seller_auth_or_scope_denied')
             if response.status_code==429:
@@ -357,18 +459,24 @@ def sync_teeinblue(max_orders=10, client=None):
             applied=merge_order(result,oid)
             if applied['status']=='merged':
                 matched+=1;designs+=applied['designs'];addresses+=int(applied['address'])
+                fulfillment_updated+=int(applied['fulfillment_updated']);tracking_lines+=applied['tracking_lines']
             else:
                 skipped+=1
-        # Bounded progress across cron runs, with periodic refresh for late print files.
-        with SessionLocal.begin() as db:
-            idx=index+len(batch)
-            state=db.get(State,'teeinblue_cursor')
-            if state is None:db.add(State(key='teeinblue_cursor',value=str(idx)))
-            else:state.value=str(idx)
+            advanced=oid
     finally:
-        if client is None:http.close()
+        if client is None:
+            http.close()
+        if advanced != cursor:
+            with SessionLocal.begin() as db:
+                state = db.get(State, cursor_key)
+                if state is None:
+                    db.add(State(key=cursor_key,value=str(advanced)))
+                else:
+                    state.value = str(advanced)
     summary={'status':'ok','checked':checked,'matched':matched,'design_items':designs,
-             'addresses_seen':addresses,'not_found':notfound,'unmatched':skipped}
+             'addresses_seen':addresses,'not_found':notfound,'unmatched':skipped,
+             'fulfillment_updated':fulfillment_updated,'tracking_lines':tracking_lines,
+             'scan_complete':len(ids) <= limit and advanced == batch[-1]}
     if diagnostic is not None:
         summary['schema_keys_only']=diagnostic
     return summary
