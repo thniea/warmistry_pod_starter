@@ -184,7 +184,7 @@ class Printway(Provider):
                 raise ProviderError('Printway expected print areas do not match verified Product Base.')
             row={'product_name':i.title,'variant_title':i.variant,'item_sku':supplier_sku,
                  'variant_id':supplier_variant,'made_in_location':maker,
-                 'product_location':product_location,'unfulfill_quantity':i.remaining}
+                 'product_location':product_location,'quantity':i.remaining}
             for k,url in arts.items():row['artwork_'+k]=url
             rows.append(row)
         body={'order_id':external_ref,'firstName':sh.get('firstName') or order.customer_name.split(' ')[0],
@@ -198,20 +198,20 @@ class Printway(Provider):
         path=self.configured_path('PRINTWAY_CREATE_PATH')
         d=self._request('POST',self.base+path,headers=self.headers(),json=body)
         result=d.get('result') if isinstance(d.get('result'),dict) else d
-        remote=result.get('order_id') or result.get('id')
+        remote=result.get('pw_order_id') or result.get('order_id') or result.get('id')
         if not remote:raise AmbiguousSend('Printway create response missing order_id. Reconcile your order_id before retry.')
         return str(remote)
     def get(self,job):
         path=self.configured_path('PRINTWAY_DETAIL_PATH')
         # Format supported path with escaped remote id, if the account's V3 endpoint uses a path parameter.
         if '{id}' in path:path=path.replace('{id}',quote(job.remote_id,safe=''))
-        data=self._request('GET',self.base+path,headers=self.headers(),params={'order_id':job.external_ref} if '{id}' not in self.configured_path('PRINTWAY_DETAIL_PATH') else None)
+        data=self._request('GET',self.base+path,headers=self.headers(),params={'pw_order_id':job.remote_id} if '{id}' not in self.configured_path('PRINTWAY_DETAIL_PATH') else None)
         result=data.get('result') if isinstance(data.get('result'),dict) else data
         tracking=result.get('tracking') or result.get('shipments') or []
         if isinstance(tracking,dict):tracking=[tracking]
         if result.get('tracking_number'):
             tracking.append({'number':result.get('tracking_number'),'carrier':result.get('tracking_company',''),'url':result.get('tracking_url','')})
-        return {'remote_id':str(result.get('id') or result.get('order_id') or job.remote_id),
+        return {'remote_id':str(result.get('pw_order_id') or result.get('id') or result.get('order_id') or job.remote_id),
                 'status':str(result.get('status') or ''),'shipments':tracking}
 
 PROVIDER_CLASSES={'printify':Printify,'printway':Printway,'dreamship':Dreamship}
