@@ -231,7 +231,11 @@ def customers(request:Request,q:str='',page:int=1,u:User=Depends(require_user),d
 @app.get('/mappings',response_class=HTMLResponse)
 def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
     m=db.scalars(select(Mapping).order_by(Mapping.sku)).all()
-    return render(request,'mappings.html',{'mappings':m},u)
+    candidate=db.get(State,'teeinblue_round_ceramic_crosswalk')
+    from .ingestion import obj
+    evidence=obj(candidate.value,{}) if candidate else {}
+    if not isinstance(evidence,dict):evidence={}
+    return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence},u)
 
 @app.post('/mappings')
 def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
