@@ -57,7 +57,14 @@
 <p><strong>Variant:</strong> <code>{{variant.id}}</code> — {{variant.name}} {{variant.size}} {{variant.color}} {% if variant.sku %}· SKU <code>{{variant.sku}}</code>{% endif %}</p>
 <div class="fields four">
 <label>Shopify SKU<input name="sku" required value="{{sku}}" placeholder="4nv_..._..."></label>
-<label>Teeinblue Variant ID<input name="tib_variant_id" required value="{{tib_variant_id}}" placeholder="TIB Variant ID"></label>
+{% if source.status=='verified' and source.variants %}
+<label>Chọn biến thể Teeinblue<select name="tib_variant_id" required>
+<option value="">Chọn TIB Variant...</option>
+{% for v in source.variants %}<option value="{{v.id}}" {% if tib_variant_id==v.id %}selected{% endif %}>{{v.id}} · {{v.title or v.sku}}</option>{% endfor %}
+</select></label>
+{% else %}
+<label>Teeinblue Variant ID<input name="tib_variant_id" required value="{{tib_variant_id}}" placeholder="Đối chiếu Teeinblue Product Base"></label>
+{% endif %}
 <label>Fulfilled SKU Printway{% if provider=='dreamship' %} (không dùng){% endif %}<input name="fulfilled_sku" value="{{variant.sku if provider=='printway' else ''}}" {% if provider=='dreamship' %}readonly{% endif %}></label>
 <label>Print Area keys (phân cách dấu phẩy)<input name="printarea_keys" required value="{% for area in product.print_areas %}{{',' if not loop.first else ''}}{{area.key}}{% endfor %}" placeholder="front,back"></label>
 {% if provider=='printway' %}
