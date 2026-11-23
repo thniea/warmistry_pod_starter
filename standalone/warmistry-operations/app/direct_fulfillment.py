@@ -11,7 +11,7 @@ from .ingestion import obj,signature
 from .providers import ProviderError,validated_artworks
 from .config import settings
 
-PROVIDERS=('printify','printway','dreamship')
+PROVIDERS=('printway','dreamship')
 
 def live_dispatch_enabled():
     return os.getenv('ENABLE_LIVE_DISPATCH','false').lower()=='true' and not settings.provider_test_mode
