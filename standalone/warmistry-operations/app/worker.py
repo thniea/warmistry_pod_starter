@@ -174,7 +174,7 @@ def main():
                 elapsed=(now-datetime.fromisoformat(stamp)).total_seconds() if stamp else 999999
             except (ValueError,TypeError):
                 elapsed=999999
-            if elapsed >= 3600:
+            if elapsed >= 3600 or os.getenv('TEEINBLUE_MCP_FORCE_CHECK','').lower()=='true':
                 try:
                     result=verify_product_catalog()
                 except TeeinblueMCPError as exc:
