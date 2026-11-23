@@ -36,7 +36,7 @@ def review_item(db:Session,item_id:int,user_id:int):
     if not item:raise WorkflowError('Item not found')
     job=db.scalar(select(Job).where(Job.order_id==item.order_id,Job.provider==item.provider))
     if job and job.status!='ready':raise WorkflowError('Already dispatched; supplier order must be reconciled')
-    if item.provider not in ('printify','printway','dreamship'):raise WorkflowError('Assign a provider first')
+    if item.provider not in ('printway','dreamship'):raise WorkflowError('Assign Printway or Dreamship first; Printify is retired for new fulfillments')
     validated_artworks(item)
     if not item.variant_id:raise WorkflowError('Missing provider variant ID')
     item.reviewed=True;item.review_signature=signature(item);item.reviewed_by=user_id
@@ -52,7 +52,7 @@ def update_item_mapping(db:Session,item_id:int,fields:dict,user_id:int):
     for name in allowed:
         if name in fields:
             v=str(fields[name]).strip()[:250]
-            if name=='provider' and v not in ('','printify','printway','dreamship'):raise WorkflowError('Unknown provider')
+            if name=='provider' and v not in ('','printway','dreamship'):raise WorkflowError('Printify is retired; choose Printway or Dreamship')
             setattr(item,name,v)
     if 'designs_json' in fields:
         # Manual overrides require approved URL list and an explicit human re-review.
@@ -69,7 +69,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
     """Manual-only dispatch. Persist 'creating' + snapshot before external request.
     No retry after any network call of uncertain outcome.
     """
-    if provider not in ('printify','printway','dreamship'):raise WorkflowError('Invalid provider')
+    if provider not in ('printway','dreamship'):raise WorkflowError('Printify direct dispatch is disabled; only Printway and Dreamship are supported')
     with SessionLocal.begin() as db:
         order=db.get(Order,order_id)
         if not order:raise WorkflowError('Order not found')
