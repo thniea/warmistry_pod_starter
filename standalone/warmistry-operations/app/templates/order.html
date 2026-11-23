@@ -11,7 +11,7 @@
 <h3>Thay file thiết kế cho đơn này (không sửa file Teeinblue)</h3>
 <p class="soft-note">File Teeinblue gốc vẫn được giữ ở phía trên. File tải lên thay thế <strong>đúng vùng in</strong> khi gửi Printway/Dreamship. Hỗ trợ PNG/JPG tối đa 12MB. Mỗi lần thay hoặc khôi phục đều bắt buộc duyệt lại.</p>
 {% for replacement in item.artwork_overrides %}
-<div class="notice subtle" style="margin:8px 0"><strong>Đang dùng bản tải lên: {{replacement.area}}</strong> · {{replacement.filename}} · {{(replacement.size_bytes / 1048576)|round(2)}} MB
+<div class="notice subtle" style="margin:8px 0"><strong>Đang dùng bản tải lên: {{replacement.area}}</strong> · {{replacement.filename}} · {{(replacement.size_bytes / 1048576)|round(2)}} MB · <a target="_blank" rel="noopener" href="/orders/{{order.id}}/items/{{item.id}}/artwork-preview/{{replacement.area}}">Xem file thay thế</a>
 <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/artwork-restore" style="margin-top:6px"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{replacement.area}}"><button class="btn outline small" type="submit">Khôi phục file Teeinblue cho {{replacement.area}}</button></form></div>
 {% endfor %}
 <form method="post" enctype="multipart/form-data" action="/orders/{{order.id}}/items/{{item.id}}/artwork-upload">
