@@ -20,6 +20,7 @@ from .workflows import review_item,update_item_mapping,release_order,reconcile,p
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
+from .tracking import usps_label
 from .operations_queue import needs_attention, queue_counts, review_lines
 from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
@@ -35,6 +36,7 @@ app.add_middleware(SessionMiddleware,secret_key=settings.secret_key or secrets.t
 root=Path(__file__).resolve().parent
 app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
+templates.env.globals['usps_label'] = usps_label
 templates.env.globals['tib_status_labels'] = {
     'unknown': 'Chưa rõ', 'pending': 'Chờ xử lý', 'ready': 'Sẵn sàng',
     'sent': 'Đã gửi xưởng', 'partial': 'Fulfill một phần',

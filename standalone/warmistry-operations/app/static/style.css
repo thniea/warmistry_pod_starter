@@ -27,3 +27,11 @@
 .artwork-picker input[type=file]{width:100%;font-size:12px;padding:6px;margin-top:4px}
 .artwork-local img{width:100%;height:130px;object-fit:contain}
 .artwork-section>.soft-note{margin:10px 0 4px}
+
+.usps-tracking {overflow-wrap:anywhere; text-align:left}
+.usps-tracking summary {cursor:pointer; color:var(--plum); font-weight:600}
+.usps-details {margin:6px 0; padding:10px 12px; border-left:2px solid var(--gold); background:var(--bg)}
+.usps-details code {user-select:all}
+.usps-details button {margin:4px 0}
+.usps-details button[hidden] {display:none}
+.usps-details a {display:block; color:var(--plum); text-decoration:underline; margin-top:4px}

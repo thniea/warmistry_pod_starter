@@ -75,3 +75,23 @@ document.querySelectorAll('.artwork-picker').forEach(form => {
     input.setCustomValidity(message.textContent);
   });
 });
+
+document.querySelectorAll('[data-copy-tracking]').forEach(button => {
+  const details = button.closest('.usps-details');
+  const number = details.querySelector('code');
+  const result = details.querySelector('.copy-result');
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(number.textContent);
+      result.textContent = 'Đã sao chép mã';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(number);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      result.textContent = 'Hãy sao chép mã đã chọn.';
+    }
+  });
+});
