@@ -12,7 +12,7 @@ import httpx
 from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
-from .ingestion import record_order, safe_http_url, j
+from .ingestion import record_order, safe_http_url, j, customization_uuid
 from .models import State, Activity
 
 log = logging.getLogger(__name__)
@@ -226,6 +226,23 @@ def _preview_link(value):
                 if url:return url
     return ''
 
+def _preview_customization(value):
+    """Keep the original customization UUID when Airtable rehosts the checkout preview."""
+    keys = set()
+    for entry in _list(value):
+        filename = entry.get('filename', '') if isinstance(entry, dict) else ''
+        url = entry.get('url', '') if isinstance(entry, dict) else entry
+        names = [filename]
+        if isinstance(url, str) and url.startswith('https://cdn.teeinblue.com/customizations/'):
+            names.append(url.split('?', 1)[0].removeprefix('https://cdn.teeinblue.com/customizations/'))
+        for name in names:
+            if isinstance(name, str) and name.lower().endswith(('.jpg','.jpeg','.png')):
+                uid = customization_uuid(name.rsplit('.', 1)[0])
+                if uid:
+                    keys.add(uid)
+    return next(iter(keys)) if len(keys) == 1 else ''
+
+
 def _properties(fields):
     result=[]
     for key,val in fields.items():
@@ -294,8 +311,14 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         if provider:properties.append({'key':'_tib_provider','value':provider})
         for index,art in enumerate(_designs(f,im),1):
             properties.append({'key':'_tib_design_link_'+str(index),'value':art['url']})
-        preview=_preview_link(_get(f,im,'preview'))
-        if preview:properties.append({'key':'Airtable Image Preview','value':preview})
+        attachment = _get(f, im, 'preview')
+        preview = _preview_link(attachment)
+        if preview:
+            prop = {'key':'Airtable Image Preview','value':preview}
+            uid = _preview_customization(attachment)
+            if uid:
+                prop['customization_uuid'] = uid
+            properties.append(prop)
         grouped[oid].append({'id':line_id,'title':_str(f,im,'title') or _str(f,im,'sku') or 'Unknown item',
             'sku':_str(f,im,'sku'),'variantTitle':_str(f,im,'variant'),
             'currentQuantity':quantity,'unfulfilledQuantity':remaining,'customAttributes':properties})

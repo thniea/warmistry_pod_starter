@@ -351,3 +351,38 @@ def test_missing_design_sync_prioritizes_new_orders_without_skipping_tracking():
         assert not db.get(Order,ids[4]).items[0].reviewed
         assert db.get(Order,ids[5]).items[0].designs_json == '[]'
         assert db.scalar(select(Job)) is None
+
+
+def test_duplicate_sku_pairs_teeinblue_art_by_unique_customization_not_position():
+    from app.airtable import _preview_customization
+    from app.ingestion import obj
+    from copy import deepcopy
+
+    a = '11111111-2222-3333-4444-555555555555'
+    b = '22222222-2222-3333-4444-555555555555'
+    def preview(uid):
+        return {'url':'https://example.test/temporary-preview','filename':uid+'.jpg'}
+    assert _preview_customization([preview(a), preview(b)]) == ''
+    assert _preview_customization([{'filename':'image.png'}]) == ''
+    raw = fixture_order()
+    lines = raw['lineItems']['nodes']
+    lines.append(deepcopy(lines[0]))
+    lines[1]['id'] += '2'
+    for line, uid in zip(lines, (a, b)):
+        line['customAttributes'] = [{'key':'Airtable Image Preview','value':preview(uid)['url'],
+                                     'customization_uuid':_preview_customization(preview(uid))}]
+    with SessionLocal.begin() as db:
+        order_id = record_order(db, raw, 'airtable').id
+    def remote(uid):
+        return {'platform_sku':lines[0]['sku'], 'print_areas':[{'key':'front',
+                'customization_uuid':uid,'url':'https://cdn.teeinblue.com/designs/'+uid+'.png'}]}
+    with patch.object(teeinblue, 'settings', _settings()):
+        duplicate = teeinblue.merge_order({'platform_order_id':'10001', 'line_items':[remote(a),remote(a)]},order_id)
+        assert duplicate['items'] == 0
+        merged = teeinblue.merge_order({'platform_order_id':'10001', 'line_items':[remote(b),remote(a)]}, order_id)
+    assert merged['recovered_design_items'] == 2
+    with SessionLocal() as db:
+        order = db.get(Order, order_id)
+        for item, uid in zip(order.items,(a,b)):
+            assert obj(item.designs_json)[0]['url'].endswith(uid+'.png')
+            assert not item.reviewed

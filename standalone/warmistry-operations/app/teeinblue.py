@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+from collections import Counter
 from time import monotonic, sleep
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
@@ -16,7 +17,7 @@ import httpx
 from sqlalchemy import String, cast, select
 from .config import settings
 from .db import SessionLocal
-from .ingestion import j, obj, safe_http_url
+from .ingestion import j, obj, safe_http_url, customization_uuid
 from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
 from .operations_queue import review_lines
 
@@ -128,14 +129,33 @@ def _lines(document: dict):
             return [x for x in value if isinstance(x,dict)]
     return []
 
-def _line_matches(order: Order, remote: dict, used: set[int]):
+def _customization_ids(properties):
+    result = set()
+    if isinstance(properties, dict):
+        properties = [{'key':k,'value':v} for k,v in properties.items()]
+    for prop in properties if isinstance(properties, list) else ():
+        if not isinstance(prop, dict):
+            continue
+        key = prop.get('key') or prop.get('name')
+        if key in ('_customization_id','customization_id','Customization ID'):
+            uid = customization_uuid(prop.get('value'))
+        elif key == 'Airtable Image Preview':
+            uid = customization_uuid(prop.get('customization_uuid'))
+        else:
+            continue
+        if uid:
+            result.add(uid)
+    return result
+
+
+def _line_matches(order: Order, remote: dict):
     # Use a verifiable line ID or unique exact SKU + variant. Never use array index.
     raw_id = _get(remote,'shopify_line_item_id','shopifyLineItemId','platform_line_item_id')
     if raw_id:
         raw_id=str(raw_id)
         matches=[x for x in order.items if str(x.shopify_id)==raw_id or
                  str(x.shopify_id).endswith('/'+raw_id)]
-        if len(matches)==1 and matches[0].id not in used:
+        if len(matches)==1:
             return matches[0]
         return None
     platform_sku=_get(remote,'platform_sku')
@@ -144,11 +164,28 @@ def _line_matches(order: Order, remote: dict, used: set[int]):
         sku=remote['variant'].get('sku')
     if not isinstance(sku,str) or not sku.strip():
         return None
-    choices=[x for x in order.items if x.sku and x.sku.strip()==sku.strip() and x.id not in used]
+    choices=[x for x in order.items if x.sku and x.sku.strip()==sku.strip()]
     variant=_get(remote,'variant_title','variantTitle','variant_name')
     if not platform_sku and isinstance(variant,str) and variant.strip():
         choices=[x for x in choices if x.variant.strip()==variant.strip()]
+    if len(choices)>1:
+        remote_ids = _customization_ids(remote.get('properties'))
+        for area in remote.get('print_areas') or ():
+            if isinstance(area, dict) and (uid := customization_uuid(area.get('customization_uuid'))):
+                remote_ids.add(uid)
+        if uid := customization_uuid(remote.get('customization_id')):
+            remote_ids.add(uid)
+        if len(remote_ids)!=1:
+            return None
+        choices = [item for item in choices if _customization_ids(obj(item.properties_json, [])) == remote_ids]
     return choices[0] if len(choices)==1 else None
+
+
+def _matched_lines(order, document):
+    lines = [(remote, _line_matches(order, remote)) for remote in _lines(document)]
+    counts = Counter(item.id for _, item in lines if item is not None)
+    return [(remote, item if item is not None and counts[item.id] == 1 else None)
+            for remote, item in lines]
 
 FULFILLMENT_RANK = {
     'unknown': 0,
@@ -320,8 +357,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
         if fulfillment_only:
             used = set()
             matched = []
-            for remote in _lines(document):
-                item = _line_matches(order, remote, used)
+            for remote, item in _matched_lines(order, document):
                 if item is not None:
                     used.add(item.id)
                 provider, _ = _metadata(remote)
@@ -331,7 +367,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
             updated, tracking_lines = _observed_fulfillment(db, order, document, matched)
             return {'status':'merged', 'items':len(used), 'designs':0, 'address':False,
                     'fulfillment_updated':updated, 'tracking_lines':tracking_lines}
-        changed=False;matched_count=0;design_count=0;recovered_design_items=0;used=set()
+        changed=False;matched_count=0;design_count=0;recovered_design_items=0
         new_address=_shipping(document)
         if new_address:
             old_address=obj(order.shipping_json,{})
@@ -358,13 +394,12 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                     if not all(old_customer.get(k) for k in required):
                         customer.address_json=j({**old_customer,**new_address})
         fulfillment_lines = []
-        for remote in _lines(document):
-            item=_line_matches(order,remote,used)
+        for remote, item in _matched_lines(order, document):
             provider,meta=_metadata(remote)
             fulfillment_lines.append((remote,item,provider))
             if item is None:
                 continue
-            used.add(item.id);matched_count+=1
+            matched_count+=1
             files=_designs(remote)
             if files:
                 previous_files = obj(item.designs_json, [])

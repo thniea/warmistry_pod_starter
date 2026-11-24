@@ -13,6 +13,13 @@ def j(v): return json.dumps(v,ensure_ascii=False,default=str,sort_keys=True)
 def obj(s, fallback=None):
     try:return json.loads(s)
     except (ValueError,TypeError):return fallback if fallback is not None else {}
+TIB_UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+
+def customization_uuid(value):
+    return value.lower() if isinstance(value, str) and re.fullmatch(TIB_UUID, value, re.I) else ''
+
+
 def parse_date(text):
     if not text:return datetime.now(timezone.utc)
     if isinstance(text,datetime):return text

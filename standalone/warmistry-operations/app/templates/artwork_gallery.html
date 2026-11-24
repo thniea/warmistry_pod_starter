@@ -1,6 +1,9 @@
 {% set locked=edit_lock(item,order) %}
 <section class="artwork-section" aria-label="File thiết kế">
   <h3>File thiết kế</h3>
+  {% if item.sku and order.items|selectattr('sku','equalto',item.sku)|list|length > 1 %}
+    <p class="soft-note">{% if item.shopify_id.startswith('gid://shopify/LineItem/') %}Mã dòng Shopify · {{item.shopify_id.split('/')[-1]}}{% else %}Mã dòng nguồn · {{item.shopify_id}}{% endif %}. SKU này xuất hiện nhiều lần trong đơn. Hãy đối chiếu thiết kế theo từng dòng.</p>
+  {% endif %}
   <div class="artwork-grid">
   {% for card in galleries[item.id] %}
     {% set override=card.replacement %}
