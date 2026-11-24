@@ -271,8 +271,9 @@ def _designs(remote: dict):
             area=_get(entry,'print_area','printarea_key','key','position','name') or section
         else:
             continue
-        if url and url not in seen:
-            seen.add(url);result.append({'key':str(area)[:80],'url':url})
+        identity = (str(area)[:80], url)
+        if url and identity not in seen:
+            seen.add(identity);result.append({'key':identity[0],'url':url})
     return result[:20]
 
 def _metadata(remote: dict):

@@ -167,3 +167,10 @@ class ArtworkOverride(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     item: Mapped[Item] = relationship('Item', back_populates='artwork_overrides')
+
+
+class ArtworkFile(Base):
+    """Private replacement bytes when there is no external object store."""
+    __tablename__ = 'artwork_files'
+    object_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    content: Mapped[bytes]

@@ -14,6 +14,14 @@ logger=logging.getLogger(__name__)
 class ProviderError(Exception):pass
 class AmbiguousSend(ProviderError):pass
 
+def artwork_area(raw):
+    key = re.sub(r'^_?tib_design_link_?', '', str(raw or '').lower().strip())
+    key = key.removeprefix('artwork_')
+    if not key or key.isdigit():
+        return ''
+    return re.sub(r'[^a-z0-9_-]', '', key) or None
+
+
 def artwork_manifest(item):
     """Resolve original named Teeinblue areas and explicit staff replacements.
 
@@ -22,30 +30,29 @@ def artwork_manifest(item):
     verified supplier area rather than risking front/back inversion.
     """
     values={}
+    overrides={row.area:row.object_key for row in item.artwork_overrides}
     numeric=[]
     for row in obj(item.designs_json,[]):
         if not isinstance(row,dict):continue
         u=safe_http_url(row.get('url',''))
         if not u:continue
-        raw=str(row.get('key','')).lower().strip()
-        k=re.sub(r'^_?tib_design_link_?','',raw)
-        if k.startswith('artwork_'):k=k[len('artwork_'):]
-        if not k or k.isdigit():
+        k=artwork_area(row.get('key'))
+        if k is None:raise ProviderError('Teiinblue print area cannot be resolved')
+        if not k:
             numeric.append(u)
             continue
-        k=re.sub(r'[^a-z0-9_\\-]','',k)
-        if not k:raise ProviderError('Teiinblue print area cannot be resolved')
+        if k in overrides:continue
         if k in values and values[k]!=('source',u):
             raise ProviderError(f'Conflicting Teeinblue URLs for print area {k}')
         values[k]=('source',u)
     if len(numeric)==1:
         default=re.sub(r'[^a-z0-9_\\-]','',(item.printarea_key or 'front').lower())
         if not default:raise ProviderError('Printarea key is missing')
-        if default in values and values[default]!=('source',numeric[0]):
+        if default not in overrides and default in values and values[default]!=('source',numeric[0]):
             raise ProviderError('Conflicting original artwork on the same print area')
         values[default]=('source',numeric[0])
-    for override in item.artwork_overrides:
-        values[override.area]=('override',override.object_key)
+    for area,key in overrides.items():
+        values[area]=('override',key)
     if len(numeric)>1 and not item.artwork_overrides:
         raise ProviderError('Multiple numbered Teeinblue design links are ambiguous: verify supplier print areas and upload front/back separately.')
     if not values:raise ProviderError('No original or replacement artwork available.')

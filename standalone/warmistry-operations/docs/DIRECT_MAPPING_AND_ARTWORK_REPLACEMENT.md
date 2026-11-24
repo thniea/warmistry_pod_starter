@@ -24,8 +24,8 @@ Updated: 2026-11-23. Source branch: feature/standalone-warmistry-operations-2026
 5. In TEST mode no Printway orders are submitted and Dreamship only permits controlled test_order=true orders. Real Send stays gated by independent ENABLE_LIVE_DISPATCH and an explicit administrator confirmation.
 6. Tracking / status must be reconciled from true supplier data before updating fulfillment.
 
-## Configure private object storage
-The Render Web Service needs an S3-compatible private bucket such as Cloudflare R2 or Amazon S3. Do not use Render's ephemeral filesystem. These keys exist on Render and are intentionally blank:
+## Replacement storage
+Staff uploads use the existing application database by default. Each replacement has an immutable file ID and a signed supplier download URL valid for seven days. An optional private S3-compatible bucket can store new uploads when configured with these variables.
 
 - ARTWORK_S3_BUCKET — exact private bucket name
 - ARTWORK_S3_ENDPOINT_URL — HTTPS S3 endpoint for the account and provider
@@ -35,17 +35,16 @@ The Render Web Service needs an S3-compatible private bucket such as Cloudflare 
 
 Create an isolated, private bucket and key scoped to GetObject, PutObject, DeleteObject for the replacements prefix. Never use a publicly listable bucket. Do not paste credentials in chats or GitHub. The application will stream a staff-only preview and generate 7-day presigned HTTPS URLs on supplier creation. Confirm with each print provider that its fetch timing is compatible with presigned URL expiration; otherwise use a provider-approved durable delivery workflow before live shipping.
 
-Uploads are disabled in the UI until these settings are present. Accept PNG/JPEG artwork only; PDF not yet supported. Provider print-ready dimensions/DPI must still be verified manually.
+Each area shows the actual image dimensions and, when available, the Product Base dimensions and DPI. Staff can preview and replace a PNG/JPEG up to 12 MB per area while the order is editable.
 
 ## Runbook
 1. Validate production startup/deployment is LIVE after new branch commit.
 2. From /mappings, create a draft Printway or Dreamship mapping, then approve only after checking authoritative supplier IDs. Never use dummy values.
-3. Test upload with noncustomer sample art after configuring bucket. Verify original link unchanged, replacement preview accessible to logged-in staff, QA reset, restore operation and server-side rejection of already-submitted jobs.
+3. Test upload with noncustomer sample art in an isolated test order. Verify original link unchanged, replacement preview accessible to logged-in staff, QA reset, restore operation and server-side rejection of already-submitted jobs.
 4. Confirm worker/Cron has separately scoped read credentials for provider tracking (Web Service credentials are not automatically shared).
 5. Keep PROVIDER_TEST_MODE=true and ENABLE_LIVE_DISPATCH=false until end-to-end UAT is approved.
 
 ## Further checks required
 - Verify Printway V3 merchant-specific Create and Detail paths + exact payload fields with Printway documentation; GET catalog 200 alone is not proof of order-write compatibility.
 - Verify exact Dreamship item variants, print-area keys and supported image specs from catalog before approving a mapping.
-- Configure S3 and test upload. No user-provided object storage credentials are currently available in this project.
 - Verify Teeinblue staff did not previously click Confirm & Send for any line that could be directly dispatched.

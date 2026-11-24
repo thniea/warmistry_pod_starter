@@ -28,3 +28,50 @@ document.querySelectorAll('.release-confirm').forEach(form => {
     }
   });
 });
+
+document.querySelectorAll('[data-artwork-image]').forEach(image => {
+  const card = image.closest('.artwork-card');
+  const showSize = () => {
+    const loaded = image.naturalWidth > 0;
+    card.querySelector('[data-artwork-size]').textContent = loaded
+      ? image.naturalWidth + ' × ' + image.naturalHeight + ' px'
+      : 'Chưa đọc được kích thước';
+    image.hidden = !loaded;
+    card.querySelector('.artwork-error').hidden = loaded;
+  };
+  image.addEventListener('load', showSize);
+  image.addEventListener('error', showSize);
+  if (image.complete) showSize();
+});
+
+document.querySelectorAll('.artwork-picker').forEach(form => {
+  const input = form.querySelector('input[type=file]');
+  const preview = form.querySelector('.artwork-local');
+  const image = preview.querySelector('img');
+  const message = preview.querySelector('small');
+  let objectUrl;
+  input.addEventListener('change', () => {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    const file = input.files[0];
+    input.setCustomValidity('');
+    preview.hidden = !file;
+    if (!file) return;
+    const invalid = file.size > 12 * 1024 * 1024;
+    image.hidden = invalid;
+    if (invalid) {
+      message.textContent = 'File vượt quá 12 MB.';
+      input.setCustomValidity(message.textContent);
+      return;
+    }
+    message.textContent = 'Đang đọc file mới…';
+    objectUrl = URL.createObjectURL(file);
+    image.src = objectUrl;
+  });
+  image.addEventListener('load', () => {
+    message.textContent = 'File vừa chọn · ' + image.naturalWidth + ' × ' + image.naturalHeight + ' px';
+  });
+  image.addEventListener('error', () => {
+    message.textContent = 'Không đọc được ảnh. Vui lòng chọn PNG hoặc JPG.';
+    input.setCustomValidity(message.textContent);
+  });
+});

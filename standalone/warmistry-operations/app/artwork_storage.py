@@ -9,6 +9,9 @@ import hashlib
 import io
 import os
 import uuid
+from itsdangerous import BadData, URLSafeTimedSerializer
+from .config import settings
+from .models import ArtworkFile
 from PIL import Image, UnidentifiedImageError
 from .providers import ProviderError
 
@@ -44,15 +47,43 @@ def validate_image_bytes(data: bytes) -> tuple[str, str]:
         raise ProviderError("Image is invalid or corrupted.") from exc
     return "image/png" if ext == "png" else "image/jpeg", ext
 
-def upload_artwork(*, order_id: int, item_id: int, area: str, data: bytes):
+DB_PREFIX = "database/"
+LINK_TTL = 7 * 24 * 60 * 60
+
+
+def upload_artwork(*, db, order_id: int, item_id: int, area: str, data: bytes):
     mime, ext = validate_image_bytes(data)
-    client, bucket = _storage()
-    key = f"replacements/{order_id}/{item_id}/{uuid.uuid4().hex}/{area}.{ext}"
-    client.put_object(Bucket=bucket, Key=key, Body=data, ContentType=mime,
-                      Metadata={"sha256": hashlib.sha256(data).hexdigest()})
-    return {"key": key, "mime": mime, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    digest = hashlib.sha256(data).hexdigest()
+    version = uuid.uuid4().hex
+    if any(os.getenv(name, "").strip() for name in (
+            "ARTWORK_S3_BUCKET", "ARTWORK_S3_ENDPOINT_URL", "ARTWORK_S3_ACCESS_KEY_ID", "ARTWORK_S3_SECRET_ACCESS_KEY")):
+        client, bucket = _storage()
+        key = f"replacements/{order_id}/{item_id}/{version}/{area}.{ext}"
+        client.put_object(Bucket=bucket, Key=key, Body=data, ContentType=mime, Metadata={"sha256": digest})
+    else:
+        key = f"{DB_PREFIX}{version}.{ext}"
+        db.add(ArtworkFile(object_key=key, content=data))
+    return {"key": key, "mime": mime, "sha256": digest, "size": len(data)}
+
+
+def _signer():
+    if not settings.secret_key:
+        raise ProviderError("Chưa cấu hình khóa ký cho liên kết file in.")
+    return URLSafeTimedSerializer(settings.secret_key, salt="warmistry-supplier-artwork-v1")
+
+
+def verify_delivery(file_id, token):
+    try:
+        return _signer().loads(token, max_age=LINK_TTL) == file_id
+    except BadData:
+        return False
+
 
 def provider_artwork_url(object_key: str) -> str:
+    if object_key.startswith(DB_PREFIX):
+        file_id = object_key[len(DB_PREFIX):]
+        token = _signer().dumps(file_id)
+        return f"{settings.public_url}/artwork-files/{file_id}?signature={token}"
     if not object_key.startswith("replacements/") or ".." in object_key:
         raise ProviderError("Invalid private artwork storage key.")
     client, bucket = _storage()
@@ -60,12 +91,22 @@ def provider_artwork_url(object_key: str) -> str:
         "get_object", Params={"Bucket": bucket, "Key": object_key}, ExpiresIn=604800
     )
 
-def delete_artwork(object_key: str):
+def delete_artwork(object_key: str, db):
+    if object_key.startswith(DB_PREFIX):
+        data = db.get(ArtworkFile, object_key)
+        if data:
+            db.delete(data)
+        return
     client, bucket = _storage()
     client.delete_object(Bucket=bucket, Key=object_key)
 
-def read_artwork(object_key: str) -> bytes:
+def read_artwork(object_key: str, db) -> bytes:
     """Fetch a staff preview through the authenticated app, not a public bucket."""
+    if object_key.startswith(DB_PREFIX):
+        data = db.get(ArtworkFile, object_key)
+        if not data:
+            raise ProviderError("Không tìm thấy file thay thế.")
+        return data.content
     if not object_key.startswith("replacements/") or ".." in object_key:
         raise ProviderError("Invalid private artwork storage key.")
     client, bucket = _storage()

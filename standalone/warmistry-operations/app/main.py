@@ -20,6 +20,7 @@ from .workflows import review_item,update_item_mapping,release_order,reconcile,p
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
+from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 from .source_routing import (REPORT, directory, get_routes, source_for,
                              observed_providers, store_directory, reconcile_orders)
@@ -87,7 +88,7 @@ async def security_headers(request:Request,call_next):
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
     response.headers['Cache-Control']='no-store'
-    response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
+    response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' https: data: blob:; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
     response.headers['X-Frame-Options']='DENY'
     if settings.environment=='production':response.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains'
     return response
@@ -204,13 +205,14 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
     if not o:raise HTTPException(status_code=404)
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     skus=[i.sku for i in o.items if i.sku]
-    drafts={row.shopify_sku:row for row in db.scalars(select(DirectSku).where(
-        DirectSku.shopify_sku.in_(skus),DirectSku.confirmed.is_(False)))}
+    mappings={row.shopify_sku:row for row in db.scalars(select(DirectSku).where(DirectSku.shopify_sku.in_(skus)))}
+    drafts={sku:row for sku,row in mappings.items() if not row.confirmed}
+    routes={sku:source_for(get_routes(db),sku) or {} for sku in skus}
+    galleries={item.id:design_cards(item,routes.get(item.sku),mappings.get(item.sku)) for item in o.items}
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
-                                       'source_routes':{i.sku:source_for(get_routes(db),i.sku) or {} for i in o.items},
-                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),
-                                       'artwork_storage_ready':all(os.getenv(x,'').strip() for x in ('ARTWORK_S3_BUCKET','ARTWORK_S3_ENDPOINT_URL','ARTWORK_S3_ACCESS_KEY_ID','ARTWORK_S3_SECRET_ACCESS_KEY'))},u)
+                                       'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
+                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),'artwork_signature':signature},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
 def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -231,36 +233,28 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
     u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
     from .artwork_storage import upload_artwork,MAX_UPLOAD_BYTES,delete_artwork
-    from .providers import artwork_manifest
     area=area.strip().lower()
     if not re.fullmatch(r'[a-z0-9_\\-]{1,40}',area):
         return redirect(f'/orders/{order_id}','Vùng in không hợp lệ.')
+    order=db.get(Order,order_id,with_for_update=True)
     item=db.get(Item,item_id)
-    if not item or item.order_id!=order_id:raise HTTPException(status_code=404)
-    if item.remaining<1 or item.order.cancelled:
-        return redirect(f'/orders/{order_id}','Không thể thay thiết kế cho dòng hàng đã hoàn tất hoặc bị hủy.')
-    if any(job.status!='ready' for job in item.order.jobs):
-        return redirect(f'/orders/{order_id}','Đơn đã tạo lệnh nhà in; không thể đổi artwork. Cần đối soát.')
-    # A previously unknown print area cannot silently be created by uploading.
-    original_areas=set()
-    try:original_areas=set(artwork_manifest(item))
-    except ProviderError:original_areas={item.printarea_key}
-    approved_mapping=db.get(DirectSku,item.sku) if item.sku else None
-    if approved_mapping and approved_mapping.confirmed and approved_mapping.provider==item.provider:
-        areas=obj(approved_mapping.printarea_keys_json,[])
-        if isinstance(areas,list):original_areas.update(str(x) for x in areas)
-    if area not in original_areas:
+    if not order or not item or item.order_id!=order_id:raise HTTPException(status_code=404)
+    locked=edit_lock(item,order)
+    if locked:return redirect(f'/orders/{order_id}',locked)
+    route=source_for(get_routes(db),item.sku)
+    cards=design_cards(item,route,db.get(DirectSku,item.sku) if item.sku else None)
+    if area not in {c['area'] for c in cards if c['can_upload']}:
         return redirect(f'/orders/{order_id}','Vùng in không khớp file Teeinblue/mapping.')
     data=await artwork.read(MAX_UPLOAD_BYTES+1)
     if len(data)>MAX_UPLOAD_BYTES:
         return redirect(f'/orders/{order_id}','File lớn hơn 12 MB; chưa tải lên.')
     try:
-        info=upload_artwork(order_id=order_id,item_id=item_id,area=area,data=data)
+        info=upload_artwork(db=db,order_id=order_id,item_id=item_id,area=area,data=data)
     except ProviderError as exc:
         return redirect(f'/orders/{order_id}',str(exc)[:150])
     except Exception:
         log.exception('Artwork replacement storage failure (no file content logged)')
-        return redirect(f'/orders/{order_id}','Không tải được lên kho file an toàn. Kiểm tra cấu hình S3.')
+        return redirect(f'/orders/{order_id}','Không lưu được file thay thế. Vui lòng thử lại.')
     old=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
     old_key=old.object_key if old else None
     try:
@@ -272,14 +266,17 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
         item.reviewed=False;item.review_signature='';item.reviewed_by=None
         db.add(Activity(order_id=order_id,actor=str(u.id),event='artwork_replaced',
                         detail=f'Staff uploaded replacement: item {item_id}, area {area}, sha256 prefix {info["sha256"][:12]}; QA reset'))
+        if old_key and old_key.startswith('database/'):
+            delete_artwork(old_key,db)
         db.commit()
     except Exception:
         db.rollback()
-        try:delete_artwork(info['key'])
-        except Exception:pass
+        if not info['key'].startswith('database/'):
+            try:delete_artwork(info['key'],db)
+            except Exception:log.warning('Artwork cleanup deferred: item=%s',item_id)
         raise
-    if old_key:
-        try:delete_artwork(old_key)
+    if old_key and not old_key.startswith('database/'):
+        try:delete_artwork(old_key,db)
         except Exception:log.warning('Old replacement object cleanup failed: item=%s',item_id)
     return redirect(f'/orders/{order_id}','Đã thay file thiết kế. File Teeinblue gốc được giữ nguyên; cần duyệt lại trước khi gửi.')
 
@@ -292,20 +289,33 @@ def preview_staff_artwork(order_id:int,item_id:int,area:str,
         ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
     if not row:raise HTTPException(status_code=404)
     from .artwork_storage import read_artwork
-    try:data=read_artwork(row.object_key)
+    try:data=read_artwork(row.object_key,db)
     except Exception:raise HTTPException(status_code=503,detail='Private artwork preview unavailable')
     return Response(content=data,media_type=row.mime,
         headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+@app.api_route('/artwork-files/{file_id}',methods=['GET','HEAD'])
+def deliver_artwork(file_id:str,request:Request,signature:str='',db:Session=Depends(get_db)):
+    from .artwork_storage import DB_PREFIX, read_artwork, verify_delivery
+    if not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg)',file_id) or not verify_delivery(file_id,signature):
+        raise HTTPException(status_code=404)
+    key=DB_PREFIX+file_id
+    row=db.scalar(select(ArtworkOverride).where(ArtworkOverride.object_key==key))
+    if not row:raise HTTPException(status_code=404)
+    data=b'' if request.method=='HEAD' else read_artwork(key,db)
+    return Response(data,media_type=row.mime,headers={'Content-Length':str(row.size_bytes)})
+
 
 @app.post('/orders/{order_id}/items/{item_id}/artwork-restore')
 def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
     area:str=Form('front'),csrf:str=Form(''),u:User=Depends(require_user),
     db:Session=Depends(get_db)):
     guard(request,csrf)
+    order=db.get(Order,order_id,with_for_update=True)
     item=db.get(Item,item_id)
-    if not item or item.order_id!=order_id:raise HTTPException(status_code=404)
-    if item.remaining<1 or any(job.status!='ready' for job in item.order.jobs):
-        return redirect(f'/orders/{order_id}','Đơn đã gửi hoặc hoàn tất; không thể khôi phục file.')
+    if not order or not item or item.order_id!=order_id:raise HTTPException(status_code=404)
+    locked=edit_lock(item,order)
+    if locked:return redirect(f'/orders/{order_id}',locked)
     row=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
     if not row:return redirect(f'/orders/{order_id}','Không có file thay thế cho vùng in này.')
     from .artwork_storage import delete_artwork
@@ -314,17 +324,23 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
     item.reviewed=False;item.review_signature='';item.reviewed_by=None
     db.add(Activity(order_id=order_id,actor=str(u.id),event='artwork_restored',
                     detail=f'Restored original Teeinblue print area {area}; QA reset'))
+    if key.startswith('database/'):
+        delete_artwork(key,db)
     db.commit()
-    try:delete_artwork(key)
-    except Exception:log.warning('Restored artwork object cleanup failed: item=%s',item_id)
+    if not key.startswith('database/'):
+        try:delete_artwork(key,db)
+        except Exception:log.warning('Restored artwork object cleanup failed: item=%s',item_id)
     return redirect(f'/orders/{order_id}','Đã quay lại file Teeinblue gốc; cần duyệt lại.')
 
 @app.post('/orders/{order_id}/items/{item_id}/review')
-def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),viewed_signature:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
     if confirm!='yes':return redirect(f'/orders/{order_id}','Phải xác nhận đã kiểm tra file in.')
+    order=db.get(Order,order_id,with_for_update=True)
     it=db.get(Item,item_id)
-    if not it or it.order_id!=order_id:raise HTTPException(status_code=404)
+    if not order or not it or it.order_id!=order_id:raise HTTPException(status_code=404)
+    if viewed_signature!=signature(it):
+        return redirect(f'/orders/{order_id}','Bản in đã thay đổi hoặc trang đã cũ. Vui lòng kiểm tra file hiện tại rồi duyệt lại.')
     try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Đã duyệt bản in.')
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
