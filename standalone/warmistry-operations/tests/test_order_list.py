@@ -38,7 +38,7 @@ def test_badges_follow_filters_count_orders_once_and_use_source_timestamp(auth):
                 db.add(Job(order_id=order.id, provider='dreamship', status='shipped',
                            external_ref='MOCK', needs_attention=True))
             if not index:
-                first = order.id
+                first, customer_id = order.id, order.customer_id
         db.flush()
         report = listing(db, 'ORDER', '', 'dreamship', '', 1)
         assert report['counts'] == {'':2,'needs_review':1,'released':1,'attention':1}
@@ -56,6 +56,10 @@ def test_badges_follow_filters_count_orders_once_and_use_source_timestamp(auth):
     assert result.status_code == 200 and result.headers['cache-control'] == 'no-store'
     assert 'data-order-preview' in result.text and 'SKU-DETAIL-ONLY' in result.text
     assert 'Gift note' in result.text and 'Dreamship' in result.text and 'Mở file' in result.text
+    assert thumbnail in result.text and 'data-wait-start=' in result.text
+    assert 'Boston, MA 02101' in result.text and f'/customers/{customer_id}' in result.text
+    profile = client.get(f'/customers/{customer_id}')
+    assert profile.status_code == 200 and '#ORDER0' in profile.text
     assert 'artwork-upload' not in result.text and '/release' not in result.text
 
 

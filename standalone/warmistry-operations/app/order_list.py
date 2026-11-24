@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .dashboard_sales import CATALOG, SHOP_TIME
-from .models import Item, Job, Order, OrderListSource, State, TeeinblueFulfillment
+from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import needs_attention, review_lines
 
 TABS = {'': 'Tất cả', 'needs_review': 'Cần duyệt', 'released': 'Đã gửi xưởng', 'attention': 'Cần xử lý'}
@@ -67,6 +67,57 @@ def wait_badge(stamp, now):
             'placed': stamp.astimezone(SHOP_TIME).strftime('%d/%m/%Y %H:%M %Z')}
 
 
+def waiting_condition(review, stages):
+    return (review | stages['reviewed'] | (
+        ~Order.cancelled & Order.fulfillment.in_(('', 'UNFULFILLED'))
+        & ~Order.payment.in_(('VOIDED','REFUNDED')) & ~Order.jobs.any(Job.status != 'ready')
+        & ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True))
+        & Order.items.any(Item.remaining > 0)))
+
+
+def storefront_catalog(db):
+    source = db.get(State, CATALOG)
+    catalog = json.loads(source.value) if source else {}
+    titles = defaultdict(list)
+    for pid, entry in catalog.get('products', {}).items():
+        titles[entry[0].strip().casefold()].append(pid)
+    return catalog.get('images', {}), titles
+
+
+def storefront_thumb(item, product_ids, images, titles):
+    pid = product_ids.get(item.shopify_id)
+    matches = titles.get(item.title.strip().casefold(), [])
+    if not pid and len(matches) == 1:
+        pid = matches[0]
+    return images.get(pid, '')
+
+
+def variant_chips(variant):
+    chips = []
+    for value in (variant or '').split(' / '):
+        value = value.strip()
+        if not value or value.casefold() in ('default', 'default title'):
+            continue
+        if '/' in value and value.isupper():
+            value = ' / '.join(part.capitalize() if len(part) > 3 else part for part in value.split('/'))
+        chips.append(value)
+    return chips
+
+
+def drawer_context(db, order):
+    review = in_review()
+    waiting = waiting_condition(review, stage_filters(review, needs_attention()))
+    metadata, active = db.execute(select(OrderListSource, waiting).select_from(Order)
+                                  .outerjoin(OrderListSource).where(Order.id == order.id)).one()
+    stamp = wait_badge(metadata.placed_at if metadata else None, datetime.now(timezone.utc))
+    sales = db.get(OrderSales, order.id) if not stamp else None
+    day = sales.sale_day.strftime('%d/%m/%Y') if sales and sales.sale_day else ''
+    images, titles = storefront_catalog(db)
+    ids = json.loads(metadata.product_ids) if metadata else {}
+    return dict(waiting=active, stamp=stamp, placed=stamp['placed'] if stamp else day,
+                thumbs={i.id: storefront_thumb(i, ids, images, titles) for i in order.items})
+
+
 def listing(db, q, status, provider, stage, page):
     q = q.strip()[:100]
     provider = provider if provider in PROVIDERS else ''
@@ -95,32 +146,18 @@ def listing(db, q, status, provider, stage, page):
         if status:
             base.append(tabs[status])
     page = max(1, min(page, max(1, (count + 49) // 50)))
-    waiting = (review | stages['reviewed'] | (
-        ~Order.cancelled & Order.fulfillment.in_(('', 'UNFULFILLED'))
-        & ~Order.payment.in_(('VOIDED','REFUNDED')) & ~Order.jobs.any(Job.status != 'ready')
-        & ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True))
-        & Order.items.any(Item.remaining > 0)))
+    waiting = waiting_condition(review, stages)
     query = (select(Order, OrderListSource, waiting.label('waiting')).outerjoin(OrderListSource)
              .options(selectinload(Order.items), selectinload(Order.jobs))
              .where(*base).order_by(OrderListSource.placed_at.desc().nullslast(), Order.created_at.desc(), Order.id.desc())
              .offset((page - 1) * 50).limit(50))
-    source = db.get(State, CATALOG)
-    catalog = json.loads(source.value) if source else {}
-    titles = defaultdict(list)
-    for pid, entry in catalog.get('products', {}).items():
-        titles[entry[0].strip().casefold()].append(pid)
+    images, titles = storefront_catalog(db)
     now = datetime.now(timezone.utc)
     rows = []
     for order, metadata, active in db.execute(query):
         primary = order.items[0] if order.items else None
-        image = ''
-        if primary:
-            ids = json.loads(metadata.product_ids) if metadata else {}
-            pid = ids.get(primary.shopify_id)
-            matches = titles[primary.title.strip().casefold()]
-            if not pid and len(matches) == 1:
-                pid = matches[0]
-            image = catalog.get('images', {}).get(pid, '')
+        ids = json.loads(metadata.product_ids) if metadata else {}
+        image = storefront_thumb(primary, ids, images, titles) if primary else ''
         stamp = wait_badge(metadata.placed_at if metadata else None, now)
         names = list(dict.fromkeys((i.provider_hint or i.provider or '').lower() for i in order.items))
         rows.append({'order': order, 'image': image, 'time': stamp, 'waiting': active, 'providers': names})

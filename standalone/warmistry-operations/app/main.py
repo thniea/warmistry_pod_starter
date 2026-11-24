@@ -21,7 +21,8 @@ from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .tracking import usps_label
-from .order_list import listing
+from .order_list import drawer_context, listing, variant_chips
+from .artwork_download import attachment, download_key, find_source, stream_original
 from .dashboard_sales import dashboard_sales
 from .models import OrderSales
 from .operations_queue import queue_counts
@@ -40,6 +41,8 @@ root=Path(__file__).resolve().parent
 app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
 templates.env.globals['usps_label'] = usps_label
+templates.env.filters['download_key'] = download_key
+templates.env.filters['variant_chips'] = variant_chips
 templates.env.globals['tib_status_labels'] = {
     'unknown': 'Chưa rõ', 'pending': 'Chờ xử lý', 'ready': 'Sẵn sàng',
     'sent': 'Đã gửi xưởng', 'partial': 'Fulfill một phần',
@@ -203,7 +206,9 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
     galleries={item.id:design_cards(item,routes.get(item.sku),mappings.get(item.sku)) for item in o.items}
     if preview:
         return render(request, 'order_drawer.html', {'order': o, 'galleries': galleries,
-                          'order_sources': observed_providers(o), 'edit_lock': edit_lock, 'preview_only': True}, u)
+                          'customer': db.get(Customer, o.customer_id) if o.customer_id else None,
+                          **drawer_context(db, o), 'order_sources': observed_providers(o),
+                          'edit_lock': edit_lock, 'preview_only': True}, u)
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
@@ -276,8 +281,16 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
         except Exception:log.warning('Old replacement object cleanup failed: item=%s',item_id)
     return redirect(f'/orders/{order_id}','Đã thay file thiết kế. File Teeinblue gốc được giữ nguyên; cần duyệt lại trước khi gửi.')
 
+@app.get('/orders/{order_id}/artwork-download/{key}')
+async def download_original(order_id:int,key:str,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    order = db.get(Order, order_id)
+    if not order or not re.fullmatch('[a-f0-9]{64}', key):
+        raise HTTPException(404)
+    return await stream_original(find_source(order, key), order.name)
+
+
 @app.get('/orders/{order_id}/items/{item_id}/artwork-preview/{area}')
-def preview_staff_artwork(order_id:int,item_id:int,area:str,
+def preview_staff_artwork(order_id:int,item_id:int,area:str,download:bool=False,
     u:User=Depends(require_user),db:Session=Depends(get_db)):
     item=db.get(Item,item_id)
     if not item or item.order_id!=order_id:raise HTTPException(status_code=404)
@@ -287,8 +300,10 @@ def preview_staff_artwork(order_id:int,item_id:int,area:str,
     from .artwork_storage import read_artwork
     try:data=read_artwork(row.object_key,db)
     except Exception:raise HTTPException(status_code=503,detail='Private artwork preview unavailable')
-    return Response(content=data,media_type=row.mime,
-        headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+    headers = {'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff'}
+    if download:
+        headers['Content-Disposition'] = attachment(f'{item.order.name}-{item.id}-{area}', '.png' if row.mime == 'image/png' else '.jpg')
+    return Response(content=data, media_type=row.mime, headers=headers)
 
 @app.api_route('/artwork-files/{file_id}',methods=['GET','HEAD'])
 def deliver_artwork(file_id:str,request:Request,signature:str='',db:Session=Depends(get_db)):
@@ -376,6 +391,16 @@ def customers(request:Request,q:str='',page:int=1,u:User=Depends(require_user),d
     rows=db.scalars(s.order_by(Customer.created_at.desc()).offset((page-1)*100).limit(100)).all()
     count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
     return render(request,'customers.html',{'customers':rows,'q':q,'page':page,'count':count},u)
+
+@app.get('/customers/{customer_id}',response_class=HTMLResponse)
+def customer_profile(customer_id:int,request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+    customer = db.get(Customer, customer_id)
+    if not customer:
+        raise HTTPException(404)
+    orders = db.scalars(select(Order).where(Order.customer_id == customer_id)
+                        .order_by(Order.created_at.desc(), Order.id.desc()).limit(50)).all()
+    return render(request, 'customer_profile.html', {'customer': customer, 'orders': orders}, u)
+
 
 @app.get('/mappings',response_class=HTMLResponse)
 def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):

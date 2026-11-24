@@ -106,9 +106,14 @@ if (orderBoard) {
   const close = dialog.querySelector('[data-close-drawer]');
   let request;
   let opener;
-  const clocks = orderBoard.querySelectorAll('[data-wait-start]');
+  const statusSlot = dialog.querySelector('[data-drawer-status]');
+  const metaSlot = dialog.querySelector('[data-drawer-meta]');
+  const copyStatus = dialog.querySelector('[data-copy-status]');
+  const listClocks = orderBoard.querySelectorAll('[data-wait-start]');
   function updateClocks() {
     const now = Math.floor(Date.now() / 1000);
+    const headerClock = metaSlot.querySelector('[data-wait-start]');
+    const clocks = headerClock ? [...listClocks, headerClock] : listClocks;
     for (const clock of clocks) {
       const seconds = Math.max(0, now - Number(clock.dataset.waitStart));
       const minutes = Math.floor(seconds / 60);
@@ -116,19 +121,20 @@ if (orderBoard) {
       const label = 'Đã chờ ' + (hours ? hours + 'h ' : '') + (minutes % 60) + 'p';
       if (clock.textContent !== label) clock.textContent = label;
       const style = 'wait-badge wait-' + (seconds < 900 ? 'green' : seconds <= 1800 ? 'yellow' : 'red');
-      if (clock.className !== style) clock.className = style;
+      if (clock !== headerClock && clock.className !== style) clock.className = style;
     }
   }
-  if (clocks.length) {
-    updateClocks();
-    window.setInterval(updateClocks, 1000);
-  }
+  updateClocks();
+  window.setInterval(updateClocks, 1000);
 
   async function openOrder(link) {
     if (request) request.abort();
     const current = new AbortController();
     request = current;
     opener = link;
+    statusSlot.replaceChildren();
+    metaSlot.replaceChildren();
+    copyStatus.textContent = '';
     dialog.querySelector('#drawer-title').textContent = link.textContent;
     dialog.querySelector('[data-full-order]').href = link.href;
     body.textContent = 'Đang tải chi tiết…';
@@ -145,7 +151,10 @@ if (orderBoard) {
       const preview = doc.querySelector('[data-order-preview]');
       if (!preview) throw new Error('Order unavailable');
       if (request !== current || !dialog.open) return;
+      statusSlot.replaceChildren(preview.querySelector('[data-status-fragment]').content);
+      metaSlot.replaceChildren(preview.querySelector('[data-meta-fragment]').content);
       body.replaceChildren(preview);
+      updateClocks();
       showArtworkSizes(body);
     } catch (error) {
       if (request === current && !current.signal.aborted) {
@@ -164,6 +173,90 @@ if (orderBoard) {
     openOrder(row.querySelector('[data-order-link]'));
   });
   close.addEventListener('click', () => dialog.close());
+  const lightbox = document.querySelector('.artwork-lightbox');
+  const image = lightbox.querySelector('img');
+  const viewport = lightbox.querySelector('.lightbox-viewport');
+  const errorMessage = viewport.querySelector('p');
+  const scaleButtons = lightbox.querySelectorAll('[data-scale]');
+  function setScale(value) {
+    lightbox.dataset.zoom = value;
+    if (image.naturalWidth) image.style.setProperty('--double-width', (2 * image.naturalWidth) + 'px');
+    for (const button of scaleButtons) button.setAttribute('aria-pressed', String(button.dataset.scale === value));
+    viewport.scrollTo(0, 0);
+  }
+  lightbox.querySelector('[data-close-lightbox]').addEventListener('click', () => lightbox.close());
+  for (const button of scaleButtons) button.addEventListener('click', () => setScale(button.dataset.scale));
+  image.addEventListener('load', () => {
+    image.style.setProperty('--double-width', (2 * image.naturalWidth) + 'px');
+  });
+  image.addEventListener('error', () => {
+    if (!lightbox.open) return;
+    image.hidden = true;
+    errorMessage.hidden = false;
+  });
+  image.addEventListener('click', () => setScale(lightbox.dataset.zoom === 'fit' ? '100' : 'fit'));
+  lightbox.addEventListener('close', () => image.removeAttribute('src'));
+  lightbox.addEventListener('click', event => {
+    if (event.target !== lightbox) return;
+    const rect = lightbox.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) lightbox.close();
+  });
+  body.addEventListener('click', async event => {
+    const art = event.target.closest('[data-zoom-artwork]');
+    if (art && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      lightbox.querySelector('#lightbox-title').textContent = art.dataset.zoomArtwork;
+      lightbox.querySelector('[data-lightbox-original]').href = art.href;
+      image.hidden = false;
+      errorMessage.hidden = true;
+      image.alt = art.dataset.zoomArtwork;
+      image.src = art.href;
+      setScale('fit');
+      lightbox.showModal();
+      return;
+    }
+    const button = event.target.closest('[data-copy-field]');
+    if (!button) return;
+    const value = button.parentElement.querySelector('[data-field-value]');
+    const current = opener;
+    try {
+      await navigator.clipboard.writeText(value.textContent);
+      if (dialog.open && opener === current) copyStatus.textContent = button.getAttribute('aria-label').replace('Sao chép', 'Đã sao chép');
+    } catch {
+      if (!body.contains(value)) return;
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copyStatus.textContent = 'Đã chọn nội dung. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
+    }
+  });
+
+  const grip = dialog.querySelector('.drawer-grip');
+  function resizeDrawer(width) {
+    const maximum = Math.min(900, window.innerWidth);
+    const actual = Math.max(Math.min(520, maximum), Math.min(maximum, Math.round(width)));
+    dialog.style.setProperty('--drawer-width', actual + 'px');
+    grip.setAttribute('aria-valuenow', actual);
+    grip.setAttribute('aria-valuemax', maximum);
+  }
+  grip.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    grip.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  grip.addEventListener('pointermove', event => {
+    if (grip.hasPointerCapture(event.pointerId)) resizeDrawer(window.innerWidth - event.clientX);
+  });
+  grip.addEventListener('keydown', event => {
+    const width = dialog.getBoundingClientRect().width;
+    const widths = {ArrowLeft: width + 40, ArrowRight: width - 40, Home: 520, End: 900};
+    if (!(event.key in widths)) return;
+    event.preventDefault();
+    resizeDrawer(widths[event.key]);
+  });
   dialog.addEventListener('click', event => {
     if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dialog.close();
   });

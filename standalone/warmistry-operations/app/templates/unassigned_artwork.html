@@ -1,3 +1,4 @@
+{% from 'drawer_fields.html' import original_download %}
 {% if evidence and lines and lines.values()|selectattr('unassigned_files','defined')|list %}
 <section class="panel artwork-section" id="unassigned-artwork">
   <h2>File Teeinblue chờ ghép với sản phẩm</h2>
@@ -6,12 +7,13 @@
     {% for key, line in lines.items() %}
       {% for file in line.get('unassigned_files',[]) %}
       <article class="artwork-card">
-        <a class="artwork-canvas" href="{{file.url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở file {{file.key}} của dòng Teeinblue {{key[4:]}}">
+        <a {% if preview_only %}data-zoom-artwork="{{file.key}} · {{key[4:]}}"{% endif %} class="artwork-canvas" href="{{file.url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở file {{file.key}} của dòng Teeinblue {{key[4:]}}">
           <img data-artwork-image src="{{file.url}}" alt="File {{file.key}} của dòng Teeinblue {{key[4:]}}" loading="lazy" referrerpolicy="no-referrer">
           <span class="artwork-error" hidden>Mở file gốc để kiểm tra ảnh ↗</span>
         </a>
         <div class="artwork-body"><h4>{{file.key}} · Dòng Teeinblue {{key[4:]}}</h4>
           <div>{{line.sku or line.title}}</div><span data-artwork-size>Đang đọc kích thước…</span>
+          {% if preview_only %}{{original_download(order.id,file.url,file.key)}}{% endif %}
         </div>
       </article>
       {% endfor %}

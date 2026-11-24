@@ -60,6 +60,9 @@ def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
     assert 'không khớp' in upload('wrong').text
     assert 'Đã thay file' in upload('back').text
     assert client.get(base+'/artwork-preview/back').content==data
+    replacement = client.get(base+'/artwork-preview/back?download=true')
+    assert replacement.content == data and 'attachment;' in replacement.headers['content-disposition']
+    assert 'artwork-preview/back?download=true' in client.get(f'/orders/{oid}?preview=true').text
     with SessionLocal() as db:
         item=db.get(Item,iid)
         assert not item.reviewed and item.designs_json==source
@@ -84,3 +87,35 @@ def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
     assert 'class="artwork-picker"' not in client.get(f'/orders/{oid}').text
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(Job))==0
+
+
+def test_original_download_scopes_files_to_order_and_returns_exact_bytes(auth, monkeypatch):
+    import httpx
+    from app.artwork_download import download_key
+    client, _ = auth
+    uri = 'https://cdn.teeinblue.com/designs/front.png'
+    unassigned = 'https://cdn.teeinblue.com/designs/other.png'
+    with SessionLocal.begin() as db:
+        order = Order(shopify_id='example-one', name='#FIRST')
+        other = Order(shopify_id='example-two', name='#SECOND')
+        db.add_all([order, other])
+        db.flush()
+        order.items.append(Item(shopify_id='mock-line', designs_json=j([dict(key='front',url=uri)])))
+        order.teeinblue_fulfillment = TeeinblueFulfillment(lines_json=j({
+            'tib:1': {'unassigned_files': [dict(key='back',url=unassigned)]}}))
+        first, second = order.id, other.id
+    paths = [f'/orders/{first}/artwork-download/{download_key(url)}' for url in (uri, unassigned)]
+    assert client.get(f'/orders/{second}/artwork-download/{download_key(uri)}').status_code == 404
+    assert not download_key('https://unlisted.example/image.png')
+    assert not download_key('https://cdn.teeinblue.com:8888/image.png')
+    body = image_bytes()
+    def respond(request):
+        assert str(request.url) in (uri, unassigned) and request.method == 'GET'
+        return httpx.Response(200, content=body, headers={'content-type':'image/png'})
+    http_client = httpx.AsyncClient
+    monkeypatch.setattr('app.artwork_download.httpx.AsyncClient',
+                        lambda **kwargs: http_client(transport=httpx.MockTransport(respond), **kwargs))
+    for path in paths:
+        response = client.get(path)
+        assert response.content == body and response.headers['content-type'] == 'image/png'
+        assert response.headers['content-disposition'].startswith('attachment; filename="FIRST-')

@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% from 'drawer_fields.html' import address, contact_row %}
+{% block breadcrumb %}Khách hàng / Hồ sơ{% endblock %}
+{% block title %}{{customer.name or 'Hồ sơ khách'}} · Warmistry{% endblock %}
+{% block content %}
+<div class="pageheading"><div class="customer-identity"><span class="avatar light">{{customer.name[:1]|upper or '·'}}</span>
+  <h1>{{customer.name or 'Hồ sơ khách hàng'}}</h1></div><a class="btn outline small" href="/customers">Danh sách khách hàng</a></div>
+<section class="drawer-card profile-contacts"><h2>Thông tin liên hệ</h2>
+  {{contact_row('✉','Email',customer.email,false)}}{{contact_row('☎','Điện thoại',customer.phone,false)}}
+  {{contact_row('⌖','Địa chỉ',address(obj(customer.address_json,{})),false)}}
+</section>
+<section class="panel"><div class="panelhead"><h2>Đơn hàng gần đây</h2></div><div class="table-wrap"><table><thead><tr><th>Mã đơn</th><th>Trạng thái</th><th>Giá trị</th></tr></thead>
+<tbody>{% for o in orders %}<tr><td><a class="row-link" href="/orders/{{o.id}}">{{o.name}}</a></td><td>{% include 'order_status.html' %}</td><td>{{o.amount}} {{o.currency}}</td></tr>
+{% else %}<tr><td colspan="3" class="emptyrow">Chưa có đơn hàng.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

@@ -43,8 +43,22 @@
   </div></div>
 </section>
 <dialog class="order-drawer" aria-labelledby="drawer-title">
-  <header><h2 id="drawer-title">Chi tiết đơn hàng</h2><button type="button" class="btn outline small" data-close-drawer aria-label="Đóng chi tiết đơn hàng">Đóng ×</button></header>
-  <div class="drawer-body" data-drawer-body></div>
-  <footer><a class="btn outline small" data-full-order>Mở trang chi tiết →</a></footer>
+  <div class="drawer-grip" role="separator" tabindex="0" aria-label="Điều chỉnh độ rộng khung" aria-orientation="vertical" aria-valuemin="520" aria-valuemax="900" aria-valuenow="560" aria-controls="drawer-body" title="Kéo để đổi độ rộng hoặc dùng phím mũi tên"></div>
+  <header><div class="drawer-heading"><h2 id="drawer-title">Chi tiết đơn hàng</h2><span data-drawer-status></span>
+    <button type="button" class="icon-close" data-close-drawer aria-label="Đóng chi tiết đơn hàng" title="Đóng">✕</button></div>
+    <div class="drawer-meta" data-drawer-meta></div>
+  </header>
+  <div class="drawer-body" id="drawer-body" data-drawer-body></div>
+  <footer><span role="status" data-copy-status></span><a class="btn outline small" data-full-order>Mở trang chi tiết →</a></footer>
+</dialog>
+<dialog class="artwork-lightbox" aria-labelledby="lightbox-title">
+  <header><h2 id="lightbox-title">File thiết kế</h2><button class="icon-close" type="button" data-close-lightbox aria-label="Đóng ảnh phóng to">✕</button></header>
+  <div class="lightbox-tools" aria-label="Mức phóng to">
+    <button type="button" data-scale="fit" aria-pressed="true">Vừa khung</button>
+    <button type="button" data-scale="100" aria-pressed="false">100%</button>
+    <button type="button" data-scale="200" aria-pressed="false">200%</button>
+    <a class="quiet-link" data-lightbox-original target="_blank" rel="noopener noreferrer">Mở file gốc ↗</a>
+  </div>
+  <div class="lightbox-viewport" tabindex="0" aria-label="Ảnh thiết kế, dùng phím mũi tên để cuộn"><img alt="" referrerpolicy="no-referrer"><p hidden>Chưa tải được ảnh. Chọn “Mở file gốc” để kiểm tra.</p></div>
 </dialog>
 {% endblock %}

@@ -1,25 +1,51 @@
+{% from 'drawer_fields.html' import copy_button, address, contact_row %}
+{% set o = order %}
 <div data-order-preview>
-  {% set o = order %}
-  <div class="drawer-status">{% include 'order_status.html' %}<strong>{{order.amount}} {{order.currency}}</strong></div>
-  <section class="drawer-section">
-    <h3>Khách hàng</h3>
-    <strong>{{order.customer_name}}</strong>
-    {% set ship = obj(order.shipping_json, {}) %}
-    <div>{{order.customer_email}}{% if ship.phone %} · {{ship.phone}}{% endif %}</div>
-    <div>{{[ship.address1, ship.address2, ship.city, ship.provinceCode or ship.province, ship.zip, ship.countryCodeV2 or ship.country]|select|join(', ')}}</div>
-    {% if order.note|trim %}<p class="customer-note"><b>Ghi chú của khách</b><br>{{order.note}}</p>{% endif %}
-  </section>
+  <template data-status-fragment>{% include 'order_status.html' %}</template>
+  <template data-meta-fragment>
+    <span>{{'Đặt ngày ' ~ placed if placed else 'Chưa có ngày đặt'}}</span>
+    {% if waiting and stamp %}<time data-wait-start="{{stamp.start}}">{{stamp.label}}</time>
+    {% elif waiting %}<span>Chưa có giờ bắt đầu chờ</span>
+    {% else %}<span>Đã kết thúc chờ</span>{% endif %}
+    <span>{{order.amount}} {{order.currency}}</span>
+  </template>
   {% set evidence = order.teeinblue_fulfillment %}
   {% set lines = obj(evidence.lines_json,{}) if evidence else {} %}
   {% include 'unassigned_artwork.html' %}
   {% for item in order.items %}
-  <section class="drawer-section">
-    <h3>{{item.title}}</h3>
-    <div>{{item.variant}} · SL {{item.quantity}}</div>
-    {% if item.sku %}<div>SKU · <code>{{item.sku}}</code></div>{% endif %}
-    <div>Xưởng gốc · {{(order_sources.get(item.id) or item.provider_hint or 'Chưa rõ')|capitalize}}</div>
-    {% if item.provider %}<div>Xưởng được gán · {{item.provider|capitalize}}</div>{% endif %}
+  <section class="drawer-card" aria-label="Sản phẩm {{loop.index}}">
+    <h3>Sản phẩm &amp; xưởng{% if order.items|length>1 %} · {{loop.index}}/{{order.items|length}}{% endif %}</h3>
+    <div class="product-identity">{% if thumbs[item.id] %}<img src="{{thumbs[item.id]}}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+      <strong>{{item.title}}</strong>
+    </div>
+    <div class="variant-chips">
+      {% for value in item.variant|variant_chips %}
+        <span>{{value}}</span>
+      {% endfor %}<span>SL {{item.quantity}}</span>
+    </div>
+    {% if item.sku %}<div class="sku-row"><span class="field-label">SKU</span><code data-field-value>{{item.sku}}</code>{{copy_button('SKU')}}</div>{% endif %}
+    {% set source = (order_sources.get(item.id) or item.provider_hint or '')|lower %}
+    {% set assigned = (item.provider or '')|lower %}
+    <div class="drawer-factory"><span>Xưởng được gán</span>
+      {% if assigned %}<strong class="factory-tag">{{assigned|capitalize}}</strong>{% else %}<span>Chưa gán</span>{% endif %}
+      {% if source and source != assigned %}<small>Xưởng gốc Teeinblue · {{'Cần đối soát' if source=='conflict' else source|capitalize}}</small>{% endif %}
+    </div>
     {% include 'artwork_gallery.html' %}
   </section>
   {% else %}<p>Chưa có dòng sản phẩm.</p>{% endfor %}
+  {% set ship = obj(order.shipping_json, {}) %}
+  {% set name = order.customer_name or (customer.name if customer else '') %}
+  <section class="drawer-card" aria-label="Khách hàng">
+    <h3>Khách hàng</h3>
+    <div class="customer-identity"><span class="avatar light" aria-hidden="true">{{name[:1]|upper or '·'}}</span>
+      <strong>{{name or 'Chưa có tên'}}</strong>
+      {% if customer %}<a class="quiet-link" href="/customers/{{customer.id}}">Xem hồ sơ khách →</a>{% endif %}
+    </div>
+    {{contact_row('✉', 'Email', order.customer_email or (customer.email if customer else ''))}}
+    {{contact_row('☎', 'Điện thoại', ship.phone or (customer.phone if customer else ''))}}
+    {% set recipient = ship.name or [ship.firstName,ship.lastName]|select|join(' ') %}
+    {% set postal = address(ship) %}
+    {{contact_row('⌖', 'Địa chỉ giao hàng', ([recipient,postal]|select|join('\n')) if recipient and recipient|lower != name|lower else postal)}}
+    {% if order.note|trim %}<div class="customer-note"><b>Ghi chú của khách</b><div>{{order.note}}</div></div>{% endif %}
+  </section>
 </div>
