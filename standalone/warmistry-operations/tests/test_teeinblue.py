@@ -386,3 +386,28 @@ def test_duplicate_sku_pairs_teeinblue_art_by_unique_customization_not_position(
         for item, uid in zip(order.items,(a,b)):
             assert obj(item.designs_json)[0]['url'].endswith(uid+'.png')
             assert not item.reviewed
+
+
+def test_unmatched_artwork_is_visible_on_its_order_and_never_attached_to_a_line(auth):
+    from copy import deepcopy
+
+    raw = fixture_order()
+    raw['lineItems']['nodes'][0]['customAttributes'] = []
+    other = deepcopy(raw['lineItems']['nodes'][0])
+    other['id'] += '2'
+    raw['lineItems']['nodes'].append(other)
+    with SessionLocal.begin() as db:
+        oid = record_order(db,raw).id
+    files = ['https://cdn.teeinblue.com/prints/mock-one.png','https://cdn.teeinblue.com/prints/mock-two.png']
+    doc = {'platform_order_id':'10001', 'line_items':[
+        {'id':n,'platform_sku':other['sku'],'print_areas':[{'key':'front','url':url}]}
+        for n,url in enumerate(files,300)]}
+    with patch.object(teeinblue,'settings',_settings()):
+        assert teeinblue.merge_order(doc,oid)['items'] == 0
+    page = auth[0].get(f'/orders/{oid}')
+    assert page.status_code == 200
+    assert 'File Teeinblue chờ ghép với sản phẩm' in page.text
+    assert all(f'src="{url}"' in page.text for url in files)
+    with SessionLocal() as db:
+        assert all(item.designs_json=='[]' and not item.reviewed for item in db.get(Order,oid).items)
+        assert db.scalar(select(Job)) is None

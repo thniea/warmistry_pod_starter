@@ -222,7 +222,7 @@ def _fulfillment_status(value, numeric_codes=None):
     }.get(key, 'unknown')
 
 
-def _observed_fulfillment(db, order, document, lines):
+def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
     observation = db.get(TeeinblueFulfillment, order.id)
     previous = obj(observation.lines_json, {}) if observation else {}
     merged = dict(previous)
@@ -269,6 +269,12 @@ def _observed_fulfillment(db, order, document, lines):
             'status': status,
             'tracking': tracking,
         }
+        if include_artwork and remote_id and item is None and not remote.get('deleted_at'):
+            files = _designs(remote)
+            if files:
+                merged[key]['unassigned_files'] = files
+        elif not include_artwork and old.get('unassigned_files') and item is None:
+            merged[key]['unassigned_files'] = old['unassigned_files']
     if order_status == 'unknown':
         order_status = store_status
     if order_status == 'unknown' and not merged and not held:
@@ -432,7 +438,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
         if changed or matched_count:
             db.add(Activity(order_id=order.id,actor='teeinblue',event='enrich',
                             detail='Seller API enrichment; staff QA and dispatch remain manual'))
-        fulfillment_changed,tracking_lines=_observed_fulfillment(db,order,document,fulfillment_lines)
+        fulfillment_changed,tracking_lines=_observed_fulfillment(db,order,document,fulfillment_lines,include_artwork=True)
         return {'status':'merged','items':matched_count,'designs':design_count,'recovered_design_items':recovered_design_items,'address':bool(new_address),
                 'fulfillment_updated':fulfillment_changed,'tracking_lines':tracking_lines}
 

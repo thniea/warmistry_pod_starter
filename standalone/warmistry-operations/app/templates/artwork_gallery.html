@@ -16,7 +16,7 @@
         <span class="artwork-error" hidden>Ảnh chưa tải được. Mở file để kiểm tra ↗</span>
       </a>
       {% else %}
-      <div class="artwork-canvas empty">{% if card.originals %}Có nhiều file cho cùng vùng in{% else %}Warmistry chưa nhận được file in cho vùng này từ Teeinblue{% endif %}</div>
+      <div class="artwork-canvas empty">{% if card.originals %}Có nhiều file cho cùng vùng in{% elif lines is defined and lines and lines.values()|selectattr('sku','equalto',item.sku)|selectattr('unassigned_files','defined')|list %}<a href="#unassigned-artwork">Xem file Teeinblue đang chờ ghép đúng dòng sản phẩm</a>{% else %}Warmistry chưa nhận được file in cho vùng này từ Teeinblue{% endif %}</div>
       {% endif %}
       <div class="artwork-body">
         <h4>{{card.label}}</h4>
