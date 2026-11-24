@@ -1,5 +1,6 @@
 {% extends 'base.html' %}{% block breadcrumb %}Xưởng & SKU{% endblock %}{% block title %}Xưởng sản xuất · Warmistry{% endblock %}
 {% block content %}<div class="pageheading"><div><div class="overline">PRODUCTION / PROVIDER MAPPING</div><h1>Xưởng sản xuất & Product Base</h1><p>Ánh xạ SKU sang xưởng và mã sản phẩm để chuyển file cá nhân hóa đúng nơi.</p></div></div>
+<p><a class="btn outline" href="/mappings/export.csv">Tải CSV mapping và SKU còn thiếu trong đơn hàng</a></p>
 {% if crosswalk_evidence.get('mcp_validation',{}).get('status')=='linked_product_base_verified' %}
 <div class="notice subtle" style="margin-bottom:20px">
 <strong>Đã xác minh dữ liệu Teeinblue · Round Ceramic (2 mặt) — Chưa kích hoạt gửi xưởng</strong>

@@ -143,3 +143,26 @@ def test_worker_polls_both_suppliers_without_creating_orders(monkeypatch):
         rows=json.loads(ds.tracking_json)
         assert rows[0]=={'number':'PKG-DS','carrier':'usps','status':'pre_transit','url':'https://tracking.example/ds'}
         assert rows[1]['number']=='SECOND'
+
+def test_web_polls_only_missing_worker_provider_once(monkeypatch):
+    from datetime import datetime,timezone
+    from app.models import State
+    from app.workflows import poll_on_web_if_needed
+    order=ready('dreamship')
+    monkeypatch.setattr('app.workflows.settings',replace(settings,dreamship_token='test',printway_token='test'))
+    monkeypatch.setattr('app.providers.settings',replace(settings,dreamship_token='test'))
+    with SessionLocal.begin() as db:
+        db.add(State(key='supplier_tracking_last_poll',value=json.dumps({
+            'checked_at':datetime.now(timezone.utc).isoformat(),'printway_configured':True,'dreamship_configured':False})))
+        for provider in ('printway','dreamship'):
+            db.add(Job(order_id=order.id,provider=provider,status='submitted',remote_id='42',external_ref=provider+'-test'))
+    methods=[]
+    def handle(req):
+        methods.append(req.method)
+        assert req.url.host=='api.dreamship.com'
+        return httpx.Response(200,json={'id':'42','status':'accepted','trackings':[{'tracking_number':'DEMO-42'}]})
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        report=poll_on_web_if_needed(http)
+        assert report['providers']==['dreamship'] and report['checked']==1 and report['errors']==0
+        assert poll_on_web_if_needed(http) is None
+    assert methods==['GET']

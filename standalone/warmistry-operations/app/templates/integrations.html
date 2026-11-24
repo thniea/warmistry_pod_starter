@@ -25,7 +25,7 @@
 <div class="integration-head"><div><h2>Gửi xưởng trực tiếp — Phương án B</h2><p>Độc lập với API kết nối nhà in bên trong Teeinblue. Hệ thống quản lý đơn, đối soát, duyệt và gọi API nhà in trực tiếp.</p></div><span class="pill {{'success' if states.direct_live else 'amber'}}">{{'Đã bật gửi thật' if states.direct_live else 'Chỉ kiểm thử, chưa gửi thật'}}</span></div>
 <div class="integration-body">
 <p><strong>Quy trình:</strong> Airtable nhận đơn → Teeinblue Seller API lấy file/địa chỉ → Teeinblue MCP đối chiếu mã Product Base → Admin duyệt mapping → Nhân viên kiểm tra file và xác nhận gửi → Warmistry Operations gửi API trực tiếp → tracking.</p>
-<p><strong>Khác biệt quan trọng:</strong> Trạng thái Connected trong Teeinblue không cấp quyền API cho website này. Token cần cấu hình trực tiếp tại Web Service (tạo đơn) và Cron Job (tra cứu tracking).</p>
+<p>Web Service dùng kết nối Printway và Dreamship để gửi đơn đã duyệt. Mỗi lượt đồng bộ dùng kết nối của Cron hoặc Web Service để đọc trạng thái xưởng.</p>
 <div class="code-label">PRINTWAY_ACCESS_TOKEN / PRINTWAY_CREATE_PATH / PRINTWAY_DETAIL_PATH · DREAMSHIP_API_KEY</div>
 <p><strong>Printify:</strong> ĐÃ NGỪNG sử dụng cho fulfillment mới. Không cần Shop ID, không kết nối API hoặc gửi đơn Printify.</p>
 <p>**Printway:** {{'Có token và Create Order path' if states.printway else 'Chưa đủ token hoặc endpoint Printway V3'}}. Cần xác minh <b>supplier Variant ID, Fulfilled SKU, Made In và mã vị trí riêng nếu áp dụng</b> riêng.</p>
@@ -34,7 +34,7 @@
 {% if states.tracking_poll %}
 <h3>Đồng bộ trạng thái và vận đơn từ xưởng</h3>
 <p>Lần đọc {{states.tracking_poll.checked_at}} · {{states.tracking_poll.checked}} đơn xưởng đã kiểm tra · {{states.tracking_poll.errors}} lỗi.</p>
-<p>Kết nối trên tiến trình đồng bộ · Printway {{'đã cấu hình' if states.tracking_poll.printway_configured else 'thiếu token'}} · Dreamship {{'đã cấu hình' if states.tracking_poll.dreamship_configured else 'thiếu token'}}.</p>
+{% if states.tracking_web %}<p>Web Service · {{states.tracking_web.providers|join(', ')}} · {{states.tracking_web.checked_at or states.tracking_web.worker_tick}} · {{states.tracking_web.checked or 0}} đơn xưởng đã kiểm tra · {{states.tracking_web.errors or 0}} lỗi.</p>{% endif %}
 {% endif %}
 <a class="btn outline" href="/mappings">Cài đặt và duyệt mapping nhà in</a>
 </div></div>

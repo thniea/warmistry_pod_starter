@@ -43,10 +43,27 @@ templates.env.globals['tib_status_labels'] = {
     'not_eligible': 'Không đủ điều kiện fulfill', 'restocked': 'Đã nhập lại kho',
 }
 ph=PasswordHasher()
+tracking_stop=threading.Event()
+
+def scheduled_web_tracking():
+    from .workflows import poll_on_web_if_needed
+    while not tracking_stop.is_set():
+        try:
+            poll_on_web_if_needed()
+        except Exception as exc:
+            log.warning('Supplier tracking poll interrupted: %s',type(exc).__name__)
+        tracking_stop.wait(30)
+
+@app.on_event('shutdown')
+def stop_scheduled_tracking():
+    tracking_stop.set()
 
 @app.on_event('startup')
 def startup():
     initialize()
+    if settings.environment=='production' and (settings.printway_token or settings.dreamship_token):
+        tracking_stop.clear()
+        threading.Thread(target=scheduled_web_tracking,daemon=True,name='supplier-status-poll').start()
     # Explicit read-only operator diagnostic; no order writes or secret logging.
     from .provider_readonly_probe import run_readonly_provider_probes
     run_readonly_provider_probes()
@@ -353,6 +370,32 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
     if not isinstance(evidence,dict):evidence={}
     direct=db.scalars(select(DirectSku).order_by(DirectSku.shopify_sku)).all()
     return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
+
+@app.get('/mappings/export.csv')
+def export_mappings(u:User=Depends(require_user),db:Session=Depends(get_db)):
+    import csv
+    from io import StringIO
+    output=StringIO(newline='')
+    writer=csv.writer(output)
+    writer.writerow(['Shopify SKU','Teeinblue Product Base','TIB Variant','Provider',
+                     'Provider Product','Provider Variant ID','Fulfilled SKU','Print Areas',
+                     'Made In Location','Product Location','Status','Review note'])
+    direct={r.shopify_sku:r for r in db.scalars(select(DirectSku))}
+    skus=set(db.scalars(select(Item.sku).distinct().where(Item.sku!=''))) | set(direct)
+    for sku in sorted(skus):
+        row=direct.get(sku)
+        if row is None:
+            fields=[sku]+['']*9+['NEEDS REVIEW','Chưa có mapping trực tiếp cho SKU trong đơn hàng.']
+        else:
+            fields=[sku,row.teeinblue_product_base_id,row.teeinblue_variant_id,row.provider,
+                    row.fulfillment_catalog_id,row.provider_variant_id,row.fulfilled_sku,
+                    ', '.join(obj(row.printarea_keys_json,[])),row.maker_location,row.product_location,
+                    'VERIFIED' if row.confirmed else 'NEEDS REVIEW',
+                    'Đã được duyệt.' if row.confirmed else 'Bản nháp đang chờ xác minh và phê duyệt.']
+        writer.writerow(["'"+v if v and v.lstrip().startswith(('=','+','-','@')) else v for v in fields])
+    return Response('\ufeff'+output.getvalue(),media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition':'attachment; filename="warmistry-product-mapping.csv"',
+                             'Cache-Control':'private, no-store'})
 
 @app.get('/mappings/assistant',response_class=HTMLResponse)
 def guided_product_mapping(request:Request,base_id:str='',provider:str='printway',
@@ -667,7 +710,9 @@ def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depend
     mcp_last=obj(mcp_record.value,{}) if mcp_record else {}
     if not isinstance(mcp_last,dict):mcp_last={}
     tracking_poll=db.get(State,'supplier_tracking_last_poll')
-    states={'tracking_poll':obj(tracking_poll.value,{}) if tracking_poll else {},'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
+    web_poll=db.get(State,'supplier_tracking_web_poll')
+    states={'tracking_web':obj(web_poll.value,{}) if web_poll else {},
+            'tracking_poll':obj(tracking_poll.value,{}) if tracking_poll else {},'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
             'teeinblue':last.get('status')=='ok' or bool(settings.teeinblue_api_key),
             'teeinblue_endpoint':last.get('status')=='ok' or bool(settings.teeinblue_order_url_template),
             'teeinblue_last':last,'teeinblue_mcp_last':mcp_last,

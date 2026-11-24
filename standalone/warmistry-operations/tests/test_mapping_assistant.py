@@ -16,6 +16,23 @@ SAMPLE={
     "made_in_location":"US","product_location":"PW-1","schema_fields":["variants"]
 }
 
+def test_mapping_export_includes_unmapped_orders_and_protects_cells(auth):
+    import csv
+    from io import StringIO
+    from app.ingestion import record_order
+    from .test_ingestion import fixture_order
+    from app.models import DirectSku
+    from app.db import SessionLocal
+    client,_=auth
+    with SessionLocal.begin() as db:
+        record_order(db,fixture_order())
+        db.add(DirectSku(shopify_sku='=A1',provider='printway',confirmed=False))
+    response=client.get('/mappings/export.csv')
+    assert response.status_code==200 and 'attachment' in response.headers['content-disposition']
+    rows={row['Shopify SKU']:row for row in csv.DictReader(StringIO(response.content.decode('utf-8-sig')))}
+    assert rows['ORN-PET-01']['Status']=='NEEDS REVIEW'
+    assert rows["'=A1"]['Provider']=='printway'
+
 def test_printway_exact_detail_uses_catalog_read_only_post():
     def handler(req):
         assert req.method=="POST" and str(req.url).endswith("/products/detail")

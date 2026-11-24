@@ -1,9 +1,9 @@
 from __future__ import annotations
-import hashlib,json,uuid,logging
+import hashlib,json,uuid,logging,time
 from datetime import datetime,timezone,timedelta
 from sqlalchemy import select,update
 from sqlalchemy.orm import Session
-from .models import Order,Item,Job,Activity,Mapping,Event
+from .models import Order,Item,Job,Activity,Mapping,Event,State
 from .db import SessionLocal
 from .config import settings
 from .providers import adapter,ProviderError,AmbiguousSend,normalize_status,normalize_shipments,validated_artworks,artwork_manifest
@@ -189,7 +189,7 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
         db.add(Activity(order_id=job.order_id,actor=str(actor_id),event='reconciled',detail=f'{job.provider} {remote_id}'))
     apply_provider_status(job_id,result['status'],result.get('shipments',[]),remote_id,'reconcile')
 
-def poll_tracking(max_jobs=100,provider_client=None):
+def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dreamship'),time_limit=None):
     """Called from cron; every tracked job is polled; never sends orders."""
     with SessionLocal.begin() as db:
         cutoff=datetime.now(timezone.utc)-timedelta(minutes=10)
@@ -200,9 +200,12 @@ def poll_tracking(max_jobs=100,provider_client=None):
             job.needs_attention=True
             job.last_error='Lệnh gửi gián đoạn. Đối soát mã Warmistry với xưởng.'
             db.add(Activity(order_id=job.order_id,actor='system',event='uncertain',detail=job.external_ref))
-        ids=[id for (id,) in db.execute(select(Job.id).where(Job.status.in_(['submitted','accepted','production','partial','shipped','attention']),Job.remote_id!='').order_by(Job.updated_at,Job.id).limit(max_jobs))]
+        ids=db.scalars(select(Job.id).where(Job.provider.in_(providers),Job.status.in_(['submitted','accepted','production','partial','shipped','attention']),Job.remote_id!='').order_by(Job.updated_at,Job.id).limit(max_jobs)).all()
     checked=0;errors=[]
+    started=time.monotonic()
     for jid in ids:
+        if time_limit is not None and time.monotonic()-started>=time_limit:
+            break
         with SessionLocal() as db:job=db.get(Job,jid)
         try:
             result=adapter(job.provider,provider_client).get(job)
@@ -216,3 +219,31 @@ def poll_tracking(max_jobs=100,provider_client=None):
                 db.execute(update(Job).where(Job.id==jid).values(updated_at=datetime.now(timezone.utc)))
             errors.append(f'job {jid}: {type(e).__name__}')
     return {'checked':checked,'errors':errors}
+
+def poll_on_web_if_needed(provider_client=None):
+    """Use the web service's existing credentials for the providers missing on cron."""
+    available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token)}
+    with SessionLocal.begin() as db:
+        tick_row=db.get(State,'supplier_tracking_last_poll',with_for_update=True)
+        if tick_row is None:
+            return
+        tick=obj(tick_row.value,{})
+        stamp=tick.get('checked_at')
+        providers=sorted(p for p,enabled in available.items() if enabled and tick.get(p+'_configured') is False)
+        if not providers or not stamp or datetime.fromisoformat(stamp)<datetime.now(timezone.utc)-timedelta(minutes=15):
+            return
+        prior=db.get(State,'supplier_tracking_web_poll')
+        report=obj(prior.value,{}) if prior else {}
+        if report.get('worker_tick')==stamp:
+            return
+        report={'worker_tick':stamp,'providers':providers,'status':'polling'}
+        db.merge(State(key='supplier_tracking_web_poll',value=j(report)))
+    result=poll_tracking(max_jobs=300,provider_client=provider_client,providers=providers,time_limit=180)
+    report.update(status='complete',checked=result['checked'],errors=len(result['errors']),
+                  checked_at=datetime.now(timezone.utc).isoformat())
+    with SessionLocal.begin() as db:
+        row=db.get(State,'supplier_tracking_web_poll',with_for_update=True)
+        if row and obj(row.value,{}).get('worker_tick')==stamp:
+            row.value=j(report)
+    logging.getLogger('uvicorn.error').info('supplier_tracking_web_poll %s',j(report))
+    return report

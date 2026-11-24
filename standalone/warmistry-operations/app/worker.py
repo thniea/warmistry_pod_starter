@@ -11,7 +11,7 @@ from .teeinblue import backfill_teeinblue_fulfillment, sync_teeinblue, Teeinblue
 from .teeinblue_mcp import verify_product_catalog, verify_specific_product_base, TeeinblueMCPError
 from .teeinblue_crosswalk import verify_campaign_variant, parse_shopify_campaign_sku
 from .db import SessionLocal
-from .models import Order,Item,Customer,State,TeeinblueFulfillment
+from .models import Order,Item,Customer,State,TeeinblueFulfillment,DirectSku
 from .ingestion import obj
 from sqlalchemy import select
 
@@ -78,8 +78,13 @@ def coverage_summary():
                 if isinstance(json.loads(item.designs_json or '[]'),list) and len(json.loads(item.designs_json or '[]'))>0:
                     with_art+=1
             except (ValueError,TypeError):pass
+        sku_rows=db.scalars(select(DirectSku)).all()
+        mapped={row.shopify_sku for row in sku_rows}
         return {
             'orders':len(orders),'items':len(items),'customers':len(customers),
+            'mapping_drafts':sum(not row.confirmed for row in sku_rows),
+            'approved_direct_skus':sum(bool(row.confirmed) for row in sku_rows),
+            'order_skus_without_draft':len({item.sku for item in items if item.sku}-mapped),
             'orders_with_customer_email':sum(bool(o.customer_email) for o in orders),
             'orders_with_complete_shipping':address_complete,
             'orders_paid':sum(o.payment=='PAID' for o in orders),
@@ -316,7 +321,8 @@ def main():
     except Exception as exc:
         data['errors'].append('mapping_sources:'+type(exc).__name__)
     try:
-        data['tracking']=poll_tracking(max_jobs=300)
+        available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token)}
+        data['tracking']=poll_tracking(max_jobs=300,providers=[p for p,enabled in available.items() if enabled],time_limit=180)
         tracking_report={'checked':data['tracking']['checked'],'errors':len(data['tracking']['errors']),
                          'checked_at':datetime.now(timezone.utc).isoformat(),
                          'printway_configured':bool(settings.printway_token),

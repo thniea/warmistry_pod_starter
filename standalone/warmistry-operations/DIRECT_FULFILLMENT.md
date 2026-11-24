@@ -43,7 +43,9 @@ be stored in Render Web Service environment (never chat or GitHub):
   may trigger auto-charge depending on account settings.
 - Dreamship: `DREAMSHIP_API_KEY` (test orders are flagged `test_order=true`).
 
-**Cron Job** needs the relevant read credentials for tracking polling.
+**Cron Job** polls suppliers for which it has read credentials. After each
+scheduled run the web service polls the other suppliers using its own configured
+credentials. Both paths perform read-only supplier order lookups.
 Existing Teeinblue API tokens belong to Cron separately; API connections
 inside Teeinblue do not transfer credentials to Warmistry Operations.
 
