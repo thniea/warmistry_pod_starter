@@ -1,9 +1,9 @@
 from __future__ import annotations
 import hashlib,json,uuid,logging
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from sqlalchemy import select,update
 from sqlalchemy.orm import Session
-from .models import Order,Item,Job,Activity,Mapping
+from .models import Order,Item,Job,Activity,Mapping,Event
 from .db import SessionLocal
 from .config import settings
 from .providers import adapter,ProviderError,AmbiguousSend,normalize_status,normalize_shipments,validated_artworks,artwork_manifest
@@ -130,26 +130,43 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
         db.add(Activity(order_id=order_id,actor=str(actor_id),event='dispatched',detail=f'{provider} remote_id {remote}'))
     return job_id
 
-def apply_provider_status(job_id:int,raw_status:str,shipment_data:list|None,remote_id:str|None=None,source='poll'):
+def apply_provider_status(job_id:int,raw_status:str,shipment_data:list|None,remote_id:str|None=None,source='poll',event_key=None):
     with SessionLocal.begin() as db:
-        job=db.get(Job,job_id)
+        job=db.get(Job,job_id,with_for_update=True)
         if not job:return False
-        if remote_id and job.remote_id and str(remote_id)!=str(job.remote_id):
+        if event_key:
+            if db.scalar(select(Event.id).where(Event.key==event_key)):return False
+            db.add(Event(key=event_key,source=source))
+        if remote_id and str(remote_id)!=str(job.remote_id):
             raise WorkflowError('Provider order identifier does not match this job')
-        if job.status in ('creating','uncertain'):
-            # Preserve ambiguous states until an operator reconciles explicit provider order identity.
-            raise WorkflowError('Resolve uncertain creation before processing status')
+        if job.status in ('ready','creating','uncertain'):
+            raise WorkflowError('Resolve order creation before processing status')
         new_status=normalize_status(raw_status)
-        rank={'ready':0,'submitted':1,'production':2,'shipped':3}
-        if new_status in rank and rank[new_status]>=rank.get(job.status,-1):job.status=new_status
-        if new_status=='attention':job.needs_attention=True
-        new_shipments=normalize_shipments(shipment_data)
+        rank={'submitted':0,'accepted':1,'production':2,'partial':3,'shipped':4,'delivered':5}
+        before=(job.status,job.raw_status,job.tracking_json,job.needs_attention)
+        stale=new_status in rank and rank[new_status]<rank.get(job.status,-1)
+        if job.status=='cancelled' and new_status!='cancelled':
+            stale=True
+        if raw_status and not stale:
+            job.raw_status=str(raw_status)[:100]
+            if new_status:
+                job.status=new_status
+            if new_status in ('cancelled','attention'):
+                job.needs_attention=True
         old=obj(job.tracking_json,[])
-        merged={x['number']:x for x in old if x.get('number')}
-        merged.update({x['number']:x for x in new_shipments if x['number']})
-        if new_shipments and job.status not in ('creating','uncertain'):job.status='shipped'
-        job.raw_status=raw_status;job.tracking_json=j(list(merged.values()));job.updated_at=datetime.now(timezone.utc)
-        db.add(Activity(order_id=job.order_id,actor=source,event='provider_update',detail=f'{job.provider}: {raw_status}; {len(merged)} tracking'))
+        merged={row['number']:row for row in old if row.get('number')}
+        for shipment in normalize_shipments(shipment_data):
+            current=merged.setdefault(shipment['number'],{'number':shipment['number'],'carrier':'','url':''})
+            updates={key:value for key,value in shipment.items() if value}
+            progress={'unknown':0,'pre_transit':1,'transit':2,'delivered':3}
+            if progress.get(updates.get('status'),10)<progress.get(current.get('status'),0):
+                updates.pop('status',None)
+            current.update(updates)
+        job.tracking_json=j(list(merged.values()))
+        job.updated_at=datetime.now(timezone.utc)
+        if before!=(job.status,job.raw_status,job.tracking_json,job.needs_attention):
+            db.add(Activity(order_id=job.order_id,actor=source,event='provider_update',
+                            detail=f'{job.provider} · {job.raw_status} · {len(merged)} tracking'))
     return True
 
 def reconcile(job_id:int,remote_id:str,actor_id:int):
@@ -162,9 +179,11 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
         job.remote_id=remote_id
         result=adapter(job.provider).get(job)
         if str(result.get('remote_id'))!=remote_id:raise WorkflowError('Provider returned mismatching remote ID')
+        if result.get('external_ref')!=job.external_ref:
+            raise WorkflowError('Mã đối soát của xưởng không khớp lệnh gửi Warmistry.')
         db.rollback()
     with SessionLocal.begin() as db:
-        job=db.get(Job,job_id)
+        job=db.get(Job,job_id,with_for_update=True)
         if job.status!='uncertain':raise WorkflowError('Job changed while reconciling')
         job.remote_id=remote_id;job.status='submitted';job.needs_attention=False;job.last_error=''
         db.add(Activity(order_id=job.order_id,actor=str(actor_id),event='reconciled',detail=f'{job.provider} {remote_id}'))
@@ -172,16 +191,28 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
 
 def poll_tracking(max_jobs=100,provider_client=None):
     """Called from cron; every tracked job is polled; never sends orders."""
-    with SessionLocal() as db:
-        ids=[id for (id,) in db.execute(select(Job.id).where(Job.status.in_(['submitted','production','shipped']),Job.remote_id!='').order_by(Job.updated_at).limit(max_jobs))]
+    with SessionLocal.begin() as db:
+        cutoff=datetime.now(timezone.utc)-timedelta(minutes=10)
+        stale=db.scalars(select(Job).where(Job.status=='creating',Job.updated_at<cutoff)
+                         .with_for_update(skip_locked=True)).all()
+        for job in stale:
+            job.status='uncertain'
+            job.needs_attention=True
+            job.last_error='Lệnh gửi gián đoạn. Đối soát mã Warmistry với xưởng.'
+            db.add(Activity(order_id=job.order_id,actor='system',event='uncertain',detail=job.external_ref))
+        ids=[id for (id,) in db.execute(select(Job.id).where(Job.status.in_(['submitted','accepted','production','partial','shipped','attention']),Job.remote_id!='').order_by(Job.updated_at,Job.id).limit(max_jobs))]
     checked=0;errors=[]
     for jid in ids:
         with SessionLocal() as db:job=db.get(Job,jid)
         try:
             result=adapter(job.provider,provider_client).get(job)
+            if not result.get('remote_id') or str(result['remote_id'])!=job.remote_id:
+                raise WorkflowError('Unverified supplier order identity')
             apply_provider_status(jid,result['status'],result.get('shipments'),result.get('remote_id'),'poll')
             checked+=1
         except Exception as e:
             # A missing provider API or temporary timeout must not erase previously stored tracking.
-            errors.append(f'job {jid}: {str(e)[:150]}')
+            with SessionLocal.begin() as db:
+                db.execute(update(Job).where(Job.id==jid).values(updated_at=datetime.now(timezone.utc)))
+            errors.append(f'job {jid}: {type(e).__name__}')
     return {'checked':checked,'errors':errors}

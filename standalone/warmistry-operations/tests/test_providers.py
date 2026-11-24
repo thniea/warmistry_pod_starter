@@ -53,6 +53,26 @@ def test_printway_requires_confirmed_path_before_external_call():
         p=Printway(httpx.Client(transport=httpx.MockTransport(lambda req:pytest.fail('Must not call without confirmed path'))))
         with pytest.raises(ProviderError):p.create('WM-TEST',order,order.items)
 
+@pytest.mark.parametrize('returned_ref',['WM-REF','DIFFERENT'])
+def test_printway_recovers_id_using_only_order_detail(returned_ref,monkeypatch):
+    from app.providers import AmbiguousSend
+    monkeypatch.setenv('PRINTWAY_DETAIL_PATH','/order/detail')
+    methods=[]
+    def handle(req):
+        methods.append(req.method)
+        if req.method=='POST':
+            return httpx.Response(200,json={'success':True,'data':{'order_id':'WM-REF'}})
+        assert req.url.path=='/v3/order/detail' and json.loads(req.content)=={'order_name':'WM-REF'}
+        return httpx.Response(200,json={'data':{'order_name':returned_ref,'pw_order_id':'PW-42'}})
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        provider=Printway(http)
+        if returned_ref=='WM-REF':
+            assert provider.send_create(provider.base+'/order/create-new-order',{}, {'order_id':'WM-REF'})=='PW-42'
+        else:
+            with pytest.raises(AmbiguousSend):
+                provider.send_create(provider.base+'/order/create-new-order',{}, {'order_id':'WM-REF'})
+    assert methods==['POST','GET']
+
 
 def test_webhook_dreamship_hmac_and_tracking(client):
     order=ready('dreamship')
@@ -88,3 +108,38 @@ def test_different_design_faces_require_explicit_mapping():
             validated_artworks(i)
         i.designs_json=json.dumps([{'key':'front','url':'https://cdn.teeinblue.com/front.png'},{'key':'back','url':'https://cdn.teeinblue.com/back.png'}])
         assert validated_artworks(i)=={'front':'https://cdn.teeinblue.com/front.png','back':'https://cdn.teeinblue.com/back.png'}
+
+def test_worker_polls_both_suppliers_without_creating_orders(monkeypatch):
+    from app.workflows import poll_tracking,apply_provider_status
+    order=ready('dreamship')
+    monkeypatch.setattr('app.providers.settings',replace(settings,dreamship_token='test',printway_token='test'))
+    monkeypatch.setenv('PRINTWAY_DETAIL_PATH','/order/detail')
+    with SessionLocal.begin() as db:
+        for provider,remote in [('dreamship','42'),('printway','PW42')]:
+            db.add(Job(order_id=order.id,provider=provider,status='submitted',remote_id=remote,external_ref=provider+'-ref'))
+    def handle(req):
+        assert req.method=='GET'
+        if req.url.host=='apis.printway.io':
+            assert req.url.path=='/v3/order/detail'
+            assert json.loads(req.content)=={'pw_order_id':'PW42'}
+            return httpx.Response(200,json={'success':True,'data':{'pw_order_id':'PW42',
+                'order_items':[{'order_status':'fulfilled'},{'order_status':'processing'}],
+                'trackings':[{'tracking_number':'PKG-PW','tracking_url':'https://tracking.example/pw'}]}})
+        assert str(req.url)=='https://api.dreamship.com/v1/orders/42/'
+        return httpx.Response(200,json={'id':42,'status':'accepted','trackings':[
+            {'carrier':'usps','tracking_number':'PKG-DS','status':'pre_transit','carrier_url':'https://tracking.example/ds'}]})
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        assert poll_tracking(provider_client=http)=={'checked':2,'errors':[]}
+    with SessionLocal() as db:
+        ds=db.scalar(select(Job).where(Job.provider=='dreamship'))
+        pw=db.scalar(select(Job).where(Job.provider=='printway'))
+        assert ds.status=='accepted' and pw.status=='partial'
+        assert 'PKG-PW' in pw.tracking_json
+    apply_provider_status(ds.id,'partially_fulfilled',[{'number':'PKG-DS'},{'number':'SECOND'}],'42')
+    apply_provider_status(ds.id,'submitted',[],'42')
+    with SessionLocal() as db:
+        ds=db.get(Job,ds.id)
+        assert ds.status=='partial' and ds.raw_status=='partially_fulfilled'
+        rows=json.loads(ds.tracking_json)
+        assert rows[0]=={'number':'PKG-DS','carrier':'usps','status':'pre_transit','url':'https://tracking.example/ds'}
+        assert rows[1]['number']=='SECOND'

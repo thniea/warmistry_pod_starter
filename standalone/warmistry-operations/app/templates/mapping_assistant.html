@@ -69,7 +69,7 @@
 <label>Print Area keys (phân cách dấu phẩy)<input name="printarea_keys" required value="{% for area in product.print_areas %}{{',' if not loop.first else ''}}{{area.key}}{% endfor %}" placeholder="front,back"></label>
 {% if provider=='printway' %}
 <label>Made In Location<input name="maker_location" required value="{{product.made_in_location or ''}}" placeholder="Theo Printway"></label>
-<label>Product Location<input name="product_location" required value="{{product.product_location or ''}}" placeholder="Theo Printway"></label>
+<label>Product Location (tùy chọn)<input name="product_location" value="{{product.product_location or ''}}" placeholder="Theo Printway"></label>
 {% endif %}
 </div>
 <p class="soft-note">Nhân viên đối chiếu lại thông số nhà in trước khi lưu. Chỉ lưu bản nháp chưa xác nhận; không gửi xưởng.</p>

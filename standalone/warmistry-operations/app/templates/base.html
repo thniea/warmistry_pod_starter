@@ -6,7 +6,7 @@
 <div class="sidebar-user"><div class="avatar">{{ user.name[:1]|upper if user.name else 'W' }}</div><div class="usertext"><strong>{{user.name or user.email}}</strong><small>{{'Quản trị viên' if user.role=='admin' else 'Nhân viên'}}</small></div><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}"><button class="logout" title="Đăng xuất">↪</button></form></div></aside>
 <div class="content"><header class="topbar"><div><span class="topbrand">Warmistry</span> <span class="slash">/</span> <b>{% block breadcrumb %}Operations{% endblock %}</b></div><div class="topright"><span class="online-dot"></span><span class="toplabel">Internal workspace</span><span class="top-avatar">{{user.name[:1]|upper if user.name else 'W'}}</span></div></header><main class="workspace">
 {% if notice %}<div class="notice" role="status">{{notice}}</div>{% endif %}
-{% if test_mode %}<div class="test-banner"><strong>CHẾ ĐỘ AN TOÀN</strong> · Printify và Printway chưa được phép tạo đơn thật; Dreamship sử dụng test order. Đồng bộ nguồn đơn chỉ đọc; không tự gửi đơn đến xưởng.</div>{% endif %}
-{% block content %}{% endblock %}</main><footer>Warmistry Operations · Shopify × Teeinblue · Printify / Printway / Dreamship <span>Internal platform</span></footer></div></div>
+{% if test_mode %}<div class="test-banner"><strong>CHẾ ĐỘ AN TOÀN</strong> · Printway đang khóa gửi thật. Dreamship dùng đơn thử. Đồng bộ nguồn đơn chỉ đọc; không tự gửi đơn đến xưởng.</div>{% endif %}
+{% block content %}{% endblock %}</main><footer>Warmistry Operations · Shopify × Teeinblue · Printway / Dreamship <span>Internal platform</span></footer></div></div>
 {% else %}{% block anonymous %}{% endblock %}{% endif %}
 <script src="/static/app.js?v=dispatch-confirmation" defer></script></body></html>

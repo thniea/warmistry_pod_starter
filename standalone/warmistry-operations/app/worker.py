@@ -2,7 +2,6 @@
 import json,logging,os
 from collections import Counter
 from datetime import datetime,timezone
-from datetime import datetime,timezone
 from .db import initialize
 from .shopify import sync_orders
 from .airtable import sync_airtable,describe,AirtableError,Airtable,_tables
@@ -311,8 +310,21 @@ def main():
             if old is None:db.add(State(key='teeinblue_round_ceramic_crosswalk',value=json.dumps(audit)))
             else:old.value=json.dumps(audit)
         data['teeinblue_round_ceramic_crosswalk']=audit
-    try:data['tracking']=poll_tracking(max_jobs=300)
-    except Exception as exc:data['errors'].append('poll:'+str(exc)[:200])
+    try:
+        from .assisted_mapping import refresh_draft_bases
+        data['mapping_sources']=refresh_draft_bases()
+    except Exception as exc:
+        data['errors'].append('mapping_sources:'+type(exc).__name__)
+    try:
+        data['tracking']=poll_tracking(max_jobs=300)
+        tracking_report={'checked':data['tracking']['checked'],'errors':len(data['tracking']['errors']),
+                         'checked_at':datetime.now(timezone.utc).isoformat(),
+                         'printway_configured':bool(settings.printway_token),
+                         'dreamship_configured':bool(settings.dreamship_token)}
+        data['tracking_configured']={name:tracking_report[name+'_configured'] for name in ('printway','dreamship')}
+        with SessionLocal.begin() as db:
+            db.merge(State(key='supplier_tracking_last_poll',value=json.dumps(tracking_report)))
+    except Exception as exc:data['errors'].append('poll:'+type(exc).__name__)
     if settings.order_source=='airtable':
         try:
             coverage=coverage_summary()

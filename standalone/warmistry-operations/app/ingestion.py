@@ -51,7 +51,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     """
     sid=str(raw.get('id') or '')
     if not sid:raise ValueError('Missing Shopify order id')
-    existing=db.scalar(select(Order).where(Order.shopify_id==sid))
+    existing=db.scalar(select(Order).where(Order.shopify_id==sid).with_for_update())
     source_updated=parse_date(raw.get('updatedAt') or raw.get('updated_at'))
     if existing and existing.source_updated and source_updated.replace(tzinfo=None) < existing.source_updated.replace(tzinfo=None):
         return existing
@@ -61,19 +61,29 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     name=customer_raw.get('displayName') or f"{customer_raw.get('first_name','')} {customer_raw.get('last_name','')}".strip()
     tel=customer_raw.get('phone') or (customer_raw.get('defaultPhoneNumber') or {}).get('phoneNumber') or ''
     address=raw.get('shippingAddress') or raw.get('shipping_address') or {}
-    if not name:name=address.get('name') or 'Khách hàng'
+    name=name or address.get('name') or ' '.join(filter(None,(address.get('first_name'),address.get('last_name'))))
     customer=db.scalar(select(Customer).where(Customer.shopify_id==cid)) if cid else None
-    if cid and not customer:
-        customer=Customer(shopify_id=cid);db.add(customer);db.flush()
+    previous=db.get(Customer,existing.customer_id) if existing and existing.customer_id else None
+    if not customer and previous and (not cid or (previous.shopify_id or '').startswith('guest-order:')):
+        customer=previous
+        if cid:customer.shopify_id=cid
+    if not customer and (cid or name or em or tel or address):
+        # A guest ID is scoped to this order. Names and shared emails cannot merge two buyers.
+        key=cid or 'guest-order:'+hashlib.sha256(sid.encode()).hexdigest()
+        customer=Customer(shopify_id=key)
+        db.add(customer)
+        db.flush()
     if customer:
-        customer.name=name;customer.email=em;customer.phone=tel
+        customer.name=name or customer.name or 'Khách hàng'
+        customer.email=em or customer.email
+        customer.phone=tel or address.get('phone') or customer.phone
         old_customer=obj(customer.address_json,{})
         complete=('address1','city','zip','countryCodeV2')
         preserve_seller_customer_address=(source=='airtable'
             and isinstance(old_customer,dict)
             and all(old_customer.get(k) for k in complete)
             and not all(address.get(k) for k in complete))
-        if not preserve_seller_customer_address:
+        if address and not preserve_seller_customer_address:
             customer.address_json=j(address)
     amount= ((raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}).get('amount') or raw.get('total_price') or '0'
     currency= ((raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}).get('currencyCode') or raw.get('currency') or 'USD'
@@ -90,7 +100,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
          and all(old_shipping.get(k) for k in required_shipping)
          and not all(new_shipping.get(k) for k in required_shipping))
     existing.customer_id=customer.id if customer else None
-    existing.customer_name=name;existing.customer_email=em
+    existing.customer_name=name or existing.customer_name or 'Khách hàng';existing.customer_email=em or existing.customer_email or ''
     existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
     existing.fulfillment=str(raw.get('displayFulfillmentStatus') or raw.get('fulfillment_status') or 'UNFULFILLED').upper()
     existing.amount=str(amount);existing.currency=currency
@@ -99,7 +109,8 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     existing.note=raw.get('note') or '';existing.cancelled=bool(raw.get('cancelledAt') or raw.get('cancelled_at'))
     existing.source_updated=source_updated
     raw_items=(raw.get('lineItems') or {}).get('nodes') if isinstance(raw.get('lineItems'),dict) else raw.get('line_items',[])
-    seen=set();material_change=(shipping_before not in ('{}',existing.shipping_json))
+    seen=set();address_changed=bool(shipping_before and obj(shipping_before)!=(obj(existing.shipping_json)))
+    material_change=address_changed
     for item_raw in raw_items or []:
         iid=str(item_raw.get('id') or '')
         if not iid:continue
@@ -127,7 +138,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
             for field in ('provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location'):
                 if not getattr(item,field) or field=='provider':setattr(item,field,getattr(mapped,field))
         fp=signature(item)
-        if old_fp and old_fp!=fp: item.reviewed=False;item.review_signature=''
+        if address_changed or (old_fp and old_fp!=fp): item.reviewed=False;item.review_signature=''
         elif not old_fp:item.reviewed=False
         if (old_fp and old_fp!=fp):material_change=True
     # Shopify can remove order lines after an edit; never discard a line from an already dispatched order.

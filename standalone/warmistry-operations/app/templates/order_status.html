@@ -3,12 +3,13 @@
   <span class="pill alert">Đã hủy</span>
 {% elif o.jobs|selectattr('needs_attention')|list|length %}
   <span class="pill alert">Cần đối soát</span>
+{% elif o.jobs|rejectattr('status','equalto','ready')|list %}
+  {% set labels={'creating':'Đang gửi','uncertain':'Cần đối soát','submitted':'Đã gửi xưởng','accepted':'Xưởng đã tiếp nhận','production':'Đang sản xuất','partial':'Đã giao một phần','shipped':'Đã vận chuyển','delivered':'Đã giao đến khách','cancelled':'Xưởng đã hủy','attention':'Xưởng báo lỗi'} %}
+  {% for job in o.jobs if job.status!='ready' %}
+    <span class="pill blue">{{job.provider|capitalize}} · {{labels.get(job.status,job.status)}}</span>
+  {% endfor %}
 {% elif evidence and evidence.status in ['sending', 'partially_sending', 'sent', 'partially_sent', 'partial', 'fulfilled'] %}
   <span class="pill {{ 'success' if evidence.status == 'fulfilled' else 'blue' }}">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
-{% elif o.jobs|selectattr('status','equalto','shipped')|list|length %}
-  <span class="pill success">Đã vận chuyển</span>
-{% elif o.jobs|selectattr('status','in',['submitted','production'])|list|length %}
-  <span class="pill blue">Đã gửi xưởng</span>
 {% elif evidence and evidence.blocks_dispatch %}
   <span class="pill alert">Cần đối soát Teeinblue</span>
 {% elif evidence and evidence.status not in ['unknown', 'ready'] %}

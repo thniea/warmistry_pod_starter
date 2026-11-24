@@ -4,7 +4,7 @@
 <div class="notice subtle" style="margin-bottom:20px">
 <strong>Đã xác minh dữ liệu Teeinblue · Round Ceramic (2 mặt) — Chưa kích hoạt gửi xưởng</strong>
 <p>Shopify SKU <code>4nv_1020387_9340039</code> có <strong>{{crosswalk_evidence.shopify_sku_matches or 0}}</strong> dòng sản phẩm trùng chính xác trong đơn Airtable. MCP xác nhận Product Base <code>{{crosswalk_evidence.mcp_validation.product_base_id}}</code>, TIB Variant <code>9340039</code>, Fulfilled SKU <code>10017849</code> và hai printareas <code>artwork_front</code> / <code>artwork_back</code> (898 × 898 px).</p>
-<p>Từ ảnh cấu hình Teeinblue: <strong>Printway</strong> · Catalog ID <code>CRORUS</code>. Hai thông tin này <strong>chưa được MCP trả về</strong>. Mã TIB Variant <code>9340039</code> chưa được xác nhận là Variant ID theo API Printway; Made In và Product Location cũng chưa xác minh. Đây chỉ là bằng chứng ánh xạ, <strong>không phải quy tắc xưởng đã kích hoạt</strong>.</p>
+<p>Catalog Printway <code>CRORUS</code> có biến thể <code>10017849</code> và SKU <code>PW-CRORUS-CIRCLE-TWO SIDES</code>. Mở trợ lý để kiểm tra lại catalog và vùng in trước khi duyệt.</p>
 </div>
 {% endif %}
 <div class="notice subtle" style="margin:16px 0"><strong>Trợ lý Product Mapping mới:</strong> Chỉ cần bắt đầu từ Teeinblue Product Base ID, chọn nhà in và chọn đúng biến thể từ API. Mapping được lưu nháp và chờ xác minh, không tự gửi đơn. <a class="btn primary small" href="/mappings/assistant">Mở trợ lý Mapping →</a></div>
@@ -19,7 +19,7 @@
 <label>Shopify SKU<input name="sku" required value="4nv_1020387_9340039"></label>
 <label>Teeinblue Product Base ID<input name="teeinblue_product_base_id" required value="377197"></label>
 <label>TIB Variant ID<input name="teeinblue_variant_id" required value="9340039"></label>
-<label>Fulfilled SKU (không phải Shopify SKU)<input name="fulfilled_sku" value="10017849"></label>
+<label>SKU của Printway<input name="fulfilled_sku" value="PW-CRORUS-CIRCLE-TWO SIDES"></label>
 <label>Fulfillment Catalog ID<input name="fulfillment_catalog_id" value="CRORUS"></label>
 <label>Printway API Variant ID<input name="provider_variant_id" placeholder="Lấy từ Printway API catalog, không đoán"></label>
 <label>Printarea keys (cách nhau dấu phẩy)<input name="printarea_keys" value="front,back"></label>

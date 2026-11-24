@@ -36,3 +36,20 @@ def test_upsert_is_idempotent_preserves_review_and_detects_change():
     with SessionLocal() as db:
         assert db.scalar(select(Customer).where(Customer.shopify_id=='gid://shopify/Customer/55')).email=='anna@example.com'
         assert db.scalar(select(Order).where(Order.name=='#10001')).payment=='PAID'
+
+def test_guest_order_keeps_customer_and_new_address_requires_review():
+    raw=fixture_order()
+    raw.pop('customer')
+    with SessionLocal.begin() as db:
+        order=record_order(db,raw)
+        cid=order.customer_id
+        assert cid and db.get(Customer,cid).email==raw['email']
+        item=order.items[0]
+        item.reviewed=True
+        item.review_signature=signature(item)
+    with SessionLocal.begin() as db:
+        raw['shippingAddress']['address1']='22 Example Lane'
+        order=record_order(db,raw)
+        assert order.customer_id==cid and not order.items[0].reviewed
+        assert order.items[0].review_signature==''
+        assert db.query(Customer).count()==1

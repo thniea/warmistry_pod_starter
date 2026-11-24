@@ -60,7 +60,7 @@ def test_printway_payload_uses_approved_supplier_sku_not_shopify_sku():
     line=calls[0]['order_items'][0]
     assert line['item_sku']=='10017849'
     assert line['variant_id']=='PV-12345'
-    assert line['unfulfill_quantity']==1
+    assert line['quantity']==1
     assert line['artwork_front']=='https://cdn.example.com/front.png'
     assert line['artwork_back']=='https://cdn.example.com/back.png'
     assert line['item_sku']!='ORN-PET-01'
@@ -79,7 +79,7 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
         assert request.url.path=='/v3/order/create-new-order'
         body=json.loads(request.content)
         assert body['order_id'].startswith('WM-')
-        assert body['order_items'][0]['unfulfill_quantity']==1
+        assert body['order_items'][0]['quantity']==1
         calls.append(body)
         return httpx.Response(200,json={'result':{'pw_order_id':'PW-MOCK-42'}})
 

@@ -21,7 +21,7 @@ from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
 
 logger = logging.getLogger(__name__)
 PROVIDERS = {'printify', 'printway', 'dreamship'}
-FINAL_OR_SENT = {'sending', 'uncertain', 'submitted', 'production', 'shipped', 'cancelled'}
+FINAL_OR_SENT = {'creating','sending','uncertain','submitted','accepted','production','partial','shipped','delivered','attention','cancelled'}
 KEYS = ('items', 'order_items', 'line_items')
 
 class TeeinblueSellerError(Exception):
@@ -342,6 +342,9 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                     if not merged.get(key):merged[key]=value
             if merged != old_address:
                 order.shipping_json=j(merged);changed=True
+                for line in order.items:
+                    line.reviewed=False
+                    line.review_signature=''
             if order.customer_id and all(new_address.get(k) for k in required):
                 from .models import Customer
                 customer=db.get(Customer,order.customer_id)

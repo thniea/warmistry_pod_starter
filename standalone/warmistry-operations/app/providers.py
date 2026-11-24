@@ -61,16 +61,22 @@ def validated_artworks(item)->dict[str,str]:
 class Provider:
     name=''
     def __init__(self, client: httpx.Client|None=None):
-        self.http=client or httpx.Client(timeout=20,follow_redirects=False)
+        self.http=client
     def _request(self,method,url,**kwargs):
         try:
-            r=self.http.request(method,url,**kwargs)
+            if self.http is None:
+                with httpx.Client(timeout=20,follow_redirects=False) as client:
+                    r=client.request(method,url,**kwargs)
+            else:
+                r=self.http.request(method,url,**kwargs)
         except (httpx.TimeoutException,httpx.TransportError) as e:
             raise AmbiguousSend('No reliable response from provider; reconcile before resubmitting.') from e
         try:data=r.json()
         except ValueError:data={}
         if not r.is_success:
             raise ProviderError(f'{self.name} HTTP {r.status_code}: {str(data.get("message") or data.get("error") or "API error")[:150]}')
+        if not isinstance(data,dict) or data.get('success') is False:
+            raise ProviderError(f'{self.name} returned an unsuccessful or invalid response')
         return data
     def create(self,external_ref:str,order,items)->str:
         raise NotImplementedError
@@ -110,7 +116,7 @@ class Printify(Provider):
         url=f'{self.base}/shops/{quote(settings.printify_shop_id,safe="")}/orders/{quote(job.remote_id,safe="")}.json'
         d=self._request('GET',url,headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                'shipments':d.get('shipments',[]) or []}
+                'shipments':provider_shipments(d),'external_ref':d.get('reference_id') or ''}
 
 class Dreamship(Provider):
     name='dreamship'
@@ -145,7 +151,7 @@ class Dreamship(Provider):
     def get(self,job):
         d=self._request('GET',self.base+'/orders/'+quote(job.remote_id,safe='')+'/',headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                'shipments':d.get('shipments',[]) or []}
+                'shipments':provider_shipments(d),'external_ref':d.get('reference_id') or ''}
 
 class Printway(Provider):
     name='printway'
@@ -156,7 +162,8 @@ class Printway(Provider):
     @staticmethod
     def configured_path(envname):
         # Printway V3 endpoints vary between versions; verify with supplier before enabling.
-        path=os.getenv(envname,'')
+        paths={'PRINTWAY_CREATE_PATH':'/order/create-new-order','PRINTWAY_DETAIL_PATH':'/order/detail'}
+        path=os.getenv(envname,paths[envname])
         if not path.startswith('/') or '..' in path or '//' in path:
             raise ProviderError(f'{envname} must be set to the exact verified Printway v3 path before production use.')
         return path
@@ -174,7 +181,7 @@ class Printway(Provider):
                 if mapping:
                     sku_approved=(mapping.confirmed and mapping.provider=='printway'
                                   and bool(mapping.fulfilled_sku and mapping.provider_variant_id
-                                           and mapping.maker_location and mapping.product_location))
+                                           and mapping.maker_location))
                     supplier_sku=mapping.fulfilled_sku
                     supplier_variant=mapping.provider_variant_id
                     maker=mapping.maker_location
@@ -190,7 +197,9 @@ class Printway(Provider):
                 raise ProviderError('Printway expected print areas do not match verified Product Base.')
             row={'product_name':i.title,'variant_title':i.variant,'item_sku':supplier_sku,
                  'variant_id':supplier_variant,'made_in_location':maker,
-                 'product_location':product_location,'unfulfill_quantity':i.remaining}
+                 'quantity':i.remaining}
+            if product_location:
+                row['product_location']=product_location
             for k,url in arts.items():row['artwork_'+k]=url
             rows.append(row)
         body={'order_id':external_ref,'firstName':sh.get('firstName') or order.customer_name.split(' ')[0],
@@ -205,23 +214,65 @@ class Printway(Provider):
         return self.base+path,self.headers(),body
     def send_create(self,url,headers,body):
         d=self._request('POST',url,headers=headers,json=body)
-        result=d.get('result') if isinstance(d.get('result'),dict) else d
+        result=self.order_data(d)
         remote=result.get('pw_order_id') or result.get('order_id') or result.get('id')
-        if not remote or str(remote)==body['order_id']:
-            raise AmbiguousSend('Printway did not return a distinct supplier order ID. Use order_id to reconcile.')
-        return str(remote)
+        if remote and str(remote)!=body['order_id']:
+            return str(remote)
+        # A successful submission can return only the merchant reference.
+        # Issue one lookup by that reference and require a distinct supplier ID.
+        detail_path=self.configured_path('PRINTWAY_DETAIL_PATH')
+        if '{id}' not in detail_path:
+            try:
+                response=self._request('GET',self.base+detail_path,headers=headers,
+                                       json={'order_name':body['order_id']})
+                detail=self.order_data(response)
+                remote=detail.get('pw_order_id')
+                if remote and str(remote)!=body['order_id'] and str(detail.get('order_name'))==body['order_id']:
+                    return str(remote)
+            except ProviderError:
+                pass
+        raise AmbiguousSend('Printway did not return a matching supplier order ID. Reconcile the existing submission.')
     def get(self,job):
         path=self.configured_path('PRINTWAY_DETAIL_PATH')
-        # Format supported path with escaped remote id, if the account's V3 endpoint uses a path parameter.
-        if '{id}' in path:path=path.replace('{id}',quote(job.remote_id,safe=''))
-        data=self._request('GET',self.base+path,headers=self.headers(),params={'pw_order_id':job.remote_id} if '{id}' not in self.configured_path('PRINTWAY_DETAIL_PATH') else None)
-        result=data.get('result') if isinstance(data.get('result'),dict) else data
-        tracking=result.get('tracking') or result.get('shipments') or []
-        if isinstance(tracking,dict):tracking=[tracking]
-        if result.get('tracking_number'):
-            tracking.append({'number':result.get('tracking_number'),'carrier':result.get('tracking_company',''),'url':result.get('tracking_url','')})
-        return {'remote_id':str(result.get('pw_order_id') or result.get('id') or result.get('order_id') or job.remote_id),
-                'status':str(result.get('status') or ''),'shipments':tracking}
+        if '{id}' in path:
+            path=path.replace('{id}',quote(job.remote_id,safe=''))
+            data=self._request('GET',self.base+path,headers=self.headers())
+        else:
+            # V3 /order/detail documents a JSON body for GET.
+            data=self._request('GET',self.base+path,headers=self.headers(),json={'pw_order_id':job.remote_id})
+        result=self.order_data(data)
+        remote=result.get('pw_order_id') or result.get('id') or result.get('order_id')
+        if not remote or str(remote)!=str(job.remote_id):
+            raise ProviderError('Printway order detail did not identify the requested order')
+        status=result.get('order_status') or result.get('status')
+        if not status:
+            lines=result.get('order_items') or []
+            states=[str(line.get('order_status') or '') for line in lines if isinstance(line,dict)]
+            if states and len(set(states))==1:
+                status=states[0]
+            elif any(normalize_status(state)=='shipped' for state in states):
+                status='partially_fulfilled'
+        return {'remote_id':str(remote),'status':str(status or ''),'shipments':provider_shipments(result),
+                'external_ref':result.get('order_name') or result.get('order_id') or ''}
+
+    @staticmethod
+    def order_data(response):
+        for key in ('data','result'):
+            if isinstance(response.get(key),dict):
+                return response[key]
+        return response
+
+def provider_shipments(data):
+    rows=[]
+    for key in ('trackings','shipments','tracking'):
+        value=data.get(key)
+        if isinstance(value,list):
+            rows.extend(value)
+        elif isinstance(value,dict):
+            rows.append(value)
+    if data.get('tracking_number'):
+        rows.append(data)
+    return rows
 
 PROVIDER_CLASSES={'printify':Printify,'printway':Printway,'dreamship':Dreamship}
 
@@ -230,11 +281,16 @@ def adapter(name,http=None):
     return PROVIDER_CLASSES[name](http)
 
 def normalize_status(raw:str):
-    text=str(raw).strip().lower().replace('_','-')
-    if text in {'shipped','fulfilled','delivered','complete','completed','partial-fulfilled','partial-fulfilled'}:return 'shipped'
+    text=str(raw).strip().lower().replace('_','-').replace(' ','-')
+    if text=='delivered':return 'delivered'
+    if text in {'shipped','fulfilled','complete','completed'}:return 'shipped'
+    if text in {'partial-fulfilled','partially-fulfilled','partially-shipped'}:return 'partial'
     if text in {'in-production','production','printing','inprocess','processing','on-production','ready-for-shipment'}:return 'production'
-    if text in {'cancelled','canceled','failed','error'}:return 'attention'
-    return 'submitted'
+    if text=='accepted':return 'accepted'
+    if text in {'cancelled','canceled'}:return 'cancelled'
+    if text in {'failed','error','rejected'}:return 'attention'
+    if text in {'submitted','pending','received','new'}:return 'submitted'
+    return ''
 
 def normalize_shipments(data):
     result=[]
@@ -242,6 +298,9 @@ def normalize_shipments(data):
         if not isinstance(x,dict):continue
         number=str(x.get('number') or x.get('tracking_number') or x.get('tracking_code') or '').strip()
         if not number:continue
-        result.append({'number':number,'carrier':str(x.get('carrier') or x.get('company') or x.get('tracking_company') or ''),
-                       'url':safe_http_url(x.get('url') or x.get('tracking_url') or '')})
+        shipment={'number':number,'carrier':str(x.get('carrier') or x.get('company') or x.get('tracking_company') or ''),
+                       'url':safe_http_url(x.get('url') or x.get('tracking_url') or x.get('carrier_url') or '')}
+        if isinstance(x.get('status'),str) and x['status']:
+            shipment['status']=x['status'][:80]
+        result.append(shipment)
     return result

@@ -64,12 +64,14 @@ def test_uncertain_delivery_never_retries():
     assert p.calls==1
     with SessionLocal() as db:assert db.scalar(select(Job)).status=='uncertain'
 
-def test_admin_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch):
+@pytest.mark.parametrize('role',['staff','admin'])
+def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role):
     client,_=auth
     oid,iid=prepare()
     with SessionLocal.begin() as db:
         db.add(DirectSku(shopify_sku='ORN-PET-01',provider='dreamship',
                          provider_variant_id='12345',printarea_keys_json='["front"]',confirmed=True))
+        db.scalar(select(User)).role=role
         approved_address=json.loads(db.get(Order,oid).shipping_json)['address1']
     calls=[]
 
@@ -169,7 +171,7 @@ def test_reconcile_does_not_store_unverified_supplier_id():
         assert fresh.remote_id==''
         assert fresh.status=='uncertain'
     class Valid:
-        def get(self,job):return {'remote_id':job.remote_id,'status':'shipped','shipments':[{'number':'NEWTRACK','carrier':'USPS'}]}
+        def get(self,job):return {'remote_id':job.remote_id,'external_ref':job.external_ref,'status':'shipped','shipments':[{'number':'NEWTRACK','carrier':'USPS'}]}
     with patch('app.workflows.adapter',lambda provider:Valid()):
         reconcile(jid,'VALID-123',1)
     with SessionLocal() as db:

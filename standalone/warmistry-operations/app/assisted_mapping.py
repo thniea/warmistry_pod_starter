@@ -5,6 +5,11 @@ Printway Product Detail is a read-only POST on the catalog endpoint, never an or
 """
 from __future__ import annotations
 import re
+import json
+from datetime import datetime,timedelta,timezone
+from sqlalchemy import select
+from .models import DirectSku,State
+from .db import SessionLocal
 import httpx
 from .config import settings
 from .provider_catalog_browser import browse, CatalogError, _normalize
@@ -17,6 +22,12 @@ def source_product(base_id:str, client=None):
         raise MatchingError("Product Base ID phải là số dương.")
     result={'id':str(base_id),'name':'','catalog_code':'','variants':[],'areas':[],'status':'manual'}
     if not (settings.teeinblue_mcp_token and settings.teeinblue_mcp_url):
+        with SessionLocal() as db:
+            entry=db.get(State,'tib_base:'+str(base_id))
+            if entry:
+                cached=json.loads(entry.value)
+                if cached['status']=='verified' and datetime.fromisoformat(cached['checked_at'])>datetime.now(timezone.utc)-timedelta(hours=2):
+                    return cached
         result['message']="Web Service chưa cấu hình Teeinblue MCP; điền Shopify SKU và Teeinblue Variant theo Product Base, chưa coi là tự xác minh."
         return result
     api=None
@@ -51,6 +62,36 @@ def source_product(base_id:str, client=None):
         return result
     finally:
         if api is not None:api.close()
+
+def refresh_draft_bases(limit=4):
+    """Share read-only MCP evidence with the web service through the existing database."""
+    if not (settings.teeinblue_mcp_token and settings.teeinblue_mcp_url):
+        return {'checked':0,'verified':0}
+    now=datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        bases=db.scalars(select(DirectSku.teeinblue_product_base_id).where(
+            DirectSku.confirmed.is_(False)).distinct()).all()
+        checked={row.key:json.loads(row.value)['checked_at'] for row in
+                 db.scalars(select(State).where(State.key.like('tib_base:%')))}
+    pending=sorted((base for base in bases if re.fullmatch(r'[1-9][0-9]{0,10}',base or '')),
+                   key=lambda base:checked.get('tib_base:'+base,''))
+    count=verified=0
+    for base in pending[:limit]:
+        key='tib_base:'+base
+        if key in checked and datetime.fromisoformat(checked[key])>now-timedelta(hours=1):
+            break
+        try:
+            evidence=source_product(base)
+        except MatchingError:
+            evidence={'id':base,'status':'unavailable'}
+        evidence['checked_at']=now.isoformat()
+        if evidence['status']=='verified':
+            evidence['message']='Product Base do tiến trình đồng bộ đọc từ Teeinblue lúc '+evidence['checked_at']
+            verified+=1
+        with SessionLocal.begin() as db:
+            db.merge(State(key=key,value=json.dumps(evidence,ensure_ascii=False)))
+        count+=1
+    return {'checked':count,'verified':verified}
 
 def candidate_products(provider:str,search:str='',code:str='',pages:int=3):
     """Discover candidates, not equivalence claims. Bounded catalog reads."""

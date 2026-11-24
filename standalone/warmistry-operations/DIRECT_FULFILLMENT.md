@@ -2,11 +2,11 @@
 
 ## Route
 
-Airtable → Teeinblue Seller API (download links, addresses) → Teeinblue MCP
-(Product Base ID, TIB Variant ID, printareas) → **staff confirms supplier
-catalog mappings** → staff approves per-item file and addresses → **admin
-explicitly authorizes a direct supplier order** → Printify / Printway /
-Dreamship APIs → supplier tracking polling.
+Shopify orders arrive through the configured Shopify or Airtable importer. Teeinblue
+supplies design files and Product Base evidence. An admin approves the supplier
+mapping. A staff member or admin checks the address and designs and confirms each
+supplier submission. Printway and Dreamship return order status and tracking to
+Warmistry Operations.
 
 **Never trigger Teeinblue's Confirm & Send to fulfill for an order that will
 be submitted by Warmistry Operations.** Always verify there is no prior
@@ -19,13 +19,14 @@ Example Round Ceramic, supplied and cross-checked with Teeinblue:
 - Campaign ID: `1020387`
 - Teeinblue Product Base: `377197`
 - Teeinblue Variant: `9340039`
-- Printway fulfilled SKU: `10017849`
-- Printway fulfillment catalog: `CRORUS`
-- Teeinblue printareas: `artwork_front` and `artwork_back`
-- **Printway V3 API variant ID**: ***not verified yet***, must not silently
-  reuse TIB Variant ID or fulfilled SKU.
-- **Printway made_in_location and product_location**: ***not verified yet***,
-  must come from Printway supplier API/catalog.
+- Teeinblue Fulfilled SKU and Printway API variant ID: `10017849`
+- Printway SKU: `PW-CRORUS-CIRCLE-TWO SIDES`
+- Printway catalog: `CRORUS`
+- Teeinblue print areas: `artwork_front` and `artwork_back`, each 898 × 898 px at 300 DPI
+- Printway V3 accepts `quantity` in create requests. Send the verified manufacturing
+  country for a country-specific product and include `product_location` when the
+  supplier specifies a factory. Keep the mapping pending until the artwork
+  layout for the specific variant is verified.
 
 The new `direct_supplier_skus` table separates Shopify SKU, TIB Product
 Base/Variant, fulfilled SKU, supplier Variant ID, print areas and factory
@@ -36,8 +37,6 @@ data and explicitly confirms the form. No historical order is auto-sent.
 
 **Web Service** runs manual order releases; the following credentials must
 be stored in Render Web Service environment (never chat or GitHub):
-- Printify: `PRINTIFY_API_TOKEN`, `PRINTIFY_SHOP_ID`. Confirm Printify shop
-  Order Approval = **Manual** before enabling live dispatch.
 - Printway V3: `PRINTWAY_ACCESS_TOKEN`, `PRINTWAY_CREATE_PATH`,
   `PRINTWAY_DETAIL_PATH`. Confirm the exact V3 order endpoints against
   the vendor API docs for the account before enabling. Printway create
@@ -53,21 +52,19 @@ MCP and Seller API are **read-only**, never used to send orders.
 
 ## Safety gates
 
-1. `PROVIDER_TEST_MODE=true` — always deny direct Printify and Printway
+1. `PROVIDER_TEST_MODE=true` — always deny direct Printway
    creation; Dreamship can create a non-billed, non-fulfilled test order only
-   after an admin explicitly clicks the send form.
+   after a staff member or admin explicitly clicks the send form.
 2. `ENABLE_LIVE_DISPATCH=false` — independent kill switch; setting test
    mode false alone does not enable real production.
-3. `PRINTIFY_MANUAL_APPROVAL_CONFIRMED=false` — must only be set true once
-   Printify store settings are checked and Order Approval is Manual.
-4. Per-order preflight checks paid/not cancelled/UNFULFILLED order, shipping
+3. Per-order preflight checks paid/not cancelled/UNFULFILLED order, shipping
    completeness, reviewed item signature, correct linked printarea
    artwork, confirmed supplier mapping, and prior jobs.
-5. Admin enters `DIRECT SEND` and checks manual confirmation that the
+4. A staff member or admin enters `DIRECT SEND` and checks manual confirmation that the
    order has not already gone to Teeinblue / Shopify / supplier.
-6. After a supplier POST is started, ambiguous errors are **not retried**.
+5. After a supplier POST is started, ambiguous errors are **not retried**.
    The record stays `uncertain` until reconciled by provider order ID.
-7. No webhook or Cron automatically dispatches orders. Tracking-only
+6. No webhook or Cron automatically dispatches orders. Tracking-only
    polling is allowed for submitted orders; Shopify tracking writes remain off.
 
 **Before pilot:** Set up read-only supplier access, verify all supplier

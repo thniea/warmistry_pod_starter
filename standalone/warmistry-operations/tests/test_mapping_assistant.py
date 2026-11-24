@@ -1,4 +1,5 @@
 """Guided Product Mapping: no real provider order APIs or customer data."""
+import json
 import re
 from unittest.mock import patch
 import httpx
@@ -131,3 +132,22 @@ def test_wizard_requires_manual_checks_before_approval(auth):
         mapping=db.get(Mapping,info['sku'])
         assert mapping.provider=='printway'
         assert mapping.variant_id=='123'
+
+def test_website_reads_fresh_product_base_from_worker(monkeypatch):
+    from app import assisted_mapping as mapping
+    from app.models import State
+    with SessionLocal.begin() as db:
+        db.add(DirectSku(shopify_sku='test-sku',provider='dreamship',teeinblue_product_base_id='123'))
+    worker=replace(mapping.settings,teeinblue_mcp_token='test',teeinblue_mcp_url='https://test.example')
+    monkeypatch.setattr(mapping,'settings',worker)
+    with patch.object(mapping,'source_product',return_value={'id':'123','status':'verified','variants':[],'areas':[]}):
+        assert mapping.refresh_draft_bases()=={'checked':1,'verified':1}
+        assert mapping.refresh_draft_bases()['checked']==0
+    monkeypatch.setattr(mapping,'settings',replace(worker,teeinblue_mcp_token=''))
+    assert mapping.source_product('123')['status']=='verified'
+    with SessionLocal.begin() as db:
+        record=db.get(State,'tib_base:123')
+        state=json.loads(record.value)
+        state['checked_at']='2020-01-01T00:00:00+00:00'
+        record.value=json.dumps(state)
+    assert mapping.source_product('123')['status']=='manual'

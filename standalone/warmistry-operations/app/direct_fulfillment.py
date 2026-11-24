@@ -42,6 +42,9 @@ def check(order:Order, provider:str, db):
         errors.append('Lệnh xưởng cần đối soát')
     for item in lines:
         row={'sku':item.sku,'item_id':item.id,'artwork_keys':[],'reviewed':item.reviewed}
+        hint=(item.provider_hint or '').strip().lower()
+        if hint in ('printify','printway','dreamship') and hint!=provider:
+            errors.append('SKU '+item.sku+': Xưởng từ nguồn đơn khác mapping đã chọn, cần đối soát.')
         if item.remaining<1:errors.append('Sản phẩm không có số lượng cần gửi')
         if not item.reviewed or item.review_signature!=signature(item):
             errors.append('SKU '+item.sku+': Chưa duyệt file/mapping hiện tại')
@@ -69,7 +72,7 @@ def check(order:Order, provider:str, db):
                 errors.append('SKU '+item.sku+': Chưa duyệt SKU mapping Printway trực tiếp')
             else:
                 if not (mapping.fulfilled_sku and mapping.provider_variant_id and
-                        mapping.maker_location and mapping.product_location):
+                        mapping.maker_location):
                     errors.append('SKU '+item.sku+': Thiếu Fulfilled SKU, Printway Variant ID hoặc vị trí sản xuất')
                 if item.variant_id!=mapping.provider_variant_id:
                     errors.append('SKU '+item.sku+': Variant ID trên đơn khác mã Printway đã xác minh')

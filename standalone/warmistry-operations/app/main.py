@@ -157,7 +157,7 @@ def dashboard(request:Request,u:User=Depends(require_user),db:Session=Depends(ge
     held=select(TeeinblueFulfillment.order_id).where(TeeinblueFulfillment.blocks_dispatch.is_(True))
     needing=db.scalar(select(func.count()).select_from(Item).where(Item.reviewed.is_(False),Item.remaining>0,Item.order_id.not_in(held))) or 0
     in_progress=db.scalar(select(func.count()).select_from(Order).where(
-        Order.jobs.any(Job.status.in_(['submitted','production'])) |
+        Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial'])) |
         Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sending','partially_sending','sent','partially_sent','partial'])))) or 0
     attention=db.scalar(select(func.count()).select_from(Job).where(Job.needs_attention.is_(True))) or 0
     latest=db.scalars(select(Order).order_by(Order.created_at.desc()).limit(10)).all()
@@ -171,7 +171,7 @@ def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends
     if q.strip():s=s.where((Order.name.ilike('%'+q[:100]+'%'))|(Order.customer_name.ilike('%'+q[:100]+'%'))|(Order.customer_email.ilike('%'+q[:100]+'%')))
     if status=='needs_review':s=s.where(Order.items.any((Item.reviewed.is_(False))&(Item.remaining>0)),
         ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True)))
-    elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','production','shipped'])) |
+    elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial','shipped','delivered','cancelled','attention'])) |
         Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sent','partially_sent','partial','fulfilled'])))
     elif status=='attention':s=s.where(Order.jobs.any(Job.needs_attention.is_(True)))
     count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
@@ -183,9 +183,12 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
     o=db.get(Order,order_id)
     if not o:raise HTTPException(status_code=404)
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
+    skus=[i.sku for i in o.items if i.sku]
+    drafts={row.shopify_sku:row for row in db.scalars(select(DirectSku).where(
+        DirectSku.shopify_sku.in_(skus),DirectSku.confirmed.is_(False)))}
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
-                                       'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),
+                                       'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),
                                        'artwork_storage_ready':all(os.getenv(x,'').strip() for x in ('ARTWORK_S3_BUCKET','ARTWORK_S3_ENDPOINT_URL','ARTWORK_S3_ACCESS_KEY_ID','ARTWORK_S3_SECRET_ACCESS_KEY'))},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
@@ -305,8 +308,9 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),c
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/release')
-def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
+    if u.role not in ('admin','staff'):raise HTTPException(403)
     if confirmation!='DIRECT SEND' or source_checked!='yes':
         return redirect(f'/orders/{order_id}','Xác nhận đã kiểm tra Teeinblue, Shopify và xưởng, rồi nhập DIRECT SEND.')
     try:
@@ -409,7 +413,7 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
         if not available or not set(expected).issubset(available):
             raise MatchingError('Chưa xác minh được vùng in trong catalog nhà in.')
         if row.provider=='printway':
-            if not all((row.fulfilled_sku,row.maker_location,row.product_location)):
+            if not all((row.fulfilled_sku,row.maker_location)):
                 raise MatchingError('Printway thiếu Fulfilled SKU hoặc production location.')
             if variant['sku']!=row.fulfilled_sku:
                 raise MatchingError('Không xác minh được SKU biến thể Printway.')
@@ -484,7 +488,7 @@ def guided_mapping_draft(request:Request,
         if provider=='printway' and selected['sku'] and fulfilled_sku.strip()!=selected['sku']:
             raise MatchingError('Fulfilled SKU phải khớp đúng SKU biến thể Printway trả về.')
         if provider=='printway' and (not fulfilled_sku.strip()
-             or not maker_location.strip() or not product_location.strip()):
+             or not maker_location.strip()):
             raise MatchingError('Printway cần Fulfilled SKU và Made In / Product Location đã xác minh.')
     except (MatchingError,CatalogError) as exc:
         return redirect('/mappings/assistant',str(exc)[:200])
@@ -606,7 +610,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
         return redirect('/mappings','Thông tin quá dài')
     approval=confirm_mapping=='yes' and supplier_verified=='yes'
     if approval and not all(x.strip() for x in
-         (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,maker_location,product_location)):
+         (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,maker_location)):
         return redirect('/mappings','Chưa đủ mã sản phẩm Printway và vị trí sản xuất để duyệt')
     row=db.get(DirectSku,sku)
     if not row:
@@ -662,12 +666,13 @@ def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depend
     mcp_record=db.get(State,'teeinblue_mcp_last_check')
     mcp_last=obj(mcp_record.value,{}) if mcp_record else {}
     if not isinstance(mcp_last,dict):mcp_last={}
-    states={'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
+    tracking_poll=db.get(State,'supplier_tracking_last_poll')
+    states={'tracking_poll':obj(tracking_poll.value,{}) if tracking_poll else {},'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
             'teeinblue':last.get('status')=='ok' or bool(settings.teeinblue_api_key),
             'teeinblue_endpoint':last.get('status')=='ok' or bool(settings.teeinblue_order_url_template),
             'teeinblue_last':last,'teeinblue_mcp_last':mcp_last,
             'printify':bool(settings.printify_token and settings.printify_shop_id),
-            'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH')),
+            'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH','/order/create-new-order')),
             'dreamship':bool(settings.dreamship_token),
             'direct_live':live_dispatch_enabled(),
             'printify_manual':os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()=='true'}
@@ -794,7 +799,7 @@ async def dreamship_webhook(request:Request):
     if len(body)>2_000_000:raise HTTPException(413)
     candidate=hmac.new(secret.encode(),body,hashlib.sha256).hexdigest()
     header=request.headers.get('X-Dreamship-Signature','')
-    if not hmac.compare_digest(candidate,header.removeprefix('sha256=')):raise HTTPException(401)
+    if not any(hmac.compare_digest(candidate,part.strip().removeprefix('sha256=')) for part in header.split(',')):raise HTTPException(401)
     data=json.loads(body)
     remote=str(data.get('id') or data.get('order_id') or '')
     reference=str(data.get('reference_id') or '')
@@ -805,13 +810,12 @@ async def dreamship_webhook(request:Request):
         job_id=job.id
     from .workflows import apply_provider_status
     key='ds:'+hashlib.sha256(body).hexdigest()
-    with SessionLocal() as db:
-        if db.scalar(select(Event).where(Event.key==key)):return {'ok':True,'duplicate':True}
-    try:apply_provider_status(job_id,str(data.get('status','')),data.get('shipments') or data.get('tracking') or [],remote_id=remote or None,source='dreamship')
+    from .providers import provider_shipments
+    try:
+        updated=apply_provider_status(job_id,str(data.get('status','')),provider_shipments(data),
+                                      remote_id=remote or None,source='dreamship',event_key=key)
     except WorkflowError as e:raise HTTPException(409,detail=str(e))
-    with SessionLocal.begin() as db:
-        if not db.scalar(select(Event).where(Event.key==key)):db.add(Event(key=key,source='dreamship'))
-    return {'ok':True}
+    return {'ok':True,'duplicate':not updated}
 
 @app.post('/internal/sync')
 async def internal_sync(request:Request):
