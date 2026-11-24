@@ -15,11 +15,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
 from .db import SessionLocal,initialize
 from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku,ArtworkOverride,TeeinblueFulfillment
-from .ingestion import obj,j,record_order,enrich_teeinblue,signature
+from .ingestion import obj,j,record_order,enrich_teeinblue,signature,review_form_signature
 from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
+from .operations_queue import needs_attention, queue_counts, review_lines
 from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 from .source_routing import (REPORT, directory, get_routes, source_for,
@@ -175,26 +176,24 @@ def logout(request:Request,_=Depends(guard)):
 def dashboard(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
     orders=db.scalar(select(func.count()).select_from(Order)) or 0
     customers=db.scalar(select(func.count()).select_from(Customer)) or 0
-    held=select(TeeinblueFulfillment.order_id).where(TeeinblueFulfillment.blocks_dispatch.is_(True))
-    needing=db.scalar(select(func.count()).select_from(Item).where(Item.reviewed.is_(False),Item.remaining>0,Item.order_id.not_in(held))) or 0
+    queue=queue_counts(db)
     in_progress=db.scalar(select(func.count()).select_from(Order).where(
         Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial'])) |
         Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sending','partially_sending','sent','partially_sent','partial'])))) or 0
-    attention=db.scalar(select(func.count()).select_from(Job).where(Job.needs_attention.is_(True))) or 0
+    attention=db.scalar(select(func.count()).select_from(Order).where(needs_attention())) or 0
     latest=db.scalars(select(Order).order_by(Order.created_at.desc()).limit(10)).all()
     activity=db.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(12)).all()
-    return render(request,'dashboard.html',{'stats':{'orders':orders,'customers':customers,'review':needing,'active':in_progress,'attention':attention},'orders':latest,'activity':activity},u)
+    return render(request,'dashboard.html',{'stats':{'orders':orders,'customers':customers,'review':queue.lines,'queue':queue,'active':in_progress,'attention':attention},'orders':latest,'activity':activity},u)
 
 @app.get('/orders',response_class=HTMLResponse)
 def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends(require_user),db:Session=Depends(get_db)):
     page=max(1,min(10000,page))
     s=select(Order)
     if q.strip():s=s.where((Order.name.ilike('%'+q[:100]+'%'))|(Order.customer_name.ilike('%'+q[:100]+'%'))|(Order.customer_email.ilike('%'+q[:100]+'%')))
-    if status=='needs_review':s=s.where(Order.items.any((Item.reviewed.is_(False))&(Item.remaining>0)),
-        ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True)))
+    if status=='needs_review':s=s.where(Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines()))))
     elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial','shipped','delivered','cancelled','attention'])) |
         Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sent','partially_sent','partial','fulfilled'])))
-    elif status=='attention':s=s.where(Order.jobs.any(Job.needs_attention.is_(True)))
+    elif status=='attention':s=s.where(needs_attention())
     count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
     records=db.scalars(s.order_by(Order.created_at.desc()).offset((page-1)*50).limit(50)).all()
     return render(request,'orders.html',{'orders':records,'q':q,'status':status,'page':page,'count':count},u)
@@ -212,7 +211,7 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
-                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),'artwork_signature':signature},u)
+                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),'artwork_signature':review_form_signature},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
 def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -339,7 +338,7 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),v
     order=db.get(Order,order_id,with_for_update=True)
     it=db.get(Item,item_id)
     if not order or not it or it.order_id!=order_id:raise HTTPException(status_code=404)
-    if viewed_signature!=signature(it):
+    if viewed_signature!=review_form_signature(it):
         return redirect(f'/orders/{order_id}','Bản in đã thay đổi hoặc trang đã cũ. Vui lòng kiểm tra file hiện tại rồi duyệt lại.')
     try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Đã duyệt bản in.')
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
@@ -615,7 +614,10 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     if provider not in ('printway','dreamship'):raise HTTPException(400,detail='Printify is retired for new fulfillment')
     sku=sku.strip()[:250]
     if not sku:raise HTTPException(400,detail='SKU is required')
-    m=db.get(Mapping,sku)
+    direct = db.get(DirectSku, sku, with_for_update=True)
+    if direct and direct.confirmed:
+        return redirect('/mappings','SKU đã có mapping được duyệt. Cần đối soát trước khi thay đổi.')
+    m=db.get(Mapping,sku,with_for_update=True)
     if not m:m=Mapping(sku=sku);db.add(m)
     for key,val in dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location).items():setattr(m,key,val[:250])
     db.commit()
@@ -642,7 +644,7 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
         not re.fullmatch(r'[a-z0-9_\\-]{1,40}',a) for a in areas):
         return redirect('/mappings','Dreamship Print Area keys không hợp lệ.')
     approved=confirm_mapping=='yes' and supplier_verified=='yes'
-    row=db.get(DirectSku,sku)
+    row=db.get(DirectSku,sku,with_for_update=True)
     if row and row.confirmed:
         return redirect('/mappings','Mapping đã duyệt; không được ghi đè bằng form này.')
     if not row:row=DirectSku(shopify_sku=sku);db.add(row)
@@ -654,7 +656,7 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
     row.printarea_keys_json=json.dumps(areas)
     row.confirmed=approved;row.confirmed_by=u.id if approved else None
     if approved:
-        existing=db.get(Mapping,sku)
+        existing=db.get(Mapping,sku,with_for_update=True)
         if existing and existing.provider not in ('','dreamship'):
             db.rollback()
             return redirect('/mappings','SKU đã được gán xưởng khác; không thể ghi đè.')
@@ -694,7 +696,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
     if approval and not all(x.strip() for x in
          (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,maker_location)):
         return redirect('/mappings','Chưa đủ mã sản phẩm Printway và vị trí sản xuất để duyệt')
-    row=db.get(DirectSku,sku)
+    row=db.get(DirectSku,sku,with_for_update=True)
     if not row:
         row=DirectSku(shopify_sku=sku);db.add(row)
     if row.confirmed:
@@ -713,7 +715,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
     if approval:
         # Only after explicit human vendor-data verification do we seed the
         # existing mapping used for future order import. No orders are dispatched.
-        existing=db.get(Mapping,sku)
+        existing=db.get(Mapping,sku,with_for_update=True)
         if existing and existing.provider not in ('','printway'):
             db.rollback()
             return redirect('/mappings','SKU đã được gán xưởng khác; không thể ghi đè')

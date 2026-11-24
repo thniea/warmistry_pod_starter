@@ -163,13 +163,21 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     return existing
 
 def signature(item:Item) -> str:
+    # Airtable rotates attachment preview links. They are not production artwork.
+    properties=[p for p in obj(item.properties_json,[]) if not isinstance(p,dict)
+                or (p.get('key') or p.get('name')) != 'Airtable Image Preview']
     blob=j({'title':item.title,'sku':item.sku,'quantity':item.quantity,'remaining':item.remaining,
-            'personalization':obj(item.properties_json,[]),'designs':obj(item.designs_json,[]),
+            'personalization':properties,'designs':obj(item.designs_json,[]),
             'artwork_overrides':sorted((o.area,o.sha256,o.object_key) for o in item.artwork_overrides),
             'provider':item.provider,'catalog':item.catalog_id,'product':item.product_id,'variant':item.variant_id,
             'blueprint':item.blueprint_id,'maker':item.print_provider_id,'area':item.printarea_key,
             'maker_location':item.maker_location,'product_location':item.product_location})
     return hashlib.sha256(blob.encode()).hexdigest()
+
+def review_form_signature(item:Item) -> str:
+    # Staff confirm both the visible artwork and the address from this page.
+    return hashlib.sha256(j([signature(item), obj(item.order.shipping_json)]).encode()).hexdigest()
+
 
 def enrich_teeinblue(db:Session, order:Order, data:dict):
     """Merge only explicitly returned fields from a Teeinblue seller order API.

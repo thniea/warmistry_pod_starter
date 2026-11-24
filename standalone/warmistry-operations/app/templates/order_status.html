@@ -14,6 +14,18 @@
   <span class="pill alert">Cần đối soát Teeinblue</span>
 {% elif evidence and evidence.status not in ['unknown', 'ready'] %}
   <span class="pill amber">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
-{% else %}
+{% elif o.payment in ['VOIDED','REFUNDED'] %}
+  <span class="pill alert">Đã hoàn tiền hoặc hủy thanh toán</span>
+{% elif o.payment != 'PAID' %}
+  <span class="pill amber">Chờ xác nhận thanh toán</span>
+{% elif o.fulfillment == 'FULFILLED' %}
+  <span class="pill success">Đã fulfill · Shopify</span>
+{% elif o.fulfillment not in ['UNFULFILLED',''] %}
+  <span class="pill alert">Kiểm tra fulfillment · Shopify</span>
+{% elif o.items|selectattr('remaining','gt',0)|rejectattr('reviewed')|list %}
   <span class="pill amber">Chờ duyệt</span>
+{% elif o.items|selectattr('remaining','gt',0)|list %}
+  <span class="pill success">Đã duyệt file</span>
+{% else %}
+  <span class="pill muted">Hết số lượng cần xử lý</span>
 {% endif %}
