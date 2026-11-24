@@ -20,6 +20,9 @@ from .workflows import review_item,update_item_mapping,release_order,reconcile,p
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
+from .teeinblue_crosswalk import parse_shopify_campaign_sku
+from .source_routing import (REPORT, directory, get_routes, source_for,
+                             observed_providers, store_directory, reconcile_orders)
 from .direct_fulfillment import check as direct_preflight,live_dispatch_enabled
 
 log=logging.getLogger(__name__)
@@ -205,7 +208,8 @@ def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Sess
         DirectSku.shopify_sku.in_(skus),DirectSku.confirmed.is_(False)))}
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
-                                       'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),
+                                       'source_routes':{i.sku:source_for(get_routes(db),i.sku) or {} for i in o.items},
+                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),
                                        'artwork_storage_ready':all(os.getenv(x,'').strip() for x in ('ARTWORK_S3_BUCKET','ARTWORK_S3_ENDPOINT_URL','ARTWORK_S3_ACCESS_KEY_ID','ARTWORK_S3_SECRET_ACCESS_KEY'))},u)
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
@@ -369,7 +373,26 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
     evidence=obj(candidate.value,{}) if candidate else {}
     if not isinstance(evidence,dict):evidence={}
     direct=db.scalars(select(DirectSku).order_by(DirectSku.shopify_sku)).all()
-    return render(request,'mappings.html',{'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
+    report=db.get(State,REPORT)
+    return render(request,'mappings.html',{'source_report':obj(report.value) if report else {},'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
+
+@app.post('/mappings/teeinblue-sources')
+def import_source_catalog(request:Request,catalog:UploadFile=File(...),csrf:str=Form(''),
+                          u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    raw=catalog.file.read(2_000_001)
+    if len(raw)>2_000_000:
+        raise HTTPException(400,detail='Danh mục vượt quá 2 MB.')
+    try:
+        routes=directory(json.loads(raw))
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError) as exc:
+        raise HTTPException(400,detail='Danh mục Product Base không hợp lệ.') from exc
+    store_directory(db,routes)
+    db.commit()
+    report=reconcile_orders(db,u)
+    db.commit()
+    return redirect('/mappings',f"Đã đối chiếu xưởng gốc cho {report['lines']} dòng trong {report['orders']} đơn.")
+
 
 @app.get('/mappings/export.csv')
 def export_mappings(u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -385,7 +408,10 @@ def export_mappings(u:User=Depends(require_user),db:Session=Depends(get_db)):
     for sku in sorted(skus):
         row=direct.get(sku)
         if row is None:
-            fields=[sku]+['']*9+['NEEDS REVIEW','Chưa có mapping trực tiếp cho SKU trong đơn hàng.']
+            route=source_for(get_routes(db),sku) or {}
+            parsed=parse_shopify_campaign_sku(sku) or {}
+            fields=[sku,route.get('base',''),parsed.get('tib_variant_id','') if route else '',route.get('provider',''),
+                    route.get('catalog','')]+['']*5+['NEEDS REVIEW','Chưa có mapping trực tiếp cho SKU trong đơn hàng.']
         else:
             fields=[sku,row.teeinblue_product_base_id,row.teeinblue_variant_id,row.provider,
                     row.fulfillment_catalog_id,row.provider_variant_id,row.fulfilled_sku,
@@ -499,7 +525,6 @@ def guided_mapping_draft(request:Request,
     sku=sku.strip();tib_variant_id=tib_variant_id.strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]{4,250}',sku) or not re.fullmatch(r'[1-9][0-9]{0,17}',tib_variant_id):
         return redirect('/mappings/assistant','SKU hoặc Teeinblue Variant ID không hợp lệ.')
-    from .teeinblue_crosswalk import parse_shopify_campaign_sku
     parsed=parse_shopify_campaign_sku(sku)
     if parsed and parsed['tib_variant_id']!=tib_variant_id:
         return redirect('/mappings/assistant','SKU không khớp Teeinblue Variant ID.')
@@ -593,7 +618,6 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
     if any(not re.fullmatch(r'[1-9][0-9]{0,17}',v.strip()) for v in
            (teeinblue_product_base_id,teeinblue_variant_id,dreamship_item_id,provider_variant_id)):
         return redirect('/mappings','Teeinblue Product Base, Variant, Dreamship Item và Item Variant phải là mã số thật.')
-    from .teeinblue_crosswalk import parse_shopify_campaign_sku
     parsed=parse_shopify_campaign_sku(sku)
     if parsed and parsed['tib_variant_id'] != teeinblue_variant_id:
         return redirect('/mappings','SKU Shopify không khớp TIB Variant ID.')
@@ -640,7 +664,6 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
     if not (re.fullmatch(r'\d+',teeinblue_product_base_id or '') and
             re.fullmatch(r'\d+',teeinblue_variant_id or '')):
         return redirect('/mappings','Cần Teeinblue Product Base ID và TIB Variant ID hợp lệ')
-    from .teeinblue_crosswalk import parse_shopify_campaign_sku
     parsed=parse_shopify_campaign_sku(sku)
     if parsed and parsed['tib_variant_id']!=teeinblue_variant_id:
         return redirect('/mappings','Shopify SKU không khớp TIB Variant ID')

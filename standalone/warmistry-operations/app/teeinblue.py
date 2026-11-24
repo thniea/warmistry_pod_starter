@@ -20,7 +20,7 @@ from .ingestion import j, obj, safe_http_url
 from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
 
 logger = logging.getLogger(__name__)
-PROVIDERS = {'printify', 'printway', 'dreamship'}
+from .source_routing import PROVIDERS
 FINAL_OR_SENT = {'creating','sending','uncertain','submitted','accepted','production','partial','shipped','delivered','attention','cancelled'}
 KEYS = ('items', 'order_items', 'line_items')
 
@@ -323,6 +323,8 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                 if item is not None:
                     used.add(item.id)
                 provider, _ = _metadata(remote)
+                if item is not None and provider:
+                    item.provider_hint = provider
                 matched.append((remote, item, provider))
             updated, tracking_lines = _observed_fulfillment(db, order, document, matched)
             return {'status':'merged', 'items':len(used), 'designs':0, 'address':False,
@@ -369,7 +371,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                     item.review_signature=''
                     changed=True
                 design_count+=1
-            if provider and not item.provider_hint:
+            if provider:
                 item.provider_hint=provider
             # A suggestion from Seller API never silently replaces staff-approved provider.
             # Only fill empty catalog fields; no mapping bypass and no automatic approval.

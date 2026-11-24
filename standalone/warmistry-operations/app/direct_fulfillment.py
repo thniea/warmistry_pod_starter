@@ -9,6 +9,7 @@ from sqlalchemy import select
 from .models import Order,Item,Job,DirectSku
 from .ingestion import obj,signature
 from .providers import ProviderError,validated_artworks
+from .source_routing import get_routes, source_for
 from .config import settings
 
 PROVIDERS=('printway','dreamship')
@@ -43,7 +44,10 @@ def check(order:Order, provider:str, db):
     for item in lines:
         row={'sku':item.sku,'item_id':item.id,'artwork_keys':[],'reviewed':item.reviewed}
         hint=(item.provider_hint or '').strip().lower()
-        if hint in ('printify','printway','dreamship') and hint!=provider:
+        route=source_for(get_routes(db),item.sku)
+        if route and (route.get('changed') or route['provider']!=provider):
+            errors.append('SKU '+item.sku+': Product Base Teeinblue khác mapping, cần đối soát.')
+        if hint and hint!=provider:
             errors.append('SKU '+item.sku+': Xưởng từ nguồn đơn khác mapping đã chọn, cần đối soát.')
         if item.remaining<1:errors.append('Sản phẩm không có số lượng cần gửi')
         if not item.reviewed or item.review_signature!=signature(item):

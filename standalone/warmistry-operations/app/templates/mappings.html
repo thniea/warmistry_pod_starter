@@ -1,6 +1,8 @@
 {% extends 'base.html' %}{% block breadcrumb %}Xưởng & SKU{% endblock %}{% block title %}Xưởng sản xuất · Warmistry{% endblock %}
 {% block content %}<div class="pageheading"><div><div class="overline">PRODUCTION / PROVIDER MAPPING</div><h1>Xưởng sản xuất & Product Base</h1><p>Ánh xạ SKU sang xưởng và mã sản phẩm để chuyển file cá nhân hóa đúng nơi.</p></div></div>
 <p><a class="btn outline" href="/mappings/export.csv">Tải CSV mapping và SKU còn thiếu trong đơn hàng</a></p>
+{% if user.role=='admin' %}<section class="panel"><h2>Xưởng gốc từ Teeinblue</h2><form method="post" action="/mappings/teeinblue-sources" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><label>Danh mục Product Base đã đối chiếu (JSON)<input type="file" name="catalog" accept=".json,application/json" required></label><button class="btn outline">Đối chiếu xưởng cho đơn hàng</button></form>
+{% if source_report %}<p>{{source_report.bases}} Product Base · {{source_report.variants}} TIB Variant · {{source_report.lines}} dòng / {{source_report.orders}} đơn.</p><p>{% for provider,n in source_report.sources.items() %}{{provider|capitalize}} {{n}}{% if not loop.last %} · {% endif %}{% endfor %}</p><small>Thiếu nguồn {{source_report.results.get('missing',0)}} · Cần đối soát {{source_report.results.get('conflict',0)}} · Đã áp dụng mapping ở dòng đơn {{source_report.results.get('mapped',0)}}</small>{% endif %}</section>{% endif %}
 {% if crosswalk_evidence.get('mcp_validation',{}).get('status')=='linked_product_base_verified' %}
 <div class="notice subtle" style="margin-bottom:20px">
 <strong>Đã xác minh dữ liệu Teeinblue · Round Ceramic (2 mặt) — Chưa kích hoạt gửi xưởng</strong>

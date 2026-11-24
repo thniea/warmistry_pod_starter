@@ -4,6 +4,7 @@ import hashlib,json,re
 from datetime import datetime,timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from .source_routing import get_routes, source_for, assign_source, observed_providers
 from .models import Customer,Order,Item,Mapping,Job,Activity
 
 PROVIDERS={'printify','printway','dreamship'}
@@ -111,6 +112,9 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     raw_items=(raw.get('lineItems') or {}).get('nodes') if isinstance(raw.get('lineItems'),dict) else raw.get('line_items',[])
     seen=set();address_changed=bool(shipping_before and obj(shipping_before)!=(obj(existing.shipping_json)))
     material_change=address_changed
+    routes = get_routes(db)
+    observed = observed_providers(existing) if routes else {}
+    protected = bool(routes and (existing.jobs or (existing.teeinblue_fulfillment and existing.teeinblue_fulfillment.blocks_dispatch)))
     for item_raw in raw_items or []:
         iid=str(item_raw.get('id') or '')
         if not iid:continue
@@ -133,8 +137,13 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
             k=str(p.get('key') or p.get('name') or '').lower()
             if k in ('_tib_provider','_tib_fulfillment_provider','fulfillment_provider'):
                 item.provider_hint=str(p.get('value') or '')[:100]
+        route = source_for(routes, item.sku)
+        observed_provider = observed.get(item.id, '')
+        if route or observed_provider:
+            assign_source(db, item, route, observed_provider, protected)
         mapped=db.get(Mapping,item.sku) if item.sku else None
-        if mapped and (not item.provider or item.provider==mapped.provider):
+        source_allows = not route or (not route.get('changed') and mapped and item.provider_hint == mapped.provider)
+        if mapped and source_allows and not protected and not item.reviewed and (not item.provider or item.provider==mapped.provider):
             for field in ('provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location'):
                 if not getattr(item,field) or field=='provider':setattr(item,field,getattr(mapped,field))
         fp=signature(item)
