@@ -311,3 +311,43 @@ def test_detail_scan_fills_lines_for_summary_only_orders():
     assert found['tracking_lines'] == 1 and found['scan_complete']
     assert second['checked'] == 0 and second['scan_complete']
     assert len(stub.calls) == 1
+
+
+def test_missing_design_sync_prioritizes_new_orders_without_skipping_tracking():
+    from app.models import State
+
+    ids = []
+    with SessionLocal.begin() as db:
+        for n in range(6):
+            raw = fixture_order()
+            raw['id'] = 'gid://shopify/Order/' + str(10001+n)
+            line = raw['lineItems']['nodes'][0]
+            line['id'] += str(n)
+            if n >= 4:
+                line['customAttributes'] = []
+            order = record_order(db,raw)
+            ids.append(order.id)
+
+    batches = []
+    def respond(request):
+        number = request.url.path.rsplit('/',1)[-1]
+        assert request.method == 'GET'
+        batches[-1].append(number)
+        if number == '10006':
+            return httpx.Response(404)
+        data = _seller_doc()
+        data['data']['order']['shopify_order_id'] = number
+        return httpx.Response(200,json=data)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http, patch.object(teeinblue,'settings',_settings()):
+        for _ in range(2):
+            batches.append([])
+            result = teeinblue.sync_teeinblue(max_orders=3,client=http)
+        assert result['priority_design_items_recovered'] == 1
+        assert batches == [['10006','10001','10002'],['10005','10003','10004']]
+    with SessionLocal() as db:
+        assert db.get(State,'teeinblue_fulfillment_cursor').value == str(ids[3])
+        assert 'final.png' in db.get(Order,ids[4]).items[0].designs_json
+        assert not db.get(Order,ids[4]).items[0].reviewed
+        assert db.get(Order,ids[5]).items[0].designs_json == '[]'
+        assert db.scalar(select(Job)) is None

@@ -10,14 +10,15 @@ import logging
 import os
 import re
 from time import monotonic, sleep
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 import httpx
-from sqlalchemy import select
+from sqlalchemy import String, cast, select
 from .config import settings
 from .db import SessionLocal
 from .ingestion import j, obj, safe_http_url
 from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
+from .operations_queue import review_lines
 
 logger = logging.getLogger(__name__)
 from .source_routing import PROVIDERS
@@ -330,7 +331,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
             updated, tracking_lines = _observed_fulfillment(db, order, document, matched)
             return {'status':'merged', 'items':len(used), 'designs':0, 'address':False,
                     'fulfillment_updated':updated, 'tracking_lines':tracking_lines}
-        changed=False;matched_count=0;design_count=0;used=set()
+        changed=False;matched_count=0;design_count=0;recovered_design_items=0;used=set()
         new_address=_shipping(document)
         if new_address:
             old_address=obj(order.shipping_json,{})
@@ -366,7 +367,10 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
             used.add(item.id);matched_count+=1
             files=_designs(remote)
             if files:
-                if j(files)!=j(obj(item.designs_json,[])):
+                previous_files = obj(item.designs_json, [])
+                if not previous_files:
+                    recovered_design_items += 1
+                if j(files)!=j(previous_files):
                     item.designs_json=j(files)
                     item.reviewed=False
                     item.review_signature=''
@@ -394,7 +398,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
             db.add(Activity(order_id=order.id,actor='teeinblue',event='enrich',
                             detail='Seller API enrichment; staff QA and dispatch remain manual'))
         fulfillment_changed,tracking_lines=_observed_fulfillment(db,order,document,fulfillment_lines)
-        return {'status':'merged','items':matched_count,'designs':design_count,'address':bool(new_address),
+        return {'status':'merged','items':matched_count,'designs':design_count,'recovered_design_items':recovered_design_items,'address':bool(new_address),
                 'fulfillment_updated':fulfillment_changed,'tracking_lines':tracking_lines}
 
 def _schema_outline(payload):
@@ -496,6 +500,21 @@ def backfill_teeinblue_fulfillment(client=None):
             'scan_complete':not missing,'remaining':len(missing),'initial_count':initial_count}
 
 
+ARTWORK_ATTEMPT_PREFIX = 'teeinblue_artwork_attempt_'
+
+
+def _priority_artwork_orders(db, limit):
+    """Reserve a few reads for missing designs; rotate retries when Seller still has no file."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=4)).isoformat()
+    attempt_key = ARTWORK_ATTEMPT_PREFIX + cast(Order.id, String)
+    outstanding = select(Item.order_id).where(Item.id.in_(review_lines('missing_files')))
+    return db.scalars(select(Order.id)
+        .outerjoin(State, State.key == attempt_key)
+        .where(Order.id.in_(outstanding),
+               State.value.is_(None) | (State.value < cutoff))
+        .order_by(State.value.asc().nulls_first(), Order.id.desc()).limit(limit)).all()
+
+
 def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missing_lines_only=False):
     if not settings.teeinblue_api_key:
         return {'status':'missing_api_key','checked':0,'matched':0}
@@ -508,18 +527,26 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
         state = db.get(State, cursor_key)
         cursor = int(state.value) if state and state.value.isdigit() else 0
         limit = max(1, min(500 if initial_backfill else 25, max_orders))
-        query = select(Order.id).order_by(Order.id).limit(limit + 1)
+        priority = []
+        if not initial_backfill and not missing_lines_only and limit > 1:
+            priority = _priority_artwork_orders(db, min(5, limit // 2))
+        regular_limit = limit - len(priority)
+        query = select(Order.id).order_by(Order.id).limit(regular_limit + 1)
+        if priority:
+            query = query.where(Order.id.not_in(priority))
         if missing_lines_only:
             query = query.where(Order.teeinblue_fulfillment.has(TeeinblueFulfillment.lines_json == '{}'))
         ids = db.scalars(query.where(Order.id > cursor)).all()
         if not ids and not missing_lines_only:
             cursor = 0
             ids = db.scalars(query).all()
-    if not ids:
+    batch = priority + ids[:regular_limit]
+    if not batch:
         return {'status':'ok' if missing_lines_only else 'no_orders',
                 'checked':0,'matched':0,'scan_complete':True}
-    batch = ids[:limit]
     advanced = cursor
+    priority_attempts = []
+    recovered_priority_items = 0
     started = monotonic()
     checked=0;matched=0;designs=0;addresses=0;notfound=0;skipped=0
     fulfillment_updated=0;tracking_lines=0
@@ -529,6 +556,7 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
     paused_for_rate_limit = False
     try:
         for oid in batch:
+            is_priority = oid in priority
             if initial_backfill and monotonic() - started > 245:
                 break
             if missing_lines_only and client is None:
@@ -537,9 +565,12 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
             with SessionLocal() as db:
                 order=db.get(Order,oid)
                 number=_order_number(order) if order is not None else ''
+            if is_priority:
+                priority_attempts.append(oid)
             if not number:
                 skipped+=1
-                advanced=oid
+                if not is_priority:
+                    advanced=oid
                 continue
             try:
                 response=http.get(_url(number),
@@ -550,7 +581,8 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
             checked+=1
             if response.status_code==404:
                 notfound+=1
-                advanced=oid
+                if not is_priority:
+                    advanced=oid
                 continue
             if response.status_code in (401,403):
                 raise TeeinblueSellerError('seller_auth_or_scope_denied')
@@ -571,12 +603,20 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
             if applied['status']=='merged':
                 matched+=1;designs+=applied['designs'];addresses+=int(applied['address'])
                 fulfillment_updated+=int(applied['fulfillment_updated']);tracking_lines+=applied['tracking_lines']
+                if is_priority:
+                    recovered_priority_items += applied['recovered_design_items']
             else:
                 skipped+=1
-            advanced=oid
+            if not is_priority:
+                advanced=oid
     finally:
         if client is None:
             http.close()
+        if priority_attempts:
+            with SessionLocal.begin() as db:
+                stamp = datetime.now(timezone.utc).isoformat()
+                for oid in priority_attempts:
+                    db.merge(State(key=ARTWORK_ATTEMPT_PREFIX + str(oid), value=stamp))
         if advanced != cursor:
             with SessionLocal.begin() as db:
                 state = db.get(State, cursor_key)
@@ -588,7 +628,9 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
              'checked':checked,'matched':matched,'design_items':designs,
              'addresses_seen':addresses,'not_found':notfound,'unmatched':skipped,
              'fulfillment_updated':fulfillment_updated,'tracking_lines':tracking_lines,
-             'scan_complete':len(ids) <= limit and advanced == batch[-1]}
+             'priority_artwork_checked':len(priority_attempts),
+             'priority_design_items_recovered':recovered_priority_items,
+             'scan_complete':len(ids) <= regular_limit and (not ids or advanced == ids[-1])}
     if diagnostic is not None:
         summary['schema_keys_only']=diagnostic
     return summary
