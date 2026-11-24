@@ -2,6 +2,8 @@
 import re
 from urllib.parse import parse_qs, urlsplit
 
+from .ingestion import obj, safe_http_url
+
 
 def _label(value):
     compact = re.sub(r'[\s-]', '', str(value or ''))
@@ -38,3 +40,42 @@ def usps_label(shipment):
         if len(labels) == 1:
             return _label(labels[0])
     return ''
+
+
+def drawer_shipments(order):
+    """Group observations of the same parcel across items and fulfillment sources."""
+    parcels = {}
+
+    def add(shipment, source, test=False):
+        if not isinstance(shipment, dict):
+            return
+        carrier = str(shipment.get('carrier') or '').strip()
+        number = str(shipment.get('number') or '').strip()
+        url = safe_http_url(shipment.get('url'))
+        label = usps_label(shipment)
+        if label is not None:
+            carrier, number = 'USPS', label or number
+        if not number and not url:
+            return
+        key = (test, carrier.casefold(), number.upper()) if number else (test, url)
+        parcel = parcels.setdefault(key, dict(carrier=carrier, number=number, url=url,
+                                               status='', sources=[], test=test))
+        if not parcel['url']:
+            parcel['url'] = url
+        if not parcel['status']:
+            parcel['status'] = shipment.get('status') or ''
+        if source not in parcel['sources']:
+            parcel['sources'].append(source)
+
+    for job in order.jobs:
+        test = bool(obj(job.submitted_snapshot, {}).get('test_order'))
+        for shipment in obj(job.tracking_json, []):
+            add(shipment, job.provider.capitalize(), test)
+    evidence = order.teeinblue_fulfillment
+    if evidence:
+        for line in obj(evidence.lines_json, {}).values():
+            provider = line.get('provider') or ''
+            source = 'Teeinblue' + (' · ' + provider.capitalize() if provider else '')
+            for shipment in (line.get('tracking') or {}).values():
+                add(shipment, source)
+    return list(parcels.values())

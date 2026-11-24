@@ -52,7 +52,9 @@ def test_badges_follow_filters_count_orders_once_and_use_source_timestamp(auth):
     html = client.get('/orders', params={'q':'#ORDER0','provider':'dreamship'}).text
     assert thumbnail in html and 'SKU-DETAIL-ONLY' not in html
     assert 'Có ghi chú của khách' in html and '+1</span>' in html
+    assert '<small class="order-placed">20/11/2026 18:00 PST</small>' in html.split('#ORDER0</a>')[1].split('</td>')[0]
     result = client.get(f'/orders/{first}?preview=true')
+    assert 'Chưa có mã vận đơn.' in result.text
     assert result.status_code == 200 and result.headers['cache-control'] == 'no-store'
     assert 'data-order-preview' in result.text and 'SKU-DETAIL-ONLY' in result.text
     assert 'Gift note' in result.text and 'Dreamship' in result.text and 'Mở file' in result.text
@@ -69,6 +71,8 @@ def test_date_only_cannot_start_wait_clock_and_stale_report_does_not_reset_it():
         raw['createdAt'] = '2026-11-21'
         order = record_order(db, raw)
         assert db.get(OrderListSource, order.id).placed_at is None
+        row = listing(db, '', '', '', '', 1)['rows'][0]
+        assert row['placed'] == '21/11/2026' and row['time'] is None
         raw['source_created_at'] = '2026-11-21T20:30:00-08:00'
         record_order(db, raw)
         saved = db.get(OrderListSource, order.id).placed_at

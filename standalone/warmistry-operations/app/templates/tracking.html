@@ -1,3 +1,8 @@
+{% macro usps_links(label) -%}
+  {% if label %}<a href="https://tools.usps.com/tracking/{{ label }}" target="_blank" rel="noopener noreferrer">Xem hành trình trên USPS ↗</a>{% endif %}
+  <a href="https://www.usps.com/manage/" target="_blank" rel="noopener noreferrer">Nhập mã trên trang USPS ↗</a>
+{%- endmacro %}
+
 {% macro shipment_tracking(shipment, source, source_status) -%}
   {% set label = usps_label(shipment) %}
   {% if label is not none %}
@@ -10,8 +15,7 @@
           <span role="status" class="copy-result"></span>
         {% endif %}
         {% if source_status %}<div>Trạng thái từ {{ source }} · {{ source_status }}</div>{% endif %}
-        {% if label %}<a href="https://tools.usps.com/tracking/{{ label }}" target="_blank" rel="noopener noreferrer">Xem hành trình trên USPS ↗</a>{% endif %}
-        <a href="https://www.usps.com/manage/" target="_blank" rel="noopener noreferrer">Nhập mã trên trang USPS ↗</a>
+        {{usps_links(label)}}
       </div>
     </details>
   {% else %}

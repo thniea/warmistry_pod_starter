@@ -20,7 +20,7 @@ from .workflows import review_item,update_item_mapping,release_order,reconcile,p
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
-from .tracking import usps_label
+from .tracking import drawer_shipments, usps_label
 from .order_list import drawer_context, listing, variant_chips
 from .artwork_download import attachment, download_key, find_source, stream_original
 from .dashboard_sales import dashboard_sales
@@ -207,7 +207,7 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
     if preview:
         return render(request, 'order_drawer.html', {'order': o, 'galleries': galleries,
                           'customer': db.get(Customer, o.customer_id) if o.customer_id else None,
-                          **drawer_context(db, o), 'order_sources': observed_providers(o),
+                          **drawer_context(db, o), 'shipments': drawer_shipments(o), 'order_sources': observed_providers(o),
                           'edit_lock': edit_lock, 'preview_only': True}, u)
     activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}

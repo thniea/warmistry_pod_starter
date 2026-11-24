@@ -26,7 +26,8 @@
       <th scope="col">Xưởng sản xuất</th><th scope="col">Trạng thái</th><th scope="col" class="amount">Giá trị</th>
     </tr></thead><tbody>{% for row in rows %}{% set o=row.order %}
     <tr data-order-row><td><a class="row-link" data-order-link href="/orders/{{o.id}}" aria-haspopup="dialog">{{o.name}}</a>
-      {% if o.note|trim %}<span class="note-icon" title="Có ghi chú của khách" role="img" aria-label="Có ghi chú của khách">✎</span>{% endif %}</td>
+      {% if o.note|trim %}<span class="note-icon" title="Có ghi chú của khách" role="img" aria-label="Có ghi chú của khách">✎</span>{% endif %}
+      <small class="order-placed">{{row.placed or 'Chưa có ngày đặt'}}</small></td>
       <td>{% if row.waiting and row.time %}<time class="wait-badge wait-{{row.time.color}}" data-wait-start="{{row.time.start}}" title="Đặt lúc {{row.time.placed}}">{{row.time.label}}</time>
       {% elif row.waiting %}<small>Chưa có giờ đặt</small>{% else %}<span class="queue-ended" title="{{('Đặt lúc ' ~ row.time.placed) if row.time else ''}}">—</span>{% endif %}</td>
       <td><strong {% if o.customer_email %}title="{{o.customer_email}}"{% endif %}>{{o.customer_name}}</strong></td>

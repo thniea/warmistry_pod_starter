@@ -165,3 +165,12 @@ body:has(.order-drawer[open]) {overflow:hidden}
   .order-drawer>header {padding:12px 15px}
   .artwork-lightbox {width:100%; height:96dvh}
 }
+
+.orders-table .order-placed {display:block; margin-top:3px; white-space:nowrap; color:#626d7e; font-size:12px; font-variant-numeric:tabular-nums}
+.drawer-tracking h3 {margin-bottom:8px}
+.drawer-parcel+.drawer-parcel {margin-top:12px; padding-top:12px; border-top:1px solid var(--border)}
+.parcel-number,.parcel-links {display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px}
+.parcel-number code {overflow-wrap:anywhere; font-size:13px}
+.parcel-links a {font-size:13px; color:var(--plum); text-decoration:underline; text-underline-offset:2px}
+.drawer-parcel small,.tracking-empty {font-size:12px; color:#626d7e}
+.tracking-empty {margin:0}

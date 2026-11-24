@@ -1,4 +1,5 @@
 {% from 'drawer_fields.html' import copy_button, address, contact_row %}
+{% from 'tracking.html' import usps_links %}
 {% set o = order %}
 <div data-order-preview>
   <template data-status-fragment>{% include 'order_status.html' %}</template>
@@ -9,6 +10,22 @@
     {% else %}<span>Đã kết thúc chờ</span>{% endif %}
     <span>{{order.amount}} {{order.currency}}</span>
   </template>
+  <section class="drawer-card drawer-tracking" aria-label="Tracking">
+    <h3>Tracking</h3>
+    {% for parcel in shipments %}
+    <div class="drawer-parcel">
+      <div><strong>{{parcel.carrier or 'Chưa rõ hãng vận chuyển'}}</strong>{% if parcel.test %} <span class="pill amber">Đơn thử nghiệm</span>{% endif %}</div>
+      {% if parcel.number %}<div class="parcel-number"><code data-field-value>{{parcel.number}}</code>{{copy_button('mã vận đơn')}}</div>{% endif %}
+      {% set label = usps_label(parcel) %}
+      <div class="parcel-links">
+        {% if label is not none %}{{usps_links(label)}}
+        {% elif parcel.url %}<a href="{{parcel.url}}" target="_blank" rel="noopener noreferrer">Theo dõi hành trình ↗</a>{% endif %}
+      </div>
+      {% if parcel.status %}<div>{{parcel.status}}</div>{% endif %}
+      <small>Nguồn · {{parcel.sources|join(' / ')}}</small>
+    </div>
+    {% else %}<p class="tracking-empty">Chưa có mã vận đơn.</p>{% endfor %}
+  </section>
   {% set evidence = order.teeinblue_fulfillment %}
   {% set lines = obj(evidence.lines_json,{}) if evidence else {} %}
   {% include 'unassigned_artwork.html' %}

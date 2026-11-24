@@ -104,6 +104,12 @@ def variant_chips(variant):
     return chips
 
 
+def placed_label(stamp, sale_day):
+    if stamp:
+        return stamp['placed']
+    return sale_day.strftime('%d/%m/%Y') if sale_day else ''
+
+
 def drawer_context(db, order):
     review = in_review()
     waiting = waiting_condition(review, stage_filters(review, needs_attention()))
@@ -111,10 +117,9 @@ def drawer_context(db, order):
                                   .outerjoin(OrderListSource).where(Order.id == order.id)).one()
     stamp = wait_badge(metadata.placed_at if metadata else None, datetime.now(timezone.utc))
     sales = db.get(OrderSales, order.id) if not stamp else None
-    day = sales.sale_day.strftime('%d/%m/%Y') if sales and sales.sale_day else ''
     images, titles = storefront_catalog(db)
     ids = json.loads(metadata.product_ids) if metadata else {}
-    return dict(waiting=active, stamp=stamp, placed=stamp['placed'] if stamp else day,
+    return dict(waiting=active, stamp=stamp, placed=placed_label(stamp, sales.sale_day if sales else None),
                 thumbs={i.id: storefront_thumb(i, ids, images, titles) for i in order.items})
 
 
@@ -147,20 +152,23 @@ def listing(db, q, status, provider, stage, page):
             base.append(tabs[status])
     page = max(1, min(page, max(1, (count + 49) // 50)))
     waiting = waiting_condition(review, stages)
-    query = (select(Order, OrderListSource, waiting.label('waiting')).outerjoin(OrderListSource)
+    query = (select(Order, OrderListSource, OrderSales.sale_day, waiting.label('waiting'))
+             .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
+             .outerjoin(OrderSales, OrderSales.order_id == Order.id)
              .options(selectinload(Order.items), selectinload(Order.jobs))
              .where(*base).order_by(OrderListSource.placed_at.desc().nullslast(), Order.created_at.desc(), Order.id.desc())
              .offset((page - 1) * 50).limit(50))
     images, titles = storefront_catalog(db)
     now = datetime.now(timezone.utc)
     rows = []
-    for order, metadata, active in db.execute(query):
+    for order, metadata, sale_day, active in db.execute(query):
         primary = order.items[0] if order.items else None
         ids = json.loads(metadata.product_ids) if metadata else {}
         image = storefront_thumb(primary, ids, images, titles) if primary else ''
         stamp = wait_badge(metadata.placed_at if metadata else None, now)
         names = list(dict.fromkeys((i.provider_hint or i.provider or '').lower() for i in order.items))
-        rows.append({'order': order, 'image': image, 'time': stamp, 'waiting': active, 'providers': names})
+        rows.append({'order': order, 'image': image, 'time': stamp, 'placed': placed_label(stamp, sale_day),
+                     'waiting': active, 'providers': names})
 
     def list_url(**changes):
         params = dict(q=q, status=status, provider=provider, stage=stage)
