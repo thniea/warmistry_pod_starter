@@ -55,7 +55,7 @@ def upload_artwork(*, db, order_id: int, item_id: int, area: str, data: bytes):
     mime, ext = validate_image_bytes(data)
     digest = hashlib.sha256(data).hexdigest()
     version = uuid.uuid4().hex
-    if any(os.getenv(name, "").strip() for name in (
+    if all(os.getenv(name, "").strip() for name in (
             "ARTWORK_S3_BUCKET", "ARTWORK_S3_ENDPOINT_URL", "ARTWORK_S3_ACCESS_KEY_ID", "ARTWORK_S3_SECRET_ACCESS_KEY")):
         client, bucket = _storage()
         key = f"replacements/{order_id}/{item_id}/{version}/{area}.{ext}"

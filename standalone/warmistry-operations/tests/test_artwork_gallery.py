@@ -34,6 +34,9 @@ def test_separate_files_and_specs():
 def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
     for name in ('ARTWORK_S3_BUCKET','ARTWORK_S3_ENDPOINT_URL','ARTWORK_S3_ACCESS_KEY_ID','ARTWORK_S3_SECRET_ACCESS_KEY'):
         monkeypatch.delenv(name,raising=False)
+    # A partially configured optional S3 bucket must not disable database uploads.
+    monkeypatch.setenv('ARTWORK_S3_REGION','auto')
+    monkeypatch.setenv('ARTWORK_S3_BUCKET','incomplete-config')
     client,_=auth
     source=j([dict(key='artwork_front',url='https://cdn.example.test/front.png'),
               dict(key='artwork_back',url='https://cdn.example.test/back.png')])
