@@ -59,3 +59,33 @@ def test_approved_mapping_protects_import_route_from_legacy_form(auth):
         for route in (db.get(DirectSku, sku), db.get(Mapping, sku)):
             assert route.provider == 'printway'
         assert db.get(Mapping, sku).variant_id == '123'
+
+
+def test_dashboard_shortcuts_only_list_orders_with_matching_review_lines(auth):
+    from app.models import DirectSku
+
+    client, _ = auth
+    with SessionLocal.begin() as db:
+        for index, sku in enumerate(('MOCK-MAPPED','MOCK-BLOCKED','MOCK-VOIDED')):
+            raw = fixture_order()
+            raw['name'] = '#' + sku
+            raw['id'] += str(index)
+            line = raw['lineItems']['nodes'][0]
+            line['id'] += str(index)
+            line['sku'] = sku
+            if index:
+                line['customAttributes'] = []
+            if index == 2:
+                raw['displayFinancialStatus'] = 'REFUNDED'
+            item = record_order(db, raw).items[0]
+            item.provider = 'dreamship'
+            item.variant_id = '11'
+        db.add(DirectSku(shopify_sku='MOCK-MAPPED', confirmed=True,
+                        provider='dreamship', provider_variant_id='11'))
+        counts = queue_counts(db)
+        assert (counts.lines, counts.mapped, counts.missing_files) == (2,1,1)
+    for status in ('missing_mapping','missing_files'):
+        response = client.get('/orders', params={'status':status})
+        assert response.status_code == 200
+        assert '#MOCK-BLOCKED' in response.text
+        assert '#MOCK-MAPPED' not in response.text and '#MOCK-VOIDED' not in response.text

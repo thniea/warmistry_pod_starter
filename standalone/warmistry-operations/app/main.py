@@ -190,7 +190,8 @@ def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends
     page=max(1,min(10000,page))
     s=select(Order)
     if q.strip():s=s.where((Order.name.ilike('%'+q[:100]+'%'))|(Order.customer_name.ilike('%'+q[:100]+'%'))|(Order.customer_email.ilike('%'+q[:100]+'%')))
-    if status=='needs_review':s=s.where(Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines()))))
+    if status in ('needs_review','missing_mapping','missing_files'):
+        s=s.where(Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines(status)))))
     elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial','shipped','delivered','cancelled','attention'])) |
         Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sent','partially_sent','partial','fulfilled'])))
     elif status=='attention':s=s.where(needs_attention())
