@@ -27,7 +27,7 @@
           {% if card.spec and card.spec[3] and card.spec[4] %}<dt>Vùng in theo Product Base</dt><dd>{{card.spec[3]}} × {{card.spec[4]}} px{% if card.spec[5] %} · {{card.spec[5]}} DPI{% endif %}</dd>{% endif %}
         </dl>
         {% if override or card.originals|length>1 %}{% for src in card.originals %}<a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer">Mở bản Teeinblue gốc{% if not loop.first or card.originals|length>1 %} {{loop.index}}{% endif %} ↗</a>{% endfor %}{% endif %}
-        {% if not locked and card.can_upload %}
+        {% if not preview_only and not locked and card.can_upload %}
         <details class="artwork-edit"><summary>Thay file {{card.label|lower}}</summary>
           <form action="{{endpoint}}/artwork-upload" method="post" enctype="multipart/form-data" class="artwork-picker">
             <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
@@ -44,6 +44,6 @@
     <p>Chưa có file thiết kế hoặc vùng in.</p>
   {% endfor %}
   </div>
-  {% if locked %}<p class="soft-note">{{locked}}</p>{% else %}<p class="soft-note">Khi thay hoặc khôi phục file, nhân viên cần duyệt lại bản in trước khi gửi xưởng.</p>{% endif %}
+  {% if locked %}<p class="soft-note">{{locked}}</p>{% elif not preview_only %}<p class="soft-note">Khi thay hoặc khôi phục file, nhân viên cần duyệt lại bản in trước khi gửi xưởng.</p>{% endif %}
   {% if item.preview_url %}<a class="quiet-link" href="{{item.preview_url}}" target="_blank" rel="noopener noreferrer">Mở bản xem trước sản phẩm ↗</a>{% endif %}
 </section>

@@ -48,6 +48,14 @@ class Order(Base):
     teeinblue_fulfillment: Mapped[TeeinblueFulfillment | None]=relationship(
         'TeeinblueFulfillment', cascade='all,delete-orphan', lazy='selectin')
 
+class OrderListSource(Base):
+    """Source order timestamp and Shopify product identities used by the order list."""
+    __tablename__ = 'order_list_sources'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    product_ids: Mapped[str] = mapped_column(Text, default='{}')
+
+
 class OrderSales(Base):
     """Reporting facts from the source order, independent of fulfillment edits."""
     __tablename__ = 'order_sales'

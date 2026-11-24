@@ -17,27 +17,7 @@
 {% endif %}
 {% for job in order.jobs %}{% if job.needs_attention %}<div class="warning"><strong>Cần đối soát xưởng {{job.provider}}</strong> · {{job.last_error}}</div>{% endif %}{% endfor %}
 <div class="detail-grid"><div class="main-detail">
-{% if evidence and lines and lines.values()|selectattr('unassigned_files','defined')|list %}
-<section class="panel artwork-section" id="unassigned-artwork">
-  <h2>File Teeinblue chờ ghép với sản phẩm</h2>
-  <p>Đã tìm thấy file của đơn. Cần đối chiếu từng dòng trước khi dùng để in.</p>
-  <div class="artwork-grid">
-    {% for key, line in lines.items() %}
-      {% for file in line.get('unassigned_files',[]) %}
-      <article class="artwork-card">
-        <a class="artwork-canvas" href="{{file.url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở file {{file.key}} của dòng Teeinblue {{key[4:]}}">
-          <img data-artwork-image src="{{file.url}}" alt="File {{file.key}} của dòng Teeinblue {{key[4:]}}" loading="lazy" referrerpolicy="no-referrer">
-          <span class="artwork-error" hidden>Mở file gốc để kiểm tra ảnh ↗</span>
-        </a>
-        <div class="artwork-body"><h4>{{file.key}} · Dòng Teeinblue {{key[4:]}}</h4>
-          <div>{{line.sku or line.title}}</div><span data-artwork-size>Đang đọc kích thước…</span>
-        </div>
-      </article>
-      {% endfor %}
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
+{% include 'unassigned_artwork.html' %}
 <section class="panel"><div class="panel-heading"><div><h2>Sản phẩm & file thiết kế</h2><p>Kiểm tra file xuất từ Teeinblue và các thuộc tính khách cá nhân hóa.</p></div><span class="pill muted">{{order.items|length}} sản phẩm</span></div>
 {% for item in order.items %}<div class="item-card"><div class="item-top"><div class="product-art">✧</div><div class="item-topinfo"><strong>{{item.title}}</strong><small>{{item.sku or 'Chưa có SKU'}} · {{item.variant}} · SL {{item.quantity}} · Chưa xử lý {{item.remaining}}</small></div><span class="pill {{'success' if item.reviewed else 'amber'}}">{{'Đã duyệt file' if item.reviewed else 'Chưa duyệt'}}</span></div>
 {% set route=source_routes.get(item.sku,{}) %}{% set observed=order_sources.get(item.id,'') %}<p><strong>Xưởng gốc từ Teeinblue</strong> · {{(observed or route.get('provider') or 'Chưa xác định')|capitalize}}{% if observed %} · Dòng đơn Teeinblue{% endif %}{% if route %} · Product Base <code>{{route.base}}</code>{% endif %}{% if route.changed or (observed and route and observed!=route.provider) %} · Cần đối soát{% endif %}</p>

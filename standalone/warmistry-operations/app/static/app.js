@@ -29,20 +29,23 @@ document.querySelectorAll('.release-confirm').forEach(form => {
   });
 });
 
-document.querySelectorAll('[data-artwork-image]').forEach(image => {
-  const card = image.closest('.artwork-card');
-  const showSize = () => {
-    const loaded = image.naturalWidth > 0;
-    card.querySelector('[data-artwork-size]').textContent = loaded
-      ? image.naturalWidth + ' × ' + image.naturalHeight + ' px'
-      : 'Chưa đọc được kích thước';
-    image.hidden = !loaded;
-    card.querySelector('.artwork-error').hidden = loaded;
-  };
-  image.addEventListener('load', showSize);
-  image.addEventListener('error', showSize);
-  if (image.complete) showSize();
-});
+function showArtworkSizes(container) {
+  container.querySelectorAll('[data-artwork-image]').forEach(image => {
+    const card = image.closest('.artwork-card');
+    const showSize = () => {
+      const loaded = image.naturalWidth > 0;
+      card.querySelector('[data-artwork-size]').textContent = loaded
+        ? image.naturalWidth + ' × ' + image.naturalHeight + ' px'
+        : 'Chưa đọc được kích thước';
+      image.hidden = !loaded;
+      card.querySelector('.artwork-error').hidden = loaded;
+    };
+    image.addEventListener('load', showSize);
+    image.addEventListener('error', showSize);
+    if (image.complete) showSize();
+  });
+}
+showArtworkSizes(document);
 
 document.querySelectorAll('.artwork-picker').forEach(form => {
   const input = form.querySelector('input[type=file]');
@@ -95,3 +98,85 @@ document.querySelectorAll('[data-copy-tracking]').forEach(button => {
     }
   });
 });
+
+const orderBoard = document.querySelector('.orders-board');
+if (orderBoard) {
+  const dialog = document.querySelector('.order-drawer');
+  const body = dialog.querySelector('[data-drawer-body]');
+  const close = dialog.querySelector('[data-close-drawer]');
+  let request;
+  let opener;
+  const clocks = orderBoard.querySelectorAll('[data-wait-start]');
+  function updateClocks() {
+    const now = Math.floor(Date.now() / 1000);
+    for (const clock of clocks) {
+      const seconds = Math.max(0, now - Number(clock.dataset.waitStart));
+      const minutes = Math.floor(seconds / 60);
+      const hours = Math.floor(minutes / 60);
+      const label = 'Đã chờ ' + (hours ? hours + 'h ' : '') + (minutes % 60) + 'p';
+      if (clock.textContent !== label) clock.textContent = label;
+      const style = 'wait-badge wait-' + (seconds < 900 ? 'green' : seconds <= 1800 ? 'yellow' : 'red');
+      if (clock.className !== style) clock.className = style;
+    }
+  }
+  if (clocks.length) {
+    updateClocks();
+    window.setInterval(updateClocks, 1000);
+  }
+
+  async function openOrder(link) {
+    if (request) request.abort();
+    const current = new AbortController();
+    request = current;
+    opener = link;
+    dialog.querySelector('#drawer-title').textContent = link.textContent;
+    dialog.querySelector('[data-full-order]').href = link.href;
+    body.textContent = 'Đang tải chi tiết…';
+    body.setAttribute('aria-busy', 'true');
+    body.scrollTop = 0;
+    if (!dialog.open) dialog.showModal();
+    close.focus();
+    try {
+      const url = new URL(link.href);
+      url.searchParams.set('preview', 'true');
+      const response = await fetch(url, {signal: current.signal, credentials: 'same-origin'});
+      if (!response.ok || response.redirected) throw new Error('Order unavailable');
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const preview = doc.querySelector('[data-order-preview]');
+      if (!preview) throw new Error('Order unavailable');
+      if (request !== current || !dialog.open) return;
+      body.replaceChildren(preview);
+      showArtworkSizes(body);
+    } catch (error) {
+      if (request === current && !current.signal.aborted) {
+        body.textContent = 'Chưa tải được đơn. Mở trang chi tiết để thử lại.';
+      }
+    } finally {
+      if (request === current) body.removeAttribute('aria-busy');
+    }
+  }
+
+  orderBoard.addEventListener('click', event => {
+    const row = event.target.closest('tr[data-order-row]');
+    if (!row || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || window.getSelection()?.toString() || !dialog.showModal) return;
+    event.preventDefault();
+    openOrder(row.querySelector('[data-order-link]'));
+  });
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    if (request) request.abort();
+    request = null;
+    body.replaceChildren();
+    if (opener) opener.focus({preventScroll: true});
+  });
+  orderBoard.addEventListener('error', event => {
+    const img = event.target;
+    if (img.matches?.('.order-thumb img')) {
+      img.parentElement.textContent = '—';
+    }
+  }, true);
+}

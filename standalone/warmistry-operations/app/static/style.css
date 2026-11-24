@@ -49,3 +49,49 @@
 .bestsellers td:nth-child(2) {overflow-wrap:anywhere}
 @media (max-width:800px) {.sales-cards {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px) {.sales-card .stat-icon {display:none}.sales-value b {display:block; margin-left:0}}
+
+/* The toolbar stays outside the list's scrollport so wrapping filters do not cover any rows. */
+.orders-board {display:flex; flex-direction:column; max-height:calc(100dvh - 5rem); overflow:hidden}
+.orders-tools {background:white; flex:none; gap:12px; padding:12px 16px; position:sticky; top:0; z-index:3}
+.orders-tools .tabs {gap:3px}
+.orders-tools .tabs a {white-space:nowrap; padding:6px 8px}
+.tab-count {font-variant-numeric:tabular-nums}
+.order-filters {display:flex; align-items:center; flex-wrap:wrap; gap:6px}
+.order-filters input,.order-filters select {width:auto; padding:6px 8px; font-size:12px}
+.order-filters input {max-width:14rem}
+.orders-scroll {min-height:0; overflow:auto}
+.orders-scroll table {border-collapse:separate; border-spacing:0; min-width:850px}
+.orders-scroll thead th {position:sticky; top:0; z-index:2; background:#f8fafc; box-shadow:inset 0 -1px var(--border)}
+.orders-scroll td,.orders-scroll th {padding:9px 11px}
+.orders-scroll tr[data-order-row] {cursor:pointer}
+.orders-scroll tr[data-order-row]:is(:hover,:focus-within) {background:#faf5f5}
+.orders-board .tablefooter {flex:none}
+.orders-scroll .amount {white-space:nowrap; text-align:right}
+.order-thumb {width:46px; height:46px; display:grid; place-items:center; background:#f6f3f2; border-radius:6px; overflow:hidden}
+.order-thumb img {width:100%; height:100%; object-fit:contain}
+.wait-badge,.extra-items {display:inline-block; white-space:nowrap; border-radius:6px; padding:3px 7px; font-size:11px; font-weight:650; font-variant-numeric:tabular-nums}
+.wait-green {color:#16613c; background:#e5f4eb}
+.wait-yellow {color:#785100; background:#fff2c5}
+.wait-red {color:#942f38; background:#fbe5e8}
+.queue-ended {color:var(--muted)}
+.extra-items,.note-icon {color:var(--plum); background:#f6edef}
+.note-icon {border-radius:4px; padding:0 3px}
+.order-drawer {position:fixed; inset:0 0 0 auto; margin:0; padding:0; width:min(580px,100%); max-width:100%; height:100dvh; max-height:100dvh; border:0; border-left:1px solid var(--border); color:var(--ink); box-shadow:-8px 0 32px #15203820}
+.order-drawer[open] {display:flex; flex-direction:column}
+.order-drawer::backdrop {background:#18223866}
+body:has(.order-drawer[open]) {overflow:hidden}
+.order-drawer>header,.order-drawer>footer {display:flex; align-items:center; justify-content:space-between; flex:none; padding:14px 20px; border-bottom:1px solid var(--border); background:#fff}
+.order-drawer h2,.drawer-section h3 {margin:0}
+.order-drawer>footer {border-top:1px solid var(--border); border-bottom:0; justify-content:flex-end; margin:0}
+.drawer-body {overflow:auto; padding:16px 20px; min-height:0; flex:1}
+.drawer-status {display:flex; justify-content:space-between; align-items:center}
+.drawer-section {margin-top:16px; border-top:1px solid var(--border); padding:14px 0; overflow-wrap:anywhere}
+.drawer-section .artwork-section {margin-top:12px}
+.drawer-section .customer-note {padding:8px 12px; border-left:2px solid var(--gold); white-space:pre-wrap}
+@media(max-width:700px) {
+  .orders-board {max-height:85dvh}
+  .orders-tools {padding:8px; gap:6px}
+  .order-filters input,.order-filters select {max-width:100%; min-width:0}
+  .orders-tools .tabs a {padding:4px 5px}
+  .order-filters select {max-width:43%}
+}

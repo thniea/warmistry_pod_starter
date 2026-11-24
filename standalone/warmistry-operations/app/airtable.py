@@ -27,6 +27,7 @@ ALIASES = {
    'id':['Order ID','Shopify Order ID','Order Id'],
    'number':['Order Number','Order #','Order Name','Order No'],
    'date':['Order Date','Created At','Created Time'],
+   'created':['Created At'],
    'updated':['Last Modified','Last Modified Time','Updated At','Updated Time'],
    'name':['Customer Name','Shipping Name','Customer Full Name'],
    'email':['Customer Email','Email'], 'phone':['Customer Phone','Phone'],
@@ -349,7 +350,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         try:date=datetime.fromisoformat(str(date).replace('Z','+00:00')).isoformat()
         except (TypeError,ValueError):date=datetime.now(timezone.utc).isoformat()
         normalized.append({'id':oid,'name':_str(f,om,'number') or source_id or row['id'],
-            'createdAt':_str(f,om,'date'), 'updatedAt':date,
+            'createdAt':_str(f,om,'date'), 'source_created_at':_str(f,om,'created'), 'updatedAt':date,
             'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
             'customer':{'id':cid,'displayName':name or 'Khách hàng',
               'defaultEmailAddress':{'emailAddress':email},'defaultPhoneNumber':{'phoneNumber':phone}},

@@ -21,9 +21,10 @@ from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .tracking import usps_label
+from .order_list import listing
 from .dashboard_sales import dashboard_sales
 from .models import OrderSales
-from .operations_queue import needs_attention, queue_counts, review_lines
+from .operations_queue import queue_counts
 from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 from .source_routing import (REPORT, directory, get_routes, source_for,
@@ -186,29 +187,24 @@ def dashboard(request:Request,period:str='month',u:User=Depends(require_user),db
                   {'sales': report, 'queue': queue_counts(db), 'orders': latest}, u)
 
 @app.get('/orders',response_class=HTMLResponse)
-def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends(require_user),db:Session=Depends(get_db)):
-    page=max(1,min(10000,page))
-    s=select(Order)
-    if q.strip():s=s.where((Order.name.ilike('%'+q[:100]+'%'))|(Order.customer_name.ilike('%'+q[:100]+'%'))|(Order.customer_email.ilike('%'+q[:100]+'%')))
-    if status in ('needs_review','missing_mapping','missing_files'):
-        s=s.where(Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines(status)))))
-    elif status=='released':s=s.where(Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial','shipped','delivered','cancelled','attention'])) |
-        Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sent','partially_sent','partial','fulfilled'])))
-    elif status=='attention':s=s.where(needs_attention())
-    count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
-    records=db.scalars(s.order_by(Order.created_at.desc()).offset((page-1)*50).limit(50)).all()
-    return render(request,'orders.html',{'orders':records,'q':q,'status':status,'page':page,'count':count},u)
+def orders_page(request:Request, q:str='', status:str='', page:int=1, provider:str='', stage:str='',
+                u:User=Depends(require_user), db:Session=Depends(get_db)):
+    return render(request, 'orders.html', listing(db, q, status, provider, stage, page), u)
 
 @app.get('/orders/{order_id}',response_class=HTMLResponse)
-def order_page(order_id:int,request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(require_user),db:Session=Depends(get_db)):
     o=db.get(Order,order_id)
     if not o:raise HTTPException(status_code=404)
-    activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     skus=[i.sku for i in o.items if i.sku]
     mappings={row.shopify_sku:row for row in db.scalars(select(DirectSku).where(DirectSku.shopify_sku.in_(skus)))}
     drafts={sku:row for sku,row in mappings.items() if not row.confirmed}
-    routes={sku:source_for(get_routes(db),sku) or {} for sku in skus}
+    directory_routes = get_routes(db)
+    routes={sku:source_for(directory_routes,sku) or {} for sku in skus}
     galleries={item.id:design_cards(item,routes.get(item.sku),mappings.get(item.sku)) for item in o.items}
+    if preview:
+        return render(request, 'order_drawer.html', {'order': o, 'galleries': galleries,
+                          'order_sources': observed_providers(o), 'edit_lock': edit_lock, 'preview_only': True}, u)
+    activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,

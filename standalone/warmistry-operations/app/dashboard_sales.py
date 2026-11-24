@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
-from .models import Item, Job, Order, OrderSales, State, TeeinblueFulfillment
+from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import needs_attention, review_lines
 
 SHOP_TIME = ZoneInfo('America/Los_Angeles')
@@ -50,8 +50,27 @@ def record_sale(db, order, raw, items):
     except InvalidOperation:
         sale.amount = None
 
+    source = db.get(OrderListSource, order.id)
+    if source is None:
+        source = OrderListSource(order_id=order.id)
+        db.add(source)
+    for value in (raw.get('createdAt'), raw.get('created_at'), raw.get('source_created_at')):
+        if value and len(str(value)) > 10:
+            try:
+                stamp = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+            except ValueError:
+                continue
+            if stamp.tzinfo and (not day or stamp.astimezone(SHOP_TIME).date() == day):
+                source.placed_at = stamp.astimezone(timezone.utc)
+                break
     if items is None:
         return
+    ids = json.loads(source.product_ids or '{}')
+    for line in items:
+        pid = product_id(line.get('product_id') or (line.get('product') or {}).get('id'))
+        if pid and line.get('id'):
+            ids[str(line['id'])] = pid
+    source.product_ids = json.dumps(ids)
     status = str(raw.get('source_financial_status') or order.payment).lower().replace(' ', '_')
     sold = []
     if not order.cancelled and not raw.get('test') and status in ('paid', 'fullypaid', 'partially_refunded', 'partiallyrefunded'):
@@ -68,16 +87,18 @@ def refresh_catalog(db, http):
     """Publish only a complete catalog. On failure the worker keeps the last good copy."""
     row = db.get(State, CATALOG)
     now = datetime.now(timezone.utc)
-    if row and now - datetime.fromisoformat(json.loads(row.value)['updated']) < timedelta(hours=6):
+    cached = json.loads(row.value) if row else {}
+    if 'images' in cached and now - datetime.fromisoformat(cached['updated']) < timedelta(hours=6):
         return
     query = """query Products($after: String) {
       products(first: 100, after: $after) {
-        nodes { id title handle onlineStoreUrl }
+        nodes { id title handle onlineStoreUrl featuredImage { url(transform: {maxWidth: 120, maxHeight: 120}) } }
         pageInfo { hasNextPage endCursor }
       }
     }"""
     cursor = None
     products = {}
+    images = {}
     while True:
         response = http.post('https://warmistry.com/api/2026-10/graphql.json',
                              json={'query': query, 'variables': {'after': cursor}})
@@ -91,13 +112,16 @@ def refresh_catalog(db, http):
             handle = node['handle']
             if pid and re.fullmatch(r'[\w%-]+', handle) and node.get('onlineStoreUrl'):
                 products[pid] = [node['title'], handle]
+                image = (node.get('featuredImage') or {}).get('url')
+                if image and image.startswith('https://'):
+                    images[pid] = image
         if not page['pageInfo']['hasNextPage']:
             break
         next_cursor = page['pageInfo']['endCursor']
         if not next_cursor or next_cursor == cursor:
             raise ValueError('Incomplete storefront catalog')
         cursor = next_cursor
-    value = json.dumps({'updated': now.isoformat(), 'products': products}, ensure_ascii=False)
+    value = json.dumps({'updated': now.isoformat(), 'products': products, 'images': images}, ensure_ascii=False)
     if row:
         row.value = value
     else:
