@@ -1,0 +1,177 @@
+"""Dashboard sales by the Warmistry shop's business date and storefront product."""
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+import json
+import re
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+
+from .models import Item, Job, Order, OrderSales, State, TeeinblueFulfillment
+from .operations_queue import needs_attention, review_lines
+
+SHOP_TIME = ZoneInfo('America/Los_Angeles')
+PERIODS = {'month': 'Tháng này', 'last_month': 'Tháng trước', 'today': 'Hôm nay',
+           'yesterday': 'Hôm qua', 'week': '7 ngày qua', '30days': '30 ngày qua', 'all': 'Toàn bộ'}
+CATALOG = 'sales_storefront_catalog'
+
+
+def shop_date(value):
+    if not value:
+        return None
+    try:
+        if isinstance(value, str) and len(value) == 10:
+            return date.fromisoformat(value)
+        stamp = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        return (stamp.astimezone(SHOP_TIME) if stamp.tzinfo else stamp).date()
+    except ValueError:
+        return None
+
+
+def product_id(value):
+    match = re.fullmatch(r'(?:gid://shopify/Product/)?([1-9][0-9]*)', str(value or '').strip())
+    return match[1] if match else ''
+
+
+def record_sale(db, order, raw, items):
+    sale = db.get(OrderSales, order.id)
+    if sale is None:
+        sale = OrderSales(order_id=order.id)
+        db.add(sale)
+    day = shop_date(raw.get('createdAt') or raw.get('created_at'))
+    if day:
+        sale.sale_day = day
+    money = (raw.get('currentTotalPriceSet') or {}).get('shopMoney') or {}
+    amount = raw.get('sales_amount', money.get('amount', raw.get('total_price')))
+    try:
+        value = Decimal(str(amount))
+        sale.amount = value if value.is_finite() and abs(value) < 10**18 else None
+    except InvalidOperation:
+        sale.amount = None
+
+    if items is None:
+        return
+    status = str(raw.get('source_financial_status') or order.payment).lower().replace(' ', '_')
+    sold = []
+    if not order.cancelled and not raw.get('test') and status in ('paid', 'fullypaid', 'partially_refunded', 'partiallyrefunded'):
+        for line in items:
+            qty = int(line.get('currentQuantity', line.get('current_quantity', line.get('quantity', 0))))
+            if qty > 0:
+                pid = product_id(line.get('product_id') or (line.get('product') or {}).get('id'))
+                sold.append([pid, (line.get('title') or line.get('name') or '').strip(),
+                             str(line.get('sku') or ''), qty])
+    sale.sold_items = json.dumps(sold, ensure_ascii=False)
+
+
+def refresh_catalog(db, http):
+    """Publish only a complete catalog. On failure the worker keeps the last good copy."""
+    row = db.get(State, CATALOG)
+    now = datetime.now(timezone.utc)
+    if row and now - datetime.fromisoformat(json.loads(row.value)['updated']) < timedelta(hours=6):
+        return
+    query = """query Products($after: String) {
+      products(first: 100, after: $after) {
+        nodes { id title handle onlineStoreUrl }
+        pageInfo { hasNextPage endCursor }
+      }
+    }"""
+    cursor = None
+    products = {}
+    while True:
+        response = http.post('https://warmistry.com/api/2026-10/graphql.json',
+                             json={'query': query, 'variables': {'after': cursor}})
+        response.raise_for_status()
+        result = response.json()
+        if result.get('errors'):
+            raise ValueError('Storefront catalog query failed')
+        page = result['data']['products']
+        for node in page['nodes']:
+            pid = product_id(node['id'])
+            handle = node['handle']
+            if pid and re.fullmatch(r'[\w%-]+', handle) and node.get('onlineStoreUrl'):
+                products[pid] = [node['title'], handle]
+        if not page['pageInfo']['hasNextPage']:
+            break
+        next_cursor = page['pageInfo']['endCursor']
+        if not next_cursor or next_cursor == cursor:
+            raise ValueError('Incomplete storefront catalog')
+        cursor = next_cursor
+    value = json.dumps({'updated': now.isoformat(), 'products': products}, ensure_ascii=False)
+    if row:
+        row.value = value
+    else:
+        db.add(State(key=CATALOG, value=value))
+
+
+def date_range(period, today):
+    tomorrow = today + timedelta(days=1)
+    month = today.replace(day=1)
+    if period == 'last_month':
+        return (month - timedelta(days=1)).replace(day=1), month
+    if period == 'all':
+        return None, None
+    if period == 'yesterday':
+        return today - timedelta(days=1), today
+    start = {'today': today, 'week': today - timedelta(days=6),
+             '30days': today - timedelta(days=29), 'month': month}
+    return start.get(period, month), tomorrow
+
+
+def order_totals(db, condition=None):
+    query = (select(Order.currency, func.count(Order.id), func.count(OrderSales.amount),
+                    func.sum(OrderSales.amount)).outerjoin(OrderSales, OrderSales.order_id == Order.id)
+             .group_by(Order.currency).order_by(Order.currency))
+    if condition is not None:
+        query = query.where(condition)
+    count = missing = 0
+    amounts = []
+    for currency, orders, priced, total in db.execute(query):
+        count += orders
+        missing += orders - priced
+        if total is not None:
+            amounts.append(f'{total:,.2f} {currency}')
+    return {'count': count, 'value': ' · '.join(amounts) if amounts else ('—' if count else '0.00 USD'),
+            'missing': missing}
+
+
+def top_products(db, period, today):
+    row = db.get(State, CATALOG)
+    catalog = json.loads(row.value)['products'] if row else {}
+    by_title = defaultdict(set)
+    for pid, (title, _) in catalog.items():
+        by_title[title.strip().casefold()].add(pid)
+    query = select(OrderSales.sold_items).where(OrderSales.sold_items != '[]')
+    start, end = date_range(period, today)
+    if start:
+        query = query.where(OrderSales.sale_day >= start, OrderSales.sale_day < end)
+    counts = Counter()
+    titles = {}
+    for entries in db.scalars(query):
+        for pid, title, sku, qty in json.loads(entries):
+            ids = by_title.get(title.casefold(), set())
+            if not pid and len(ids) == 1:
+                pid = next(iter(ids))
+            campaign = re.fullmatch(r'4nv_(\d+)_(\d+)', sku)
+            key = pid or ('campaign:' + campaign[1] if campaign else 'title:' + (title.casefold() or sku))
+            counts[key] += qty
+            titles[key] = catalog[key][0] if key in catalog else title or sku
+    return [{'title': titles[k], 'units': counts[k],
+             'url': 'https://warmistry.com/products/' + catalog[k][1] if k in catalog else ''}
+            for k in sorted(counts, key=lambda k: (-counts[k], titles[k].casefold(), k))[:10]]
+
+
+def dashboard_sales(db, period='month', today=None):
+    today = today or datetime.now(SHOP_TIME).date()
+    active = (Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial'])) |
+              Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(
+                  ['sending','partially_sending','sent','partially_sent','partial'])))
+    reviews = Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines())))
+    filters = {'total': None, 'today': OrderSales.sale_day == today,
+               'yesterday': OrderSales.sale_day == today - timedelta(days=1),
+               'review': reviews, 'active': active, 'attention': needs_attention()}
+    totals = {name: order_totals(db, condition) for name, condition in filters.items()}
+    undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales).where(OrderSales.sale_day.is_(None)))
+    period = period if period in PERIODS else 'month'
+    return {'cards': totals, 'products': top_products(db, period, today), 'period': period,
+            'periods': PERIODS, 'undated': undated, 'today': today, 'yesterday': today - timedelta(days=1)}

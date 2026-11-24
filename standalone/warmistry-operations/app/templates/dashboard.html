@@ -1,7 +1,46 @@
 {% extends 'base.html' %}{% block title %}Tổng quan · Warmistry{% endblock %}{% block breadcrumb %}Tổng quan{% endblock %}
 {% block content %}<div class="pageheading"><div><div class="overline">WORKSPACE / OVERVIEW</div><h1>Tổng quan vận hành</h1><p>Theo dõi đơn từ {{'Airtable' if config.order_source=='airtable' else 'Shopify'}}, kiểm tra thiết kế và quá trình sản xuất.</p></div><div class="actions"><a class="btn outline" href="/integrations">⚙ Kết nối</a><a class="btn primary" href="/orders">Xem tất cả đơn →</a></div></div>
-<div class="stats"><div class="stat"><span>Tổng đơn hàng</span><strong>{{stats.orders}}</strong><small>Đã lưu trong hệ thống</small><div class="stat-icon plum">▦</div></div><div class="stat"><span>Cần duyệt file</span><strong>{{stats.review}}</strong><small><a href="/orders?status=needs_review">{{stats.queue.orders}} đơn · Xem hàng chờ →</a></small><div class="stat-icon gold">☑</div></div><div class="stat"><span>Đang xử lý tại xưởng</span><strong>{{stats.active}}</strong><small>Đã gửi · Đang sản xuất</small><div class="stat-icon blue">⚒</div></div><div class="stat"><span>Cần đối soát</span><strong>{{stats.attention}}</strong><small><a href="/orders?status=attention">Xem đơn cần đối soát →</a></small><div class="stat-icon red">!</div></div></div>
-{% if stats.review %}<p>Trong {{stats.review}} dòng chờ duyệt file, {{stats.queue.mapped}} dòng đã khớp mapping xưởng được duyệt. <a href="/orders?status=missing_mapping">{{stats.review - stats.queue.mapped}} dòng còn thiếu mapping</a> · <a href="/orders?status=missing_files">{{stats.queue.missing_files}} dòng chưa có file in</a>.</p>{% endif %}
-<div class="dashgrid"><section class="panel"><div class="panel-heading"><div><h2>Đơn hàng gần đây</h2><p>Chi tiết file, xưởng và trạng thái</p></div><a href="/orders" class="quiet-link">Xem tất cả →</a></div><div class="table-wrap"><table><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Thời gian</th><th>Trạng thái</th></tr></thead><tbody>{% for o in orders %}<tr><td><a class="row-link" href="/orders/{{o.id}}">{{o.name}}</a></td><td>{{o.customer_name}}</td><td>{{o.created_at.strftime('%d/%m/%Y') if o.created_at else ''}}</td><td>{% include 'order_status.html' %}</td></tr>{% else %}<tr><td colspan="4" class="emptyrow">Chưa có đơn hàng. Vào Kết nối API để cấu hình nguồn dữ liệu.</td></tr>{% endfor %}</tbody></table></div></section>
-<section class="panel activity-small"><div class="panel-heading"><div><h2>Hoạt động mới</h2><p>Nhật ký cập nhật hệ thống</p></div><a class="quiet-link" href="/activity">Xem hết →</a></div><div class="feed">{% for a in activity %}<div class="feed-entry"><div class="feed-dot"></div><div><strong>{{a.event}}</strong><p>{{a.detail}}</p><small>{{a.created_at.strftime('%d/%m %H:%M') if a.created_at else ''}}</small></div></div>{% else %}<div class="emptyrow">Chưa có hoạt động.</div>{% endfor %}</div></section></div>
+{% set metrics = [
+  ('total', 'Tổng đơn hàng', 'plum', '▦'),
+  ('today', 'Đơn hôm nay', 'plum', '▦'),
+  ('yesterday', 'Đơn hôm qua', 'plum', '▦'),
+  ('review', 'Cần duyệt file', 'gold', '☑'),
+  ('active', 'Đang xử lý tại xưởng', 'blue', '⚒'),
+  ('attention', 'Cần đối soát', 'red', '!')
+] %}
+<div class="stats sales-cards">
+  {% for key, label, color, icon in metrics %}
+  {% set card = sales.cards[key] %}
+  <section class="stat sales-card" aria-label="{{label}}">
+    <span>{{label}}</span><strong>{{card.count}} <em>đơn</em></strong>
+    <div class="sales-value">Tổng giá trị <b>{{card.value}}</b></div>
+    {% if card.missing %}<small>{{card.missing}} đơn chờ giá trị</small>{% endif %}
+    {% if key in ('today','yesterday') %}<small>{{sales[key].strftime('%d/%m/%Y')}} · Giờ Los Angeles</small>
+    {% elif key == 'review' %}<small><a href="/orders?status=needs_review">{{queue.lines}} dòng chờ duyệt →</a></small>
+    {% elif key == 'attention' %}<small><a href="/orders?status=attention">Xem đơn cần đối soát →</a></small>{% endif %}
+    <div aria-hidden="true" class="stat-icon {{color}}">{{icon}}</div>
+  </section>
+  {% endfor %}
+</div>
+{% if sales.undated %}<p class="soft-note">{{sales.undated}} đơn đang thiếu ngày đặt và chưa được tính vào các kỳ theo ngày.</p>{% endif %}
+{% if queue.lines %}<p>Trong {{queue.lines}} dòng chờ duyệt file, {{queue.mapped}} dòng đã khớp mapping xưởng được duyệt. <a href="/orders?status=missing_mapping">{{queue.lines - queue.mapped}} dòng còn thiếu mapping</a> · <a href="/orders?status=missing_files">{{queue.missing_files}} dòng chưa có file in</a>.</p>{% endif %}
+<div class="dashgrid"><section class="panel"><div class="panel-heading"><div><h2>Đơn hàng gần đây</h2><p>Chi tiết file, xưởng và trạng thái</p></div><a href="/orders" class="quiet-link">Xem tất cả →</a></div><div class="table-wrap"><table><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Thời gian</th><th>Trạng thái</th></tr></thead><tbody>{% for o, sale_day in orders %}<tr><td><a class="row-link" href="/orders/{{o.id}}">{{o.name}}</a></td><td>{{o.customer_name}}</td><td>{{sale_day.strftime('%d/%m/%Y') if sale_day else '—'}}</td><td>{% include 'order_status.html' %}</td></tr>{% else %}<tr><td colspan="4" class="emptyrow">Chưa có đơn hàng. Vào Kết nối API để cấu hình nguồn dữ liệu.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel bestsellers" id="ban-chay">
+  <div class="panel-heading">
+    <div><h2>Top 10 sản phẩm bán chạy</h2><p>Số lượng trong đơn đã thanh toán · Giờ Los Angeles</p></div>
+    <form action="/#ban-chay" method="get" class="sales-filter">
+      <select name="period" aria-label="Khoảng thời gian bán chạy">
+        {% for value, label in sales.periods.items() %}<option value="{{value}}" {% if value == sales.period %}selected{% endif %}>{{label}}</option>{% endfor %}
+      </select>
+      <button class="btn outline small">Lọc</button>
+    </form>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Hạng</th><th scope="col">Sản phẩm</th><th scope="col" class="units">Đã bán</th></tr></thead>
+    <tbody>{% for product in sales.products %}
+      <tr><td>{{loop.index}}</td><td>{% if product.url %}<a class="row-link" href="{{product.url}}" target="_blank" rel="noopener noreferrer">{{product.title}} ↗</a>
+      {% else %}{{product.title}}<small>Chưa có liên kết cửa hàng</small>{% endif %}</td><td class="units">{{product.units}}</td></tr>
+    {% else %}<tr><td colspan="3" class="emptyrow">Chưa ghi nhận sản phẩm bán ra trong kỳ này.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section></div>
 {% endblock %}

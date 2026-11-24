@@ -21,6 +21,8 @@ from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .tracking import usps_label
+from .dashboard_sales import dashboard_sales
+from .models import OrderSales
 from .operations_queue import needs_attention, queue_counts, review_lines
 from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
@@ -175,17 +177,13 @@ def logout(request:Request,_=Depends(guard)):
     request.session.clear();return redirect('/login')
 
 @app.get('/',response_class=HTMLResponse)
-def dashboard(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
-    orders=db.scalar(select(func.count()).select_from(Order)) or 0
-    customers=db.scalar(select(func.count()).select_from(Customer)) or 0
-    queue=queue_counts(db)
-    in_progress=db.scalar(select(func.count()).select_from(Order).where(
-        Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial'])) |
-        Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(['sending','partially_sending','sent','partially_sent','partial'])))) or 0
-    attention=db.scalar(select(func.count()).select_from(Order).where(needs_attention())) or 0
-    latest=db.scalars(select(Order).order_by(Order.created_at.desc()).limit(10)).all()
-    activity=db.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(12)).all()
-    return render(request,'dashboard.html',{'stats':{'orders':orders,'customers':customers,'review':queue.lines,'queue':queue,'active':in_progress,'attention':attention},'orders':latest,'activity':activity},u)
+def dashboard(request:Request,period:str='month',u:User=Depends(require_user),db:Session=Depends(get_db)):
+    report = dashboard_sales(db, period)
+    latest = db.execute(select(Order, OrderSales.sale_day).outerjoin(OrderSales)
+                        .order_by(OrderSales.sale_day.desc().nullslast(),
+                                  Order.created_at.desc(), Order.id.desc()).limit(10)).all()
+    return render(request, 'dashboard.html',
+                  {'sales': report, 'queue': queue_counts(db), 'orders': latest}, u)
 
 @app.get('/orders',response_class=HTMLResponse)
 def orders_page(request:Request,q:str='',status:str='',page:int=1,u:User=Depends(require_user),db:Session=Depends(get_db)):

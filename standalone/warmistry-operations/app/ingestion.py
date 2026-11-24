@@ -162,6 +162,8 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
         for old in db.scalars(select(Item).where(Item.order_id==existing.id)).all():
             if old.shopify_id not in seen and old.shopify_id:
                 old.remaining=0;old.reviewed=False;material_change=True
+    from .dashboard_sales import record_sale
+    record_sale(db, existing, raw, raw_items)
     if existing.cancelled:material_change=True
     if material_change:
         for job in db.scalars(select(Job).where(Job.order_id==existing.id)).all():

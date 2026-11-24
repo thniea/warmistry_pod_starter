@@ -1,6 +1,7 @@
 from __future__ import annotations
-from datetime import datetime, timezone
-from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Text, UniqueConstraint, Index
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from sqlalchemy import Date, Numeric, String, Integer, Boolean, DateTime, ForeignKey, Text, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
@@ -46,6 +47,15 @@ class Order(Base):
     jobs: Mapped[list[Job]]=relationship('Job',back_populates='order',cascade='all,delete-orphan',order_by='Job.id')
     teeinblue_fulfillment: Mapped[TeeinblueFulfillment | None]=relationship(
         'TeeinblueFulfillment', cascade='all,delete-orphan', lazy='selectin')
+
+class OrderSales(Base):
+    """Reporting facts from the source order, independent of fulfillment edits."""
+    __tablename__ = 'order_sales'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    sale_day: Mapped[date | None] = mapped_column(Date, index=True)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
+    sold_items: Mapped[str] = mapped_column(Text, default='[]')
+
 
 class TeeinblueFulfillment(Base):
     """Observed supplier activity for an order, separate from Warmistry dispatch jobs."""

@@ -35,3 +35,17 @@
 .usps-details button {margin:4px 0}
 .usps-details button[hidden] {display:none}
 .usps-details a {display:block; color:var(--plum); text-decoration:underline; margin-top:4px}
+
+.sales-cards {grid-template-columns:repeat(3,minmax(0,1fr))}
+.sales-card strong em {font-size:.43em; font-style:normal; font-weight:500; color:var(--muted)}
+.sales-value {font-size:13px; color:var(--ink); margin:2px 0 4px}
+.sales-value b {font-variant-numeric:tabular-nums; margin-left:3px}
+.sales-card small a {color:var(--plum)}
+.bestsellers .panel-heading {flex-wrap:wrap; gap:10px}
+.sales-filter {display:flex; align-items:center; gap:6px}
+.sales-filter select {width:auto; padding:6px 8px}
+.bestsellers .units {text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
+.bestsellers th:first-child,.bestsellers td:first-child {width:1%; padding-right:4px}
+.bestsellers td:nth-child(2) {overflow-wrap:anywhere}
+@media (max-width:800px) {.sales-cards {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px) {.sales-card .stat-icon {display:none}.sales-value b {display:block; margin-left:0}}

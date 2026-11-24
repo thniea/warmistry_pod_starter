@@ -1,6 +1,8 @@
 """Scheduled read-only synchronizer. NEVER creates production orders."""
 import json,logging,os
+import httpx
 from collections import Counter
+from .dashboard_sales import refresh_catalog
 from datetime import datetime,timezone
 from .db import initialize
 from .shopify import sync_orders
@@ -102,6 +104,11 @@ def main():
     logging.getLogger('httpx').setLevel(logging.WARNING)
     initialize()
     data={'imported':0,'tracking':{},'errors':[]}
+    try:
+        with SessionLocal.begin() as db, httpx.Client(timeout=12) as http:
+            refresh_catalog(db, http)
+    except Exception as exc:
+        data['errors'].append('storefront_catalog:' + type(exc).__name__)
     if settings.order_source == 'airtable':
         try:
             result=sync_airtable(max_pages=100)

@@ -58,6 +58,7 @@ ALIASES = {
    'preview':['Image Preview','Preview URL','Preview Image','Preview','Mockup URL'],
    'personalization':['Personalization','Customization','Custom Attributes','Properties','Options'],
    'provider':['Supplier','Fulfillment Provider','Provider','Print Provider','Factory','Print Factory','Xưởng'],
+   'shopify_product':['Product ID','Shopify Product ID'],
    'product_link':['Product','Product Link','Product Base','Product Management','[Sync] Product Management']},
  'products':{
    'sku':['SKU','Product SKU','Variant SKU'],
@@ -320,6 +321,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
                 prop['customization_uuid'] = uid
             properties.append(prop)
         grouped[oid].append({'id':line_id,'title':_str(f,im,'title') or _str(f,im,'sku') or 'Unknown item',
+            'product_id':_str(f,im,'shopify_product'),
             'sku':_str(f,im,'sku'),'variantTitle':_str(f,im,'variant'),
             'currentQuantity':quantity,'unfulfilledQuantity':remaining,'customAttributes':properties})
     if items and not any(grouped.values()):
@@ -347,7 +349,9 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         try:date=datetime.fromisoformat(str(date).replace('Z','+00:00')).isoformat()
         except (TypeError,ValueError):date=datetime.now(timezone.utc).isoformat()
         normalized.append({'id':oid,'name':_str(f,om,'number') or source_id or row['id'],
-            'updatedAt':date,'customer':{'id':cid,'displayName':name or 'Khách hàng',
+            'createdAt':_str(f,om,'date'), 'updatedAt':date,
+            'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
+            'customer':{'id':cid,'displayName':name or 'Khách hàng',
               'defaultEmailAddress':{'emailAddress':email},'defaultPhoneNumber':{'phoneNumber':phone}},
             'shippingAddress':address,'displayFinancialStatus':_paid(_str(f,om,'payment')),
             'displayFulfillmentStatus':_str(f,om,'fulfillment') or 'UNFULFILLED',
