@@ -109,6 +109,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
          and not all(new_shipping.get(k) for k in required_shipping))
     existing.customer_id=customer.id if customer else None
     existing.customer_name=name or existing.customer_name or 'Khách hàng';existing.customer_email=em or existing.customer_email or ''
+    previous_payment = existing.payment
     existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
     existing.fulfillment=str(raw.get('displayFulfillmentStatus') or raw.get('fulfillment_status') or 'UNFULFILLED').upper()
     existing.amount=str(amount);existing.currency=currency
@@ -164,6 +165,8 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
                 old.remaining=0;old.reviewed=False;material_change=True
     from .dashboard_sales import record_sale
     record_sale(db, existing, raw, raw_items)
+    from .customer_payments import capture_payment
+    capture_payment(db, existing, raw, source, previous_payment)
     if existing.cancelled:material_change=True
     if material_change:
         for job in db.scalars(select(Job).where(Job.order_id==existing.id)).all():

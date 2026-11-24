@@ -21,6 +21,7 @@ from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .tracking import drawer_shipments, usps_label
+from . import customer_workspace
 from .order_list import drawer_context, listing, variant_chips
 from .artwork_download import attachment, download_key, find_source, stream_original
 from .dashboard_sales import dashboard_sales
@@ -385,21 +386,28 @@ def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=For
     except Exception as e:return redirect(f'/orders/{job.order_id}',str(e)[:180])
 
 @app.get('/customers',response_class=HTMLResponse)
-def customers(request:Request,q:str='',page:int=1,u:User=Depends(require_user),db:Session=Depends(get_db)):
-    page=max(1,page);s=select(Customer)
-    if q:s=s.where((Customer.name.ilike('%'+q[:100]+'%'))|(Customer.email.ilike('%'+q[:100]+'%')))
-    rows=db.scalars(s.order_by(Customer.created_at.desc()).offset((page-1)*100).limit(100)).all()
-    count=db.scalar(select(func.count()).select_from(s.subquery())) or 0
-    return render(request,'customers.html',{'customers':rows,'q':q,'page':page,'count':count},u)
+def customers(request:Request,q:str='',page:int=1,size:int=25,sort:str='recent',group:str='',
+              processing:bool=False,complaint:bool=False,start:str='',end:str='',
+              u:User=Depends(require_user),db:Session=Depends(get_db)):
+    context = customer_workspace.directory(db,q,group,processing,complaint,start,end,sort,size,page)
+    return render(request,'customers.html',context,u)
+
 
 @app.get('/customers/{customer_id}',response_class=HTMLResponse)
 def customer_profile(customer_id:int,request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
     customer = db.get(Customer, customer_id)
     if not customer:
         raise HTTPException(404)
-    orders = db.scalars(select(Order).where(Order.customer_id == customer_id)
-                        .order_by(Order.created_at.desc(), Order.id.desc()).limit(50)).all()
-    return render(request, 'customer_profile.html', {'customer': customer, 'orders': orders}, u)
+    return render(request, 'customer_profile.html', customer_workspace.profile(db,customer), u)
+
+
+@app.post('/customers/{customer_id}/entries')
+def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=Form(...),
+                   order_id:int|None=Form(None),resolves_id:int|None=Form(None),request_id:str=Form(...),
+                   csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+    guard(request,csrf)
+    customer_workspace.save_entry(db,customer_id,u,kind,body,order_id,resolves_id,request_id)
+    return redirect(f'/customers/{customer_id}','Đã lưu vào hồ sơ khách hàng.')
 
 
 @app.get('/mappings',response_class=HTMLResponse)

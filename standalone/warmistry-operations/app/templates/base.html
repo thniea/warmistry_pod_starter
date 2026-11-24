@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Warmistry Operations{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=drawer-artwork"></head>
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Warmistry Operations{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=customer-profiles"></head>
 <body>{% if user %}
 <div class="layout"><aside class="sidebar"><a class="brand" href="/"><span class="brand-icon">W</span><span><strong>Warmistry</strong><small>OPERATIONS</small></span></a><div class="nav-heading">QUẢN LÝ CỬA HÀNG</div>
 <nav><a class="{% if request.url.path=='/' %}active{% endif %}" href="/"><span>▦</span> Tổng quan</a><a class="{% if request.url.path.startswith('/orders') %}active{% endif %}" href="/orders"><span>◫</span> Đơn hàng</a><a class="{% if request.url.path.startswith('/customers') %}active{% endif %}" href="/customers"><span>♙</span> Khách hàng</a><a class="{% if request.url.path.startswith('/mappings') %}active{% endif %}" href="/mappings"><span>⎔</span> Xưởng & SKU</a><a class="{% if request.url.path.startswith('/activity') %}active{% endif %}" href="/activity"><span>☷</span> Nhật ký</a>{% if user.role=='admin' %}<a class="{% if request.url.path.startswith('/integrations') %}active{% endif %}" href="/integrations"><span>⌁</span> Kết nối API</a><a class="{% if request.url.path.startswith('/staff') %}active{% endif %}" href="/staff"><span>♧</span> Nhân viên</a>{% endif %}</nav>
@@ -9,4 +9,4 @@
 {% if test_mode %}<div class="test-banner"><strong>CHẾ ĐỘ AN TOÀN</strong> · Printway đang khóa gửi thật. Dreamship dùng đơn thử. Đồng bộ nguồn đơn chỉ đọc; không tự gửi đơn đến xưởng.</div>{% endif %}
 {% block content %}{% endblock %}</main><footer>Warmistry Operations · Shopify × Teeinblue · Printway / Dreamship <span>Internal platform</span></footer></div></div>
 {% else %}{% block anonymous %}{% endblock %}{% endif %}
-<script src="/static/app.js?v=drawer-artwork" defer></script></body></html>
+<script src="/static/app.js?v=customer-profiles" defer></script></body></html>

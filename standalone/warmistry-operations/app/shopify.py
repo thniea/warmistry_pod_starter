@@ -16,6 +16,7 @@ class ShopifyError(Exception):
 
 
 ORDER_FIELDS='''id name createdAt updatedAt cancelledAt note displayFinancialStatus displayFulfillmentStatus email
+test netPaymentSet { shopMoney { amount currencyCode } }
 currentTotalPriceSet { shopMoney { amount currencyCode } }
 customAttributes { key value }
 customer { id displayName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }

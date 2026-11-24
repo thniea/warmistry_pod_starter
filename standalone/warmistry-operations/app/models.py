@@ -192,3 +192,27 @@ class ArtworkFile(Base):
     __tablename__ = 'artwork_files'
     object_key: Mapped[str] = mapped_column(String(160), primary_key=True)
     content: Mapped[bytes]
+
+
+class CustomerEntry(Base):
+    """Append-only staff notes and verified customer service events."""
+    __tablename__ = 'customer_entries'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey('customers.id'), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey('orders.id'), nullable=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    actor_name: Mapped[str] = mapped_column(String(254))
+    kind: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(Text)
+    request_id: Mapped[str] = mapped_column(String(36), unique=True)
+    resolves_id: Mapped[int | None] = mapped_column(ForeignKey('customer_entries.id'), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CustomerOrderPayment(Base):
+    __tablename__ = 'customer_order_payments'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'), primary_key=True)
+    net: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
+    currency: Mapped[str] = mapped_column(String(5), default='')
+    test: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_updated: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

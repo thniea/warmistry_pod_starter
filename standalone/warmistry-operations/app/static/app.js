@@ -273,3 +273,27 @@ if (orderBoard) {
     }
   }, true);
 }
+
+const customerTable = document.querySelector('.customer-table');
+customerTable?.addEventListener('click', event => {
+  const row = event.target.closest('[data-customer-row]');
+  if (!row || event.target.closest('a,button') || event.button !== 0 || event.ctrlKey || event.metaKey ||
+      event.altKey || event.shiftKey || window.getSelection()?.toString()) return;
+  row.querySelector('[data-customer-link]').click();
+});
+const entryForm = document.querySelector('.crm-entry');
+if (entryForm) {
+  const kind = entryForm.elements.kind;
+  const resolution = entryForm.querySelector('[data-resolution]');
+  function updateEntryFields() {
+    entryForm.elements.order_id.required = kind.value === 'complaint';
+    if (resolution) {
+      resolution.hidden = kind.value !== 'resolved';
+      entryForm.elements.resolves_id.disabled = resolution.hidden;
+      entryForm.elements.resolves_id.required = !resolution.hidden;
+    }
+    entryForm.elements.order_id.disabled = kind.value === 'resolved';
+  }
+  kind.addEventListener('change', updateEntryFields);
+  updateEntryFields();
+}
