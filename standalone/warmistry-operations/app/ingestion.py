@@ -174,6 +174,33 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     db.flush()
     return existing
 
+def customer_fields(raw):
+    if isinstance(raw, dict):
+        raw = [{'key': k, 'value': v} for k, v in raw.items()]
+    fields = []
+    for prop in raw if isinstance(raw, list) else []:
+        if not isinstance(prop, dict):
+            continue
+        key = str(prop.get('key') or prop.get('name') or '').strip()
+        value = prop.get('value')
+        if (not key or key.startswith('_') or key.casefold() in
+                ('airtable image preview', 'customization id', 'customization_id', 'preview', 'preview image',
+                 'fulfillment_provider') or not isinstance(value, (str, int, float))):
+            continue
+        field = {'key': key[:250], 'value': str(value).strip()[:3000]}
+        if field['value'] and field not in fields:
+            fields.append(field)
+    return fields
+
+
+def observed_fields(item):
+    evidence = item.order.teeinblue_fulfillment if item.order else None
+    if not evidence or not item.id:
+        return []
+    return [field for line in obj(evidence.lines_json, {}).values()
+            if line.get('item_id') == item.id for field in line.get('customer_fields', [])]
+
+
 def signature(item:Item) -> str:
     # Airtable rotates attachment preview links. They are not production artwork.
     properties=[p for p in obj(item.properties_json,[]) if not isinstance(p,dict)
@@ -184,11 +211,14 @@ def signature(item:Item) -> str:
             'provider':item.provider,'catalog':item.catalog_id,'product':item.product_id,'variant':item.variant_id,
             'blueprint':item.blueprint_id,'maker':item.print_provider_id,'area':item.printarea_key,
             'maker_location':item.maker_location,'product_location':item.product_location})
+    extra = observed_fields(item)
+    if extra:
+        blob += j(extra)
     return hashlib.sha256(blob.encode()).hexdigest()
 
 def review_form_signature(item:Item) -> str:
     # Staff confirm both the visible artwork and the address from this page.
-    return hashlib.sha256(j([signature(item), obj(item.order.shipping_json)]).encode()).hexdigest()
+    return hashlib.sha256(j([signature(item), obj(item.order.shipping_json), observed_fields(item)]).encode()).hexdigest()
 
 
 def enrich_teeinblue(db:Session, order:Order, data:dict):

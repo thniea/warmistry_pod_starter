@@ -7,7 +7,7 @@
     {% for key, line in lines.items() %}
       {% for file in line.get('unassigned_files',[]) %}
       <article class="artwork-card">
-        <a {% if preview_only %}data-zoom-artwork="{{file.key}} · {{key[4:]}}"{% endif %} class="artwork-canvas" href="{{file.url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở file {{file.key}} của dòng Teeinblue {{key[4:]}}">
+        <a data-zoom-artwork="{{file.key}} · {{key[4:]}}" class="artwork-canvas" href="{{file.url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở file {{file.key}} của dòng Teeinblue {{key[4:]}}">
           <img data-artwork-image src="{{file.url}}" alt="File {{file.key}} của dòng Teeinblue {{key[4:]}}" loading="lazy" referrerpolicy="no-referrer">
           <span class="artwork-error" hidden>Mở file gốc để kiểm tra ảnh ↗</span>
         </a>

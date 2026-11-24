@@ -9,7 +9,7 @@ from sqlalchemy import select
 from .models import Order,Item,Job,DirectSku
 from .ingestion import obj,signature
 from .providers import ProviderError,validated_artworks
-from .source_routing import get_routes, source_for
+from .source_routing import get_routes, source_for, observed_providers
 from .config import settings
 
 PROVIDERS=('printway','dreamship')
@@ -41,17 +41,17 @@ def check(order:Order, provider:str, db):
         errors.append('Đã có lệnh gửi đến xưởng hoặc đang chờ đối soát: chặn gửi trùng')
     if any(j.needs_attention for j in jobs):
         errors.append('Lệnh xưởng cần đối soát')
+    observed = observed_providers(order)
     for item in lines:
+        start = len(errors)
         row={'sku':item.sku,'item_id':item.id,'artwork_keys':[],'reviewed':item.reviewed}
         hint=(item.provider_hint or '').strip().lower()
         route=source_for(get_routes(db),item.sku)
         if route and (route.get('changed') or route['provider']!=provider):
             errors.append('SKU '+item.sku+': Product Base Teeinblue khác mapping, cần đối soát.')
-        if hint and hint!=provider:
+        if (hint and hint!=provider) or (observed.get(item.id) and observed[item.id]!=provider):
             errors.append('SKU '+item.sku+': Xưởng từ nguồn đơn khác mapping đã chọn, cần đối soát.')
         if item.remaining<1:errors.append('Sản phẩm không có số lượng cần gửi')
-        if not item.reviewed or item.review_signature!=signature(item):
-            errors.append('SKU '+item.sku+': Chưa duyệt file/mapping hiện tại')
         try:arts=validated_artworks(item)
         except ProviderError as exc:
             errors.append('SKU '+item.sku+': '+str(exc));arts={}
@@ -85,6 +85,9 @@ def check(order:Order, provider:str, db):
                     errors.append('SKU '+item.sku+': Chưa cấu hình vùng in Printway')
                 elif set(expected)!=set(arts):
                     errors.append('SKU '+item.sku+': File in phải đúng các mặt '+', '.join(expected))
+        row['mapping_ok'] = len(errors) == start
+        if not item.reviewed or item.review_signature!=signature(item):
+            errors.append('SKU '+item.sku+': Chưa duyệt file/mapping hiện tại')
         rows.append(row)
     if provider=='printify':
         notices.append('Printify shop có thể bật auto-approval: đơn mới có nguy cơ được sản xuất tự động.')

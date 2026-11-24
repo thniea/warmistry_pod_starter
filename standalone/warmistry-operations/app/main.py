@@ -21,7 +21,7 @@ from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .tracking import drawer_shipments, usps_label
-from . import customer_workspace
+from . import customer_workspace, order_detail
 from .order_list import drawer_context, listing, variant_chips
 from .artwork_download import attachment, download_key, find_source, stream_original
 from .dashboard_sales import dashboard_sales
@@ -210,9 +210,10 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
                           'customer': db.get(Customer, o.customer_id) if o.customer_id else None,
                           **drawer_context(db, o), 'shipments': drawer_shipments(o), 'order_sources': observed_providers(o),
                           'edit_lock': edit_lock, 'preview_only': True}, u)
-    activity=db.scalars(select(Activity).where(Activity.order_id==o.id).order_by(Activity.created_at.desc()).limit(35)).all()
     inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
-    return render(request,'order.html',{'order':o,'activity':activity,'providers':['printway','dreamship'],
+    return render(request,'order.html',{'order':o, **drawer_context(db, o),
+                                       **order_detail.page_context(db,o,inspections,galleries,settings.provider_test_mode,live_dispatch_enabled()),
+                                       'providers':['printway','dreamship'],
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
                                        'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),'artwork_signature':review_form_signature},u)
 
@@ -344,6 +345,24 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
         except Exception:log.warning('Restored artwork object cleanup failed: item=%s',item_id)
     return redirect(f'/orders/{order_id}','Đã quay lại file Teeinblue gốc; cần duyệt lại.')
 
+@app.post('/orders/{order_id}/items/{item_id}/design-check')
+def check_design(order_id:int, item_id:int, request:Request, design_key:str=Form(''), confirm:str=Form(''),
+                 csrf:str=Form(''), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    guard(request,csrf)
+    order = db.get(Order,order_id,with_for_update=True)
+    item = db.get(Item,item_id)
+    if not order or not item or item.order_id != order_id:
+        raise HTTPException(404)
+    cards = design_cards(item, source_for(get_routes(db),item.sku), db.get(DirectSku,item.sku) if item.sku else None)
+    state = order_detail.item_work(item, order_detail.checked_keys(db,order_id), False, cards)
+    if state['locked'] or not state['files'] or design_key != state['key'] or confirm != 'yes':
+        return redirect(f'/orders/{order_id}',state['locked'] or 'Kiểm tra lại file và tùy chỉnh hiện tại rồi xác nhận.')
+    if not state['checked']:
+        db.add(Activity(order_id=order_id, actor=u.email, event='design_checked', detail=state['key']))
+        db.commit()
+    return redirect(f'/orders/{order_id}','Đã ghi nhận kiểm tra thiết kế.')
+
+
 @app.post('/orders/{order_id}/items/{item_id}/review')
 def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),viewed_signature:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
@@ -353,6 +372,12 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),v
     if not order or not it or it.order_id!=order_id:raise HTTPException(status_code=404)
     if viewed_signature!=review_form_signature(it):
         return redirect(f'/orders/{order_id}','Bản in đã thay đổi hoặc trang đã cũ. Vui lòng kiểm tra file hiện tại rồi duyệt lại.')
+    report = direct_preflight(order, it.provider, db)
+    mapped = any(row['item_id']==it.id and row['mapping_ok'] for row in report['items'])
+    cards = design_cards(it, source_for(get_routes(db),it.sku), db.get(DirectSku,it.sku) if it.sku else None)
+    state = order_detail.item_work(it, order_detail.checked_keys(db,order_id), mapped, cards)
+    if state['locked'] or not state['checked'] or not mapped:
+        return redirect(f'/orders/{order_id}',state['locked'] or 'Cần kiểm tra thiết kế và xác nhận mapping xưởng trước khi duyệt.')
     try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Đã duyệt bản in.')
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
@@ -374,7 +399,11 @@ def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User
     guard(request,csrf)
     o=db.get(Order,order_id)
     if not o:raise HTTPException(status_code=404)
-    o.internal_note=note[:2000];db.add(Activity(order_id=order_id,actor=u.email,event='note',detail='Updated internal note'));db.commit()
+    clean = note.strip()
+    if not clean or len(clean)>2000:
+        return redirect(f'/orders/{order_id}','Nhập ghi chú từ 1 đến 2000 ký tự.')
+    db.add(Activity(order_id=order_id,actor=(u.name or u.email)[:100],event='order_note',detail=clean))
+    db.commit()
     return redirect(f'/orders/{order_id}','Đã lưu ghi chú nội bộ.')
 
 @app.post('/jobs/{job_id}/reconcile')

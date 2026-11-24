@@ -17,7 +17,7 @@ import httpx
 from sqlalchemy import String, cast, select
 from .config import settings
 from .db import SessionLocal
-from .ingestion import j, obj, safe_http_url, customization_uuid
+from .ingestion import j, obj, safe_http_url, customization_uuid, customer_fields
 from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
 from .operations_queue import review_lines
 
@@ -269,6 +269,20 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
             'status': status,
             'tracking': tracking,
         }
+        if item:
+            fields = (customer_fields(remote['properties']) if isinstance(remote.get('properties'), (dict, list))
+                      else old.get('customer_fields', []))
+            if fields:
+                merged[key]['customer_fields'] = fields
+            local_fields = customer_fields(obj(item.properties_json, []))
+            old_extra = [f for f in old.get('customer_fields', []) if f not in local_fields]
+            new_extra = [f for f in fields if f not in local_fields]
+            if new_extra != old_extra and item.reviewed:
+                if not order.cancelled and item.remaining > 0 and not held and not any(j.status != 'ready' for j in order.jobs):
+                    item.reviewed = False
+                    item.review_signature = ''
+        elif old.get('customer_fields'):
+            merged[key]['customer_fields'] = old['customer_fields']
         if include_artwork and remote_id and item is None and not remote.get('deleted_at'):
             files = _designs(remote)
             if files:

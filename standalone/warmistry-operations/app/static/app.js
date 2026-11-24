@@ -37,6 +37,19 @@ function showArtworkSizes(container) {
       card.querySelector('[data-artwork-size]').textContent = loaded
         ? image.naturalWidth + ' × ' + image.naturalHeight + ' px'
         : 'Chưa đọc được kích thước';
+      const summary = card.querySelector('[data-print-match]');
+      if (summary) {
+        const width = Number(summary.dataset.width), height = Number(summary.dataset.height);
+        const known = width > 0 && height > 0;
+        const matches = loaded && known && image.naturalWidth === width && image.naturalHeight === height;
+        const dpi = Number(summary.dataset.dpi);
+        const size = loaded ? image.naturalWidth + '×' + image.naturalHeight + ' px' : '';
+        const comparison = !loaded ? 'Chưa đọc được kích thước file' : !known ? 'Chưa có kích thước vùng in'
+          : matches ? 'Khớp vùng in' : 'Kích thước khác vùng in';
+        summary.textContent = (matches ? '✓ ' : '') + [size, dpi > 0 ? dpi + ' DPI theo mẫu' : '', comparison].filter(Boolean).join(' · ');
+        summary.classList.toggle('matches', matches);
+        summary.classList.toggle('mismatch', loaded && known && !matches);
+      }
       image.hidden = !loaded;
       card.querySelector('.artwork-error').hidden = loaded;
     };
@@ -173,67 +186,6 @@ if (orderBoard) {
     openOrder(row.querySelector('[data-order-link]'));
   });
   close.addEventListener('click', () => dialog.close());
-  const lightbox = document.querySelector('.artwork-lightbox');
-  const image = lightbox.querySelector('img');
-  const viewport = lightbox.querySelector('.lightbox-viewport');
-  const errorMessage = viewport.querySelector('p');
-  const scaleButtons = lightbox.querySelectorAll('[data-scale]');
-  function setScale(value) {
-    lightbox.dataset.zoom = value;
-    if (image.naturalWidth) image.style.setProperty('--double-width', (2 * image.naturalWidth) + 'px');
-    for (const button of scaleButtons) button.setAttribute('aria-pressed', String(button.dataset.scale === value));
-    viewport.scrollTo(0, 0);
-  }
-  lightbox.querySelector('[data-close-lightbox]').addEventListener('click', () => lightbox.close());
-  for (const button of scaleButtons) button.addEventListener('click', () => setScale(button.dataset.scale));
-  image.addEventListener('load', () => {
-    image.style.setProperty('--double-width', (2 * image.naturalWidth) + 'px');
-  });
-  image.addEventListener('error', () => {
-    if (!lightbox.open) return;
-    image.hidden = true;
-    errorMessage.hidden = false;
-  });
-  image.addEventListener('click', () => setScale(lightbox.dataset.zoom === 'fit' ? '100' : 'fit'));
-  lightbox.addEventListener('close', () => image.removeAttribute('src'));
-  lightbox.addEventListener('click', event => {
-    if (event.target !== lightbox) return;
-    const rect = lightbox.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom) lightbox.close();
-  });
-  body.addEventListener('click', async event => {
-    const art = event.target.closest('[data-zoom-artwork]');
-    if (art && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-      event.preventDefault();
-      lightbox.querySelector('#lightbox-title').textContent = art.dataset.zoomArtwork;
-      lightbox.querySelector('[data-lightbox-original]').href = art.href;
-      image.hidden = false;
-      errorMessage.hidden = true;
-      image.alt = art.dataset.zoomArtwork;
-      image.src = art.href;
-      setScale('fit');
-      lightbox.showModal();
-      return;
-    }
-    const button = event.target.closest('[data-copy-field]');
-    if (!button) return;
-    const value = button.parentElement.querySelector('[data-field-value]');
-    const current = opener;
-    try {
-      await navigator.clipboard.writeText(value.textContent);
-      if (dialog.open && opener === current) copyStatus.textContent = button.getAttribute('aria-label').replace('Sao chép', 'Đã sao chép');
-    } catch {
-      if (!body.contains(value)) return;
-      const range = document.createRange();
-      range.selectNodeContents(value);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      copyStatus.textContent = 'Đã chọn nội dung. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
-    }
-  });
-
   const grip = dialog.querySelector('.drawer-grip');
   function resizeDrawer(width) {
     const maximum = Math.min(900, window.innerWidth);
@@ -296,4 +248,95 @@ if (entryForm) {
   }
   kind.addEventListener('change', updateEntryFields);
   updateEntryFields();
+}
+
+const lightbox = document.querySelector('.artwork-lightbox');
+if (lightbox) {
+  const image = lightbox.querySelector('img');
+  const viewport = lightbox.querySelector('.lightbox-viewport');
+  const errorMessage = viewport.querySelector('p');
+  const scaleButtons = lightbox.querySelectorAll('[data-scale]');
+  function setScale(value) {
+    lightbox.dataset.zoom = value;
+    if (image.naturalWidth) image.style.setProperty('--double-width', (2 * image.naturalWidth) + 'px');
+    for (const button of scaleButtons) button.setAttribute('aria-pressed', String(button.dataset.scale === value));
+    viewport.scrollTo(0, 0);
+  }
+  lightbox.querySelector('[data-close-lightbox]').addEventListener('click', () => lightbox.close());
+  for (const button of scaleButtons) button.addEventListener('click', () => setScale(button.dataset.scale));
+  image.addEventListener('load', () => {
+    image.style.setProperty('--double-width', (2 * image.naturalWidth) + 'px');
+  });
+  image.addEventListener('error', () => {
+    if (!lightbox.open) return;
+    image.hidden = true;
+    errorMessage.hidden = false;
+  });
+  image.addEventListener('click', () => setScale(lightbox.dataset.zoom === 'fit' ? '100' : 'fit'));
+  lightbox.addEventListener('close', () => image.removeAttribute('src'));
+  lightbox.addEventListener('click', event => {
+    if (event.target !== lightbox) return;
+    const rect = lightbox.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) lightbox.close();
+  });
+  document.addEventListener('click', async event => {
+    const art = event.target.closest('[data-zoom-artwork]');
+    if (art && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      lightbox.querySelector('#lightbox-title').textContent = art.dataset.zoomArtwork;
+      lightbox.querySelector('[data-lightbox-original]').href = art.href;
+      image.hidden = false;
+      errorMessage.hidden = true;
+      image.alt = art.dataset.zoomArtwork;
+      image.src = art.href;
+      setScale('fit');
+      lightbox.showModal();
+      return;
+    }
+    const button = event.target.closest('[data-copy-field]');
+    if (!button) return;
+    const value = button.parentElement.querySelector('[data-field-value]');
+    const copyStatus = button.closest('.order-drawer, [data-order-page]')?.querySelector('[data-copy-status]');
+    if (!value || !copyStatus) return;
+    try {
+      await navigator.clipboard.writeText(value.textContent);
+      if (value.isConnected) copyStatus.textContent = button.getAttribute('aria-label').replace('Sao chép', 'Đã sao chép');
+    } catch {
+      if (!value.isConnected) return;
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copyStatus.textContent = 'Đã chọn nội dung. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
+    }
+  });
+
+}
+
+const orderWork = document.querySelector('[data-order-page]');
+if (orderWork) {
+  const header = orderWork.querySelector('.work-header');
+  function placeActions() {
+    orderWork.style.setProperty('--order-header-height', Math.ceil(header.getBoundingClientRect().height) + 'px');
+  }
+  new ResizeObserver(placeActions).observe(header);
+  placeActions();
+  orderWork.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const target = document.getElementById(link.hash.slice(1));
+    if (target?.matches('details')) target.open = true;
+  });
+  const clock = header.querySelector('[data-page-clock]');
+  if (clock) {
+    const refresh = () => {
+      const minutes = Math.max(0, Math.floor((Date.now()/1000 - Number(clock.dataset.pageClock))/60));
+      const hours = Math.floor(minutes/60);
+      clock.textContent = 'Đã chờ ' + (hours ? hours + 'h ' : '') + minutes%60 + 'p';
+    };
+    refresh();
+    window.setInterval(refresh, 15000);
+  }
 }
