@@ -7,7 +7,7 @@ import httpx
 from sqlalchemy import select
 from app.config import settings
 from app.db import SessionLocal
-from app.models import DirectSku,Item,Order,Mapping
+from app.models import DirectSku,Item,Job,Order,Mapping
 from app.providers import Printway,validated_artworks
 from app.direct_fulfillment import check
 from app.workflows import release_order,WorkflowError
@@ -143,7 +143,6 @@ def test_no_live_dispatch_without_independent_flag():
             assert 'Printify direct dispatch is disabled' in str(error)
         else:
             raise AssertionError('Real supplier dispatch must be blocked')
-    from app.models import Job
     with SessionLocal() as db:
         assert db.scalars(select(Job)).first() is None
 
