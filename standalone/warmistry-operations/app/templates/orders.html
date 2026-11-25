@@ -4,12 +4,14 @@
 <div class="pageheading"><div><div class="overline">WORKSPACE / ORDERS</div><h1>Order management</h1>
 <p>{% if status=='missing_mapping' %}Orders with items awaiting a verified provider mapping.{% elif status=='missing_files' %}Orders with items awaiting an original or replacement print file.{% else %}Review order items, fulfillment status and tracking.{% endif %}</p></div>
 {% if can('api_admin') %}<a class="btn outline" href="/integrations">⟳ Connections and sync</a>{% endif %}</div>
+{% if window %}<p>Order dates · {{window.label}} (PT) · <a class="quiet-link" href="{{list_url(start='', end='', page=1)}}">Clear date filter</a></p>{% endif %}
 <section class="panel orders-board" aria-label="Order list">
   <div class="toolbar orders-tools">
     <nav class="tabs" aria-label="Order queues">{% for key,label in tabs.items() %}
       <a href="{{list_url(status=key)}}" {% if status==key %}class="selected" aria-current="page"{% endif %}>{{label}} <span class="tab-count">({{counts[key]}})</span></a>
     {% endfor %}</nav>
     <form class="order-filters" method="get" action="/orders">
+      {% if window %}<input type="hidden" name="start" value="{{window.first}}"><input type="hidden" name="end" value="{{window.last}}">{% endif %}
       {% if status %}<input type="hidden" name="status" value="{{status}}">{% endif %}
       <input type="search" name="q" value="{{q}}" placeholder="Order or customer…" aria-label="Search order number or customer name{% if can('customer_contact') %} or email{% endif %}">
       <select name="provider" aria-label="Filter by provider"><option value="">All providers</option>

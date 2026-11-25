@@ -1,5 +1,5 @@
 """Shared filters for the daily review and reconciliation queues."""
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, select, true
 from .models import DirectSku, Item, Job, Order, TeeinblueFulfillment
 
 HANDLED_TIB_STATUSES = ('sending','partially_sending','sent','partially_sent','partial','fulfilled','cancelled')
@@ -38,9 +38,9 @@ def needs_attention():
             & TeeinblueFulfillment.status.not_in(HANDLED_TIB_STATUSES)))
 
 
-def queue_counts(db):
+def queue_counts(db, scope=true()):
     return db.execute(select(
         func.count(Item.id).label('lines'), func.count(func.distinct(Item.order_id)).label('orders'),
         func.count(Item.id).filter(verified_mapping()).label('mapped'),
         func.count(Item.id).filter(missing_files()).label('missing_files'))
-        .where(Item.id.in_(review_lines()))).one()
+        .where(scope, Item.id.in_(review_lines()))).one()

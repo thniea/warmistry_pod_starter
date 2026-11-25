@@ -1,19 +1,21 @@
 """Dashboard sales by the Warmistry shop's business date and storefront product."""
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import json
 import re
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
-from .operations_queue import needs_attention, review_lines
+from .operations_queue import needs_attention, queue_counts, review_lines
 
 SHOP_TIME = ZoneInfo('America/Los_Angeles')
 PERIODS = {'month': 'This month', 'last_month': 'Last month', 'today': 'Today',
-           'yesterday': 'Yesterday', 'week': 'Last 7 days', '30days': 'Last 30 days', 'all': 'All time'}
+           'yesterday': 'Yesterday', 'week': 'Last 7 days', '14days': 'Last 14 days',
+           '30days': 'Last 30 days', 'all': 'All time', 'custom': 'Custom dates'}
 CATALOG = 'sales_storefront_catalog'
 
 
@@ -143,8 +145,54 @@ def date_range(period, today):
     if period == 'yesterday':
         return today - timedelta(days=1), today
     start = {'today': today, 'week': today - timedelta(days=6),
-             '30days': today - timedelta(days=29), 'month': month}
+             '14days': today - timedelta(days=13), '30days': today - timedelta(days=29), 'month': month}
     return start.get(period, month), tomorrow
+
+
+@dataclass(frozen=True)
+class OrderPeriod:
+    key: str
+    first: date | None
+    last: date | None
+
+    @property
+    def label(self):
+        if self.first is None:
+            return 'All order dates'
+        if self.first == self.last:
+            return self.first.strftime('%b %d, %Y')
+        return f"{self.first:%b %d, %Y} – {self.last:%b %d, %Y}"
+
+    def sales_filter(self):
+        if self.first is None:
+            return true()
+        return OrderSales.sale_day.between(self.first, self.last)
+
+    def order_filter(self, order_id):
+        if self.first is None:
+            return true()
+        return order_id.in_(select(OrderSales.order_id).where(self.sales_filter()).correlate(None))
+
+    def includes(self, day):
+        return self.first is None or self.first <= day <= self.last
+
+
+class PeriodError(ValueError):
+    pass
+
+
+def order_period(key, today, start='', end=''):
+    if key == 'custom':
+        try:
+            first, last = date.fromisoformat(start), date.fromisoformat(end)
+        except ValueError:
+            raise PeriodError('Choose both a start date and an end date.') from None
+        if first > last:
+            raise PeriodError('The end date must be on or after the start date.')
+        return OrderPeriod(key, first, last)
+    key = key if key in PERIODS else 'month'
+    first, until = date_range(key, today)
+    return OrderPeriod(key, first, until - timedelta(days=1) if until else None)
 
 
 def order_totals(db, condition=None):
@@ -164,7 +212,7 @@ def order_totals(db, condition=None):
             'missing': missing}
 
 
-def top_products(db, period, today):
+def top_products(db, window):
     row = db.get(State, CATALOG)
     storefront = json.loads(row.value) if row else {}
     catalog = storefront.get('products', {})
@@ -174,9 +222,7 @@ def top_products(db, period, today):
     for pid, (title, _) in catalog.items():
         by_title[title.strip().casefold()].add(pid)
     query = select(OrderSales.sold_items).where(OrderSales.sold_items != '[]')
-    start, end = date_range(period, today)
-    if start:
-        query = query.where(OrderSales.sale_day >= start, OrderSales.sale_day < end)
+    query = query.where(window.sales_filter())
     counts = Counter()
     titles = {}
     for entries in db.scalars(query):
@@ -195,13 +241,45 @@ def top_products(db, period, today):
             for k in sorted(counts, key=lambda k: (-counts[k], titles[k].casefold(), k))[:5]]
 
 
-def daily_orders(db, today):
-    first = today - timedelta(days=13)
+def order_volume(db, window):
     counts = dict(db.execute(select(OrderSales.sale_day, func.count(OrderSales.order_id))
-                             .where(OrderSales.sale_day.between(first, today))
+                             .where(OrderSales.sale_day.is_not(None), window.sales_filter())
                              .group_by(OrderSales.sale_day)).all())
-    days = [first + timedelta(days=offset) for offset in range(14)]
-    return [{'day': day, 'count': counts.get(day, 0)} for day in days]
+    first = window.first or min(counts, default=None)
+    last = window.last or max(counts, default=None)
+    if first is None:
+        return [], 'Day'
+    span = (last - first).days + 1
+    # Use daily bars through a full calendar month. Longer histories use larger
+    # buckets and label the exact dates covered by the first and last bar.
+    buckets = []
+    if span <= 112:
+        step = 1 if span <= 31 else 7
+        unit = 'Day' if step == 1 else '7-day interval'
+        for offset in range(0, span, step):
+            start = first + timedelta(days=offset)
+            end = first + timedelta(days=min(span - 1, offset + step - 1))
+            buckets.append((start, end, str(start.day) if step == 1 else start.strftime('%b %d')))
+    else:
+        months = (last.year - first.year) * 12 + last.month - first.month + 1
+        step = 1 if months <= 24 else 12 * ((last.year - first.year) // 24 + 1)
+        unit = 'Month' if step == 1 else ('Year' if step == 12 else f'{step // 12}-year interval')
+        month = (first.year - 1) * 12 + (first.month - 1 if step == 1 else 0)
+        while month <= (last.year - 1) * 12 + last.month - 1:
+            start = max(first, date(month // 12 + 1, month % 12 + 1, 1))
+            month += step
+            end = last if month >= (last.year - 1) * 12 + last.month else date(month // 12 + 1, month % 12 + 1, 1) - timedelta(days=1)
+            buckets.append((start, end, start.strftime('%b %y' if step == 1 else '%Y')))
+    series = []
+    sales = iter(sorted(counts.items()))
+    entry = next(sales, None)
+    for start, end, label in buckets:
+        count = 0
+        while entry and entry[0] <= end:
+            count += entry[1]
+            entry = next(sales, None)
+        series.append(dict(day=start, end=end, label=label, count=count))
+    return series, unit
 
 
 ACTIVE_JOBS = ('submitted', 'accepted', 'production', 'partial')
@@ -209,10 +287,10 @@ ACTIVE_TIB = ('sending', 'partially_sending', 'sent', 'partially_sent', 'partial
 FINISHED_TIB = ('fulfilled', 'cancelled', 'not_eligible', 'restocked')
 
 
-def active_provider_orders(db):
+def active_provider_orders(db, window):
     """Combine supplier jobs and per-line Teeinblue evidence for open production orders."""
     supported = ('printway', 'dreamship')
-    open_order = (Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
+    open_order = (window.order_filter(Order.id) & Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
                   ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(FINISHED_TIB)))
     jobs = db.execute(select(Job.order_id, Job.provider, Job.status).join(Order)
                       .where(open_order, Job.provider.in_(supported)))
@@ -250,19 +328,27 @@ def active_provider_orders(db):
     return active - finished
 
 
-def dashboard_sales(db, period='month', today=None):
+def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     today = today or datetime.now(SHOP_TIME).date()
-    active = active_provider_orders(db)
+    window = order_period(period, today, start, end)
+    active = active_provider_orders(db, window)
     workload = Counter(provider for _, provider in active)
     reviews = Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines())))
-    filters = {'total': None, 'today': OrderSales.sale_day == today,
-               'yesterday': OrderSales.sale_day == today - timedelta(days=1),
-               'review': reviews, 'active': Order.id.in_({order_id for order_id, _ in active}),
-               'attention': needs_attention()}
-    totals = {name: order_totals(db, condition) for name, condition in filters.items()}
-    undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales).where(OrderSales.sale_day.is_(None)))
-    period = period if period in PERIODS else 'month'
-    return {'cards': totals, 'products': top_products(db, period, today), 'period': period,
-            'days': daily_orders(db, today),
+    filters = {'total': true(), 'review': reviews,
+               'active': Order.id.in_({order_id for order_id, _ in active}), 'attention': needs_attention()}
+    for name, day in [('today', today), ('yesterday', today - timedelta(days=1))]:
+        if window.includes(day):
+            filters[name] = OrderSales.sale_day == day
+    totals = {name: order_totals(db, window.sales_filter() & condition) for name, condition in filters.items()}
+    series, unit = order_volume(db, window)
+    latest = db.execute(select(Order, OrderSales.sale_day).outerjoin(OrderSales)
+                        .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
+                        .where(window.sales_filter()).order_by(OrderSales.sale_day.desc().nullslast(),
+                            OrderListSource.placed_at.desc().nullslast(), Order.id.desc()).limit(10)).all()
+    undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales)
+                        .where(OrderSales.sale_day.is_(None))) if window.first is None else 0
+    return {'cards': totals, 'products': top_products(db, window), 'period': window.key,
+            'window': window, 'days': series, 'chart_unit': unit, 'orders': latest,
+            'queue': queue_counts(db, window.order_filter(Item.order_id)),
             'workload': {name.title(): workload[name] for name in ('printway', 'dreamship')},
-            'periods': PERIODS, 'undated': undated, 'today': today, 'yesterday': today - timedelta(days=1)}
+            'undated': undated, 'today': today}

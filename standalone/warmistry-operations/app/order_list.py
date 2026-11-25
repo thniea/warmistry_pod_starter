@@ -157,13 +157,13 @@ def drawer_context(db, order):
                 thumbs={i.id: storefront_thumb(i, ids, images, titles) for i in order.items})
 
 
-def listing(db, q, status, provider, stage, page, *, search_email=True):
+def listing(db, q, status, provider, stage, page, *, search_email=True, window=None):
     q = q.strip()[:100]
     provider = provider if provider in PROVIDERS else ''
     stage = stage if stage in STAGES else ''
     review, attention = in_review(), needs_attention()
     tabs = {'needs_review': review, 'released': released(), 'attention': attention}
-    base = []
+    base = [window.order_filter(Order.id)] if window else []
     if q:
         match = Order.name.icontains(q, autoescape=True) | Order.customer_name.icontains(q, autoescape=True)
         if search_email:
@@ -211,9 +211,11 @@ def listing(db, q, status, provider, stage, page, *, search_email=True):
 
     def list_url(**changes):
         params = dict(q=q, status=status, provider=provider, stage=stage)
+        if window:
+            params.update(start=window.first.isoformat(), end=window.last.isoformat())
         params.update(changes)
         query = urlencode({k: v for k, v in params.items() if v})
         return '/orders' + ('?' + query if query else '')
 
     return dict(rows=rows, counts=counts, tabs=TABS, providers=PROVIDERS, stages=STAGES,
-                page=page, count=count, q=q, provider=provider, status=status, stage=stage, list_url=list_url)
+                page=page, count=count, q=q, provider=provider, status=status, stage=stage, list_url=list_url, window=window)

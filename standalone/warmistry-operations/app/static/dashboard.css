@@ -88,3 +88,15 @@ body:has(.overview-page) .topbar {
   .volume-column span, .volume-chart time { font-size: .68rem; }
   .overview-zone { margin-left: .25rem; padding-left: .4rem; font-size: .75rem; }
 }
+.overview-period { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem 1.5rem; padding: .9rem 1.15rem; margin-bottom: 1rem; border: 1px solid var(--border); border-radius: 10px; background: white; }
+.overview-period-form { display: flex; align-items: flex-end; gap: .65rem; flex-wrap: wrap; }
+.overview-period-form label { display: grid; gap: .15rem; color: #49566b; font-size: .82rem; }
+.overview-period-form input, .overview-period-form select, .overview-period-form button { height: 2.25rem; padding: .35rem .65rem; }
+.overview-period-form select { min-width: 9rem; }
+.overview-period-form:not(:has(option[value="custom"]:checked)) .custom-date { display: none; }
+.scope-description { display: grid; gap: .15rem; flex: 1 1 18rem; }
+.scope-description span { color: #566479; font-size: .85rem; }
+.range-error { color: #912e36; margin: 0; }
+.chart-scroll { overflow-x: auto; }
+.volume-chart { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(1.7rem, 1fr); margin-bottom: .9rem; }
+.volume-chart time { line-height: 1.3; white-space: normal; }
