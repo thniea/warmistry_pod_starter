@@ -9,30 +9,30 @@
   <div>
     <strong>{{p|capitalize}}</strong>
     {% if not job or job.status == 'ready' %}
-    <small>{{lines|sum(attribute='remaining')}} sản phẩm cần gửi ·
-      {% if report.ok %}<span style="color:#24774a">✓ Dữ liệu sản phẩm hợp lệ</span>
-      {% else %}<span style="color:#a33">Chưa sẵn sàng</span>{% endif %}
-      · <a href="/orders/{{order.id}}/preflight/{{p}}" target="_blank" rel="noopener">Kiểm tra chi tiết</a>
+    <small>{{lines|sum(attribute='remaining')}} units to send ·
+      {% if report.ok %}<span style="color:#24774a">✓ Product data validated</span>
+      {% else %}<span style="color:#a33">Not ready</span>{% endif %}
+      · <a href="/orders/{{order.id}}/preflight/{{p}}" target="_blank" rel="noopener">View preflight checks</a>
     </small>
-    {% if order.dispatch_reference %}<small>Mã đối soát {{order.dispatch_reference}}</small>{% endif %}
-    {% if not report.has_shipping_phone %}<small>Chưa có số điện thoại giao hàng cho đơn này.</small>{% endif %}
+    {% if order.dispatch_reference %}<small>Reference ID {{order.dispatch_reference}}</small>{% endif %}
+    {% if not report.has_shipping_phone %}<small>No shipping phone number is available for this order.</small>{% endif %}
     {% for err in report.errors[:3] %}<small style="color:#a33">{{err}}</small>{% endfor %}
     {% endif %}
   </div>
   <div class="job-area">
     {% if job and job.status != 'ready' %}
       {% set snapshot = obj(job.submitted_snapshot,{}) %}
-      {% set labels = {'creating': 'Đang chờ phản hồi từ xưởng', 'submitted': 'Xưởng đã nhận đơn', 'accepted':'Xưởng đã tiếp nhận', 'partial':'Đã giao một phần', 'delivered':'Đã giao đến khách', 'cancelled':'Xưởng đã hủy', 'attention':'Xưởng báo lỗi hoặc từ chối', 'production': 'Đang sản xuất', 'shipped': 'Đã giao cho đơn vị vận chuyển', 'uncertain': 'Cần đối soát tại xưởng'} %}
+      {% set labels = {'creating': 'Awaiting provider response', 'submitted': 'Submitted to provider', 'accepted':'Accepted by provider', 'partial':'Partially shipped', 'delivered':'Delivered', 'cancelled':'Canceled by provider', 'attention':'Provider reported an error or rejected the order', 'production': 'In production', 'shipped': 'Handed to carrier', 'uncertain': 'Reconcile with provider'} %}
       <span class="pill {{'success' if job.status == 'shipped' else 'alert' if job.status == 'uncertain' else 'blue'}}">{{labels.get(job.status,job.status)}}</span>
-      {% if snapshot.get('test_order') %}<small>Đơn thử nghiệm</small>{% endif %}
-      <small>Mã đối soát {{job.supplier_reference}}</small>
-      {% if job.raw_status %}<small>Trạng thái xưởng · {{job.raw_status}}</small>{% endif %}
-      {% if job.remote_id %}<small>Mã đơn tại xưởng {{job.remote_id}}</small>{% endif %}
+      {% if snapshot.get('test_order') %}<small>Test order</small>{% endif %}
+      <small>Reference ID {{job.supplier_reference}}</small>
+      {% if job.raw_status %}<small>Provider status · {{job.raw_status}}</small>{% endif %}
+      {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
       {% if job.status == 'uncertain' and user.role == 'admin' %}
       <form method="post" action="/jobs/{{job.id}}/reconcile" class="inline-form">
         <input type="hidden" name="csrf" value="{{csrf}}">
-        <input required placeholder="ID đơn đã xác minh tại xưởng" name="remote_id">
-        <button class="btn outline small">Đối soát</button>
+        <input required placeholder="Verified provider order ID" name="remote_id">
+        <button class="btn outline small">Reconcile</button>
       </form>
       {% endif %}
     {% elif lines %}
@@ -40,14 +40,14 @@
             data-provider="{{p|capitalize}}" data-test="{{'true' if test_mode else 'false'}}">
         <input type="hidden" name="csrf" value="{{csrf}}">
         <input type="hidden" name="provider" value="{{p}}">
-        <label class="checkrow"><input type="checkbox" name="source_checked" value="yes" required>Đã kiểm tra đơn chưa được gửi trong Teeinblue, Shopify và tại xưởng</label>
+        <label class="checkrow"><input type="checkbox" name="source_checked" value="yes" required>I verified in Teeinblue, Shopify and the provider dashboard that this order has not already been sent.</label>
         <button class="btn primary small" type="submit"
-                {% if user.role not in ('admin','staff') or not report.ok or (test_mode and p!='dreamship') or (not test_mode and not live_dispatch_enabled) %}disabled title="Chưa đủ điều kiện gửi trực tiếp"{% endif %}>{{'Xác nhận gửi đơn thử' if test_mode else 'Xác nhận gửi đơn'}} →</button>
+                {% if user.role not in ('admin','staff') or not report.ok or (test_mode and p!='dreamship') or (not test_mode and not live_dispatch_enabled) %}disabled title="Order is not ready for direct dispatch"{% endif %}>{{'Confirm test dispatch' if test_mode else 'Confirm dispatch'}} →</button>
       </form>
     {% endif %}
   </div>
 </div>
 {% endif %}
 {% endfor %}
-{% if not order.items %}<p class="emptyrow">Không có sản phẩm để giao.</p>{% endif %}
+{% if not order.items %}<p class="emptyrow">No items to send.</p>{% endif %}
 </div>

@@ -307,9 +307,9 @@ def refresh_customization(order_id):
     with SessionLocal() as db:
         order = db.get(Order, order_id)
         if not order or not (number := _order_number(order)):
-            raise TeeinblueSellerError('Thiếu mã đơn Shopify để đọc cá nhân hóa.')
+            raise TeeinblueSellerError('A Shopify order ID is required to retrieve personalization.')
         if not settings.teeinblue_api_key or not settings.teeinblue_order_url_template:
-            raise TeeinblueSellerError('Chưa cấu hình kết nối Teeinblue Seller API.')
+            raise TeeinblueSellerError('The Teeinblue Seller API connection has not been configured.')
         headers = {'Authorization':'Bearer ' + settings.teeinblue_api_key, 'Accept':'application/json'}
         url = httpx.URL(_url(number)).copy_set_param('include_customization','1')
         try:
@@ -318,12 +318,12 @@ def refresh_customization(order_id):
             document = _document(response.json())
             _read_face_details(document, order, headers, httpx.get)
         except (httpx.HTTPError, ValueError) as exc:
-            raise TeeinblueSellerError('Chưa đọc được bản cá nhân hóa từ Teeinblue. Kiểm tra quyền đọc hoặc thử lại.') from exc
+            raise TeeinblueSellerError('Could not retrieve personalization from Teeinblue. Check read access or try again.') from exc
         faces = [face for remote,item in _matched_lines(order,document) if item
                  for face in _face_sources(remote, {}).values()]
     result = merge_order(document, order_id, fulfillment_only=True)
     if result['status'] != 'merged' or not result.get('items'):
-        raise TeeinblueSellerError('Chưa ghép được dữ liệu cá nhân hóa với dòng sản phẩm của đơn.')
+        raise TeeinblueSellerError('Could not match the personalization data to an order line item.')
     return sum(len(f.get('photos', [])) for f in faces), sum(len(f.get('fields', [])) for f in faces)
 
 
@@ -416,7 +416,7 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
     observation.checked_at = datetime.now(timezone.utc)
     if changed:
         db.add(Activity(order_id=order.id, actor='teeinblue', event='fulfillment_sync',
-                        detail='Đã đồng bộ trạng thái và tracking hiện có từ Teeinblue.'))
+                        detail='Synced the current status and tracking from Teeinblue.'))
     return changed, sum(bool(x['tracking']) for x in merged.values())
 
 def _designs(remote: dict):

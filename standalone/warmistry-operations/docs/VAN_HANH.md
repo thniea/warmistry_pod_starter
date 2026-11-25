@@ -1,26 +1,26 @@
-# Vận hành đơn hàng Warmistry
+# Warmistry order operations
 
-## Bắt đầu ca
+## Start a shift
 
-1. Mở **Kết nối**, xem nguồn nhập đang dùng, lần đồng bộ Teeinblue và lần cập nhật trạng thái từ xưởng. Nếu giờ cập nhật ngừng tiến qua nhiều chu kỳ 5 phút, quản trị viên kiểm tra nhật ký web và cron trên Render.
-2. Mở **Tổng quan → Cần đối soát**. Với mỗi đơn, kiểm tra trạng thái của từng sản phẩm trên Teeinblue, fulfillment của Shopify và mã đơn trên xưởng. Nếu đã có mã đơn xưởng, theo dõi đơn đó. Nếu các nguồn mâu thuẫn, ghi mã tham chiếu và kết quả kiểm tra vào ghi chú đơn.
-3. Mở **Tổng quan → Cần duyệt file**. Con số lớn đếm dòng sản phẩm. Số đơn nằm ngay bên dưới. Một đơn có thể chứa nhiều sản phẩm và nhiều vùng in.
+1. Open **Connections**. Check the active order source, the last Teeinblue sync and the last provider status update. If the timestamps stay the same for several five-minute cycles, ask an administrator to check the Render web and cron logs.
+2. Open the reconciliation queue on the **Overview** page. For each order, check the status of each item in Teeinblue, fulfillment in Shopify and the order ID at the provider. If a provider order ID exists, track that order. If sources disagree, record the reference and your findings in the order notes.
+3. Open the file review queue on the **Overview** page. The main count shows line items. The count below shows orders. A single order can contain several items and print areas.
 
-## Kiểm và duyệt đơn
+## Review and approve an order
 
-1. Kiểm tra thanh toán, số lượng còn lại, địa chỉ giao và xưởng gốc từ Product Base Teeinblue.
-2. Đối chiếu SKU, biến thể, chất liệu, kích thước, hình dạng và số mặt. Quản trị viên xác minh mã variant và Print Areas trong catalog Printway hoặc Dreamship. Giữ trạng thái cần đối soát khi thiếu bằng chứng. SKU có nguồn Printify cần xác minh phương án thay thế và đối soát xưởng gốc trước khi giao sản xuất.
-3. Mở từng ảnh in trong chi tiết đơn. Kiểm tra tên, ảnh cá nhân hóa, mặt trước/sau, chiều ảnh và kích thước pixel. Khi cần sửa, chọn **Thay file** cho đúng vùng in, kiểm tra ảnh mới rồi duyệt lại. File gốc Teeinblue có thể dùng lại bằng chức năng khôi phục.
-4. Đọc phần **Kiểm tra chi tiết** của từng xưởng. Khi mapping, file và địa chỉ hợp lệ, bấm **Duyệt file in**. Nếu thông tin trên đơn vừa thay đổi, tải lại trang và kiểm tra lại.
+1. Check payment, remaining quantity, the shipping address and the original provider assigned in the Teeinblue Product Base.
+2. Compare the SKU, variant, material, dimensions, shape and number of printed sides. An administrator verifies the variant ID and print areas in the Printway or Dreamship catalog. Keep the item in reconciliation if evidence is missing. For a SKU originally assigned to Printify, verify the replacement and check the original provider before releasing it for production.
+3. Open each print image on the order details page. Check names, personalized photos, front and back, orientation and pixel dimensions. If a file needs correction, replace the file for that print area, check the new image and approve it again. Use the restore action to return to the Teeinblue original.
+4. Read the detailed checks for each provider. Once the mapping, file and address are correct, select **Approve print file**. If the order has changed, reload it and repeat the checks.
 
-## Gửi và theo dõi
+## Submit and track
 
-- Trong giai đoạn chuẩn bị, giữ Live Dispatch tắt. Với phép thử nội bộ, dùng đơn giả và API giả lập.
-- Khi chủ shop cho phép gửi thật, chọn đơn và xưởng đã được phê duyệt cho lần gửi đầu. Kiểm tra chi phí, tài khoản xưởng và luồng tự gửi của Teeinblue. Mỗi đơn chỉ được chuyển qua một luồng gửi.
-- Sau khi đối chiếu Teeinblue, Shopify và xưởng, nhân viên tích ô xác nhận đã đối soát, bấm **Xác nhận gửi đơn** và xác nhận xưởng trong hộp thoại. Lưu mã đơn xưởng trả về, theo dõi trạng thái và mã vận đơn trong chi tiết đơn. Kiểm tra từng kiện nếu giao một phần.
-- Nếu hết thời gian chờ hoặc hệ thống báo **Cần đối soát**, tra mã tham chiếu Warmistry trên xưởng và lưu kết quả. Bấm gửi lần nữa có thể tạo đơn trùng. Nếu chưa xác định được đơn bên xưởng, giữ đơn để quản trị viên xử lý.
-- Đầu ca tiếp theo, đối chiếu mã tracking mới với mã đơn xưởng và kiện hàng. Hàng chờ duyệt, hàng chờ đối soát và nhật ký hoạt động là ba nơi bàn giao giữa các ca.
+- Keep Live Dispatch off during preparation. Use synthetic orders and a mock API for internal tests.
+- When the store owner authorizes live dispatch, select the order and provider approved for the first submission. Check the cost, the provider account and the Teeinblue dispatch settings. Each order must have a single dispatch path.
+- Check Teeinblue, Shopify and the provider for an existing order. Tick the reconciliation box, submit the order and confirm the provider in the dialog. Record the returned provider order ID. Monitor status and tracking on the order details page. For a partial shipment, check each package.
+- If the request times out or the order needs reconciliation, look up its Warmistry reference at the provider and record the result. A second submission can create a duplicate. If you cannot establish whether the provider received the order, leave it for an administrator.
+- At the start of the next shift, match new tracking numbers to their provider orders and packages. Use the file review queue, reconciliation queue and activity log for shift handover.
 
-## Tạm dừng gửi
+## Pause dispatch
 
-Quản trị viên đặt `ENABLE_LIVE_DISPATCH=false` trên web service, chờ bản cấu hình có hiệu lực rồi kiểm tra mục **Kết nối**. Tiếp tục chạy cron để cập nhật các đơn đã gửi. Đơn đã được xưởng nhận cần được xử lý trực tiếp với xưởng nếu muốn hủy.
+An administrator sets `ENABLE_LIVE_DISPATCH=false` on the web service, waits for the configuration to take effect and checks **Connections**. Keep cron running to receive updates for existing provider orders. Arrange cancellation directly with the provider for any order it has already accepted.

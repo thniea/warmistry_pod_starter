@@ -41,7 +41,7 @@ def find_source(order, key):
     for file in files():
         if isinstance(file, dict) and download_key(file.get('url')) == key and key:
             return file
-    raise HTTPException(404, 'Không tìm thấy file trong đơn này.')
+    raise HTTPException(404, 'The requested file was not found in this order.')
 
 
 def attachment(filename, suffix):
@@ -57,12 +57,12 @@ async def stream_original(file, order_name):
         remote.raise_for_status()
         mime = remote.headers.get('content-type', '').split(';')[0].strip().lower()
         if mime not in EXTENSIONS and mime not in ('application/octet-stream', 'binary/octet-stream'):
-            raise HTTPException(502, 'Nguồn chưa trả về file in.')
+            raise HTTPException(502, 'The source has not returned the print file yet.')
     except (httpx.HTTPError, HTTPException) as exc:
         await client.aclose()
         if isinstance(exc, HTTPException):
             raise
-        raise HTTPException(502, 'Chưa tải được file từ nguồn thiết kế.') from exc
+        raise HTTPException(502, 'Could not download the file from the artwork source.') from exc
 
     suffix = EXTENSIONS.get(mime)
     if not suffix:

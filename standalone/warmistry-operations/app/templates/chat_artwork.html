@@ -1,69 +1,69 @@
 <div class="chat-handoff ai-inputs" data-chat-item="{{item.id}}" data-chat-area="{{card.area}}"
      {% if view.info.needs_window %}data-chat-needs-window{% endif %}
      {% if view.info.needs_sources %}data-chat-refresh="{{csrf}}"{% endif %}>
-  <h4>Tạo ảnh theo vùng in · {{card.label}}</h4>
+  <h4>Generate artwork for this print area · {{card.label}}</h4>
   <small>{{item.variant}} · {{view.info.brief.face}} · {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI</small>
   {% if view.info.size_conflict %}
-  <p role="status">File Teeinblue là {{view.info.recorded_size[0]}} × {{view.info.recorded_size[1]}} px. Cần đối chiếu với kích thước mặt in trước khi tạo ảnh.</p>
+  <p role="status">The Teeinblue file measures {{view.info.recorded_size[0]}} × {{view.info.recorded_size[1]}} px. Check it against the print area dimensions before generating artwork.</p>
   {% else %}
   {% if view.info.guide_key %}
-    <p>{{'Khuôn vùng ảnh do nhân viên xác nhận' if view.info.region and view.info.region.manual_alpha is defined else 'Đã xác định vùng ảnh từ mẫu Teeinblue'}}.
-    {% if view.info.preserve_alpha %}Viền hồng chỉ vùng đặt ảnh. Bản nháp sẽ giữ nền trong suốt của thiết kế.{% else %}Mẫu đính kèm đánh dấu vùng ảnh bằng màu hồng. Warmistry sẽ ghép kết quả theo khuôn này.{% endif %}</p>
+    <p>{{'Staff verified the photo mask' if view.info.region and view.info.region.manual_alpha is defined else 'Photo area identified from the Teeinblue template'}}.
+    {% if view.info.preserve_alpha %}The pink outline marks the photo area. The draft will preserve the transparent background.{% else %}The attached template marks the photo area in pink. Warmistry will fit the result to this mask.{% endif %}</p>
   {% else %}
-    <p>Đã có khổ in và mẫu Teeinblue. Để tự mở rộng nền, cần xác nhận thêm khuôn của vùng ảnh.</p>
-    <details data-chat-window-form><summary>Bổ sung khuôn vùng ảnh</summary>
+    <p>The print dimensions and Teeinblue template are available. Confirm the photo mask to enable automatic background extension.</p>
+    <details data-chat-window-form><summary>Add a photo mask</summary>
       <form action="{{endpoint}}/photo-window" method="post" enctype="multipart/form-data" class="ai-inputs">
         <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
         <input type="hidden" name="version" value="{{view.info.snapshot}}">
-        <label>Khuôn đúng khổ in, vùng đặt ảnh đục và phần còn lại trong suốt<input type="file" name="template" accept="image/png" required></label>
-        <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required>Đã đối chiếu vùng ảnh với mẫu này</label>
-        <small>{{'Dùng lại cho cùng biến thể, mặt in và phiên bản mẫu.' if view.info.mask_shared else 'Khuôn này chỉ áp dụng cho mặt in của dòng đơn hiện tại.'}}</small>
-        <button class="btn outline small">Lưu khuôn vùng ảnh</button>
+        <label>Upload a mask at the print dimensions, with an opaque photo area and a transparent background.<input type="file" name="template" accept="image/png" required></label>
+        <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required>I checked the photo area against this template.</label>
+        <small>{{'Reuse for the same variant, print area and template version.' if view.info.mask_shared else 'This mask applies only to this print area on this order line.'}}</small>
+        <button class="btn outline small">Save photo mask</button>
       </form>
     </details>
   {% endif %}
-  {% if view.info.photos %}<small>Đã lấy {{view.info.photos|length}} ảnh gốc của khách từ dữ liệu cá nhân hóa.</small>{% endif %}
+  {% if view.info.photos %}<small>Original customer photos retrieved from personalization data · {{view.info.photos|length}}</small>{% endif %}
   {% if view.info.guide_key and view.info.lettering %}<p style="white-space:pre-line">{{view.info.lettering}}</p>{% endif %}
-  <details><summary>Nội dung và ảnh sẽ chuyển sang ChatGPT</summary>
-    <label>Yêu cầu tạo ảnh<textarea data-chat-prompt rows="9" maxlength="14000">Tạo một file thiết kế {{card.label|lower}} để in cho sản phẩm {{item.title}}.
-Biến thể {{item.variant}} · Product Base {{view.info.brief.product_base}} · Vùng in {{view.info.brief.face}} ({{view.info.brief.area_name}}).
-Khổ in {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI. Xuất PNG. Giữ nền trong suốt ở vùng không in.
-{% if view.info.guide_key %}Ảnh “teeinblue” là bản hướng dẫn của đúng biến thể và mặt in này. Đường hồng chỉ ranh giới lớp ảnh khách trên canvas. {% if view.info.preserve_alpha %}Giữ đường viền chủ thể và mọi khoảng trong suốt của thiết kế. {% else %}Mở rộng nền tự nhiên về mọi phía còn thiếu bên trong vùng hồng. Phủ kín đến mép theo đúng ánh sáng, màu và phối cảnh gốc. {% endif %}Nếu nhân vật bị cắt, dùng ảnh “customer” để căn lại bố cục trong vùng cho phép. Giữ đúng người, thú cưng và biểu cảm. Nếu ảnh gốc thiếu chi tiết nhận diện, hãy hỏi lại. Giữ nguyên chữ và họa tiết. Giữ đúng tỷ lệ khung ảnh đính kèm và vị trí của mặt in, kể cả các dải đệm trong suốt. Xóa màu hồng hướng dẫn. Warmistry sẽ bỏ đệm và xuất PNG đúng khổ in.
-{% else %}Dùng file “teeinblue” để đối chiếu bố cục, chữ và màu, dùng ảnh “customer” nếu có để đối chiếu chủ thể. Chỉ mở rộng nền khi có khuôn “print-mask” xác nhận vùng ảnh của mặt này. Nếu chưa có khuôn, giữ bố cục và yêu cầu khuôn trước khi mở rộng. Giữ vùng trống có chủ đích.{% endif %}
-Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu):
-{{view.info.lettering or 'Chưa có văn bản đồng bộ. Giữ nguyên chữ nhìn thấy trên mẫu. Hỏi lại nếu chữ không đọc rõ.'}}</textarea></label>
+  <details><summary>Prompt and images to send to ChatGPT</summary>
+    <label>Image generation prompt<textarea data-chat-prompt rows="9" maxlength="14000">Create a print-ready file for {{item.title}}, for the {{card.label|lower}}.
+Variant {{item.variant}} · Product Base {{view.info.brief.product_base}} · Print area {{view.info.brief.face}} ({{view.info.brief.area_name}}).
+Print dimensions {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI. Export a PNG. Keep unprinted areas transparent.
+{% if view.info.guide_key %}The “teeinblue” image is the guide for this specific variant and print area. The pink outline marks the boundary of the customer photo layer on the canvas. {% if view.info.preserve_alpha %}Preserve the subject outline and all transparent areas of the design. {% else %}Naturally extend the background into all uncovered areas inside the pink outline. Fill to the edges and match the original lighting, color and perspective. {% endif %}If a subject is cropped, use the “customer” photo to reframe it within the allowed area. Preserve the identities and expressions of people and pets. Ask for clarification if identifying details are missing. Preserve the lettering and decorative elements. Match the aspect ratio and print area placement in the attached guide, including its transparent padding. Remove the pink guide marks. Warmistry will remove the padding and export a PNG at the required print dimensions.
+{% else %}Use the “teeinblue” file as the layout, lettering and color reference. Use the “customer” photo, if provided, as the subject reference. Extend the background only when a “print-mask” confirms this side’s photo area. If the mask is missing, preserve the layout and request the mask before extending it. Preserve intentional blank space.{% endif %}
+Personalization for this side (print only the values requested by the customer):
+{{view.info.lettering or 'No personalization text has synced. Preserve the lettering visible on the template. Ask for clarification if it is illegible.'}}</textarea></label>
     {% set asset_url=endpoint ~ '/chat-reference/' ~ card.area ~ '/' %}
     {% for key, photo in view.info.photos.items() %}
     <label class="checkrow"><input type="checkbox" data-chat-photo value="{{asset_url}}{{key}}?version={{view.info.snapshot}}" {% if view.info.photos|length<=4 %}checked{% endif %}>{{photo[0]}}</label>
-    <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Tải ảnh khách {{loop.index}}</a>
+    <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Download customer photo {{loop.index}}</a>
     {% endfor %}
-    <label>Ảnh gốc của khách (tùy chọn)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
-    <label {% if view.info.guide_key or view.info.needs_window %}hidden{% endif %}>Khuôn toàn bộ mặt in của xưởng (PNG)<input data-chat-mask type="file" accept="image/png"></label>
-    <a data-chat-layout href="{{asset_url}}{{view.info.guide_key or 'layout'}}?version={{view.info.snapshot}}{% if view.info.guide_key %}&amp;framed=1{% endif %}" download="teeinblue-{{card.area}}.png">{{'Xem khuôn và phần ảnh cần mở rộng' if view.info.guide_key else 'Tải mẫu Teeinblue'}} · {{card.label}}</a>
+    <label>Original customer photos (optional)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <label {% if view.info.guide_key or view.info.needs_window %}hidden{% endif %}>Provider mask for the full print area (PNG)<input data-chat-mask type="file" accept="image/png"></label>
+    <a data-chat-layout href="{{asset_url}}{{view.info.guide_key or 'layout'}}?version={{view.info.snapshot}}{% if view.info.guide_key %}&amp;framed=1{% endif %}" download="teeinblue-{{card.area}}.png">{{'View mask and area to extend' if view.info.guide_key else 'Download Teeinblue template'}} · {{card.label}}</a>
   </details>
-  <small>Bản nháp dùng mẫu Teeinblue của {{card.label|lower}}. Bạn có thể đính kèm thêm ảnh gốc để đối chiếu. Khi bấm nút, mẫu và các ảnh đã chọn sẽ được tải lên tài khoản ChatGPT đang đăng nhập trên máy này.</small>
-  <button type="button" class="btn primary small" data-chat-launch hidden>Tạo ảnh trong ChatGPT</button>
-  <small class="chat-extension-update">Để tự lấy ảnh gốc còn thiếu và kiểm tra ảnh đính kèm trong ChatGPT, hãy <a href="/tools/chat-draft-extension.zip" download>tải tiện ích 1.0.3</a>, giải nén đè vào thư mục tiện ích cũ, bấm ⟳ ở trang Tiện ích rồi tải lại đơn.</small>
+  <small>The draft uses the Teeinblue template for {{card.label|lower}}. You can attach additional original photos for reference. Continuing uploads the template and selected photos to the ChatGPT account signed in on this device.</small>
+  <button type="button" class="btn primary small" data-chat-launch hidden>Create in ChatGPT</button>
+  <small class="chat-extension-update">To retrieve missing original photos automatically and verify attachments in ChatGPT, <a href="/tools/chat-draft-extension.zip" download>download extension version 1.0.4</a>, extract it over the existing extension folder, click ⟳ on the browser’s Extensions page, then reload this order.</small>
   <div data-chat-manual>
-    <button type="button" class="btn outline small" data-chat-copy-image>Sao chép ảnh mẫu</button>
-    <button type="button" class="btn outline small" data-chat-copy>Sao chép yêu cầu</button>
-    <a class="btn outline small" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Mở ChatGPT</a>
-    <details><summary>Cài nút tự điền cho Chrome hoặc Edge</summary>
-      <p><a href="/tools/chat-draft-extension.zip" download>Tải tiện ích Warmistry</a> và giải nén. Mở trang Tiện ích của trình duyệt, bật Chế độ dành cho nhà phát triển, chọn Tải tiện ích đã giải nén, rồi chọn thư mục chứa manifest.json. Tải lại đơn hàng.</p>
-      <p>Khi dùng thủ công, dán yêu cầu vào ChatGPT và đính kèm mẫu của mặt in này. Có thể thêm ảnh gốc của khách nếu có.</p>
+    <button type="button" class="btn outline small" data-chat-copy-image>Copy template image</button>
+    <button type="button" class="btn outline small" data-chat-copy>Copy prompt</button>
+    <a class="btn outline small" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>
+    <details><summary>Install the autofill extension for Chrome or Edge</summary>
+      <p><a href="/tools/chat-draft-extension.zip" download>Download the Warmistry extension</a> and extract it. Open your browser’s Extensions page, enable Developer mode, select Load unpacked and choose the folder containing manifest.json. Reload this order.</p>
+      <p>To continue manually, paste the prompt into ChatGPT and attach the template for this print area. You can also attach the original customer photos.</p>
     </details>
   </div>
   <small data-chat-status role="status"></small>
-  <details><summary>{{'Nhập thiết kế hoàn chỉnh của cả mặt in' if view.info.needs_window else 'Nhập bản ChatGPT để so sánh'}}</summary>
-    {% if view.info.needs_window %}<small>Để ghép riêng phần ảnh mở rộng vào thiết kế gốc, hãy bổ sung khuôn vùng ảnh trước.</small>{% endif %}
+  <details><summary>{{'Import a finished design for the entire print area' if view.info.needs_window else 'Import ChatGPT artwork for comparison'}}</summary>
+    {% if view.info.needs_window %}<small>To merge only the extended photo area into the original design, first add a photo mask.</small>{% endif %}
     <form class="ai-inputs" action="{{endpoint}}/chat-import" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
       <input type="hidden" name="version" value="{{view.info.snapshot}}"><input type="hidden" name="token" value="{{view.token}}">
-      <label>Ảnh kết quả từ ChatGPT<input type="file" required name="result" accept="image/png,image/webp,image/jpeg"></label>
-      {% if view.info.guide_key and not view.info.preserve_alpha %}<label class="checkrow"><input type="checkbox" name="reframe" value="yes">Dùng cả bố cục ảnh mới trong khuôn khi chủ thể bị cắt. Kiểm tra lại chủ thể, chữ và họa tiết trong vùng này.</label>{% endif %}
-      {% if not view.info.guide_key %}<label>Khuôn PNG đúng kích thước của mặt in<input type="file" name="template" accept="image/png"></label>
-      <label class="checkrow"><input type="checkbox" name="full_canvas" value="yes">Xưởng sử dụng toàn bộ canvas</label>{% endif %}
-      <button class="btn outline small">Lưu bản nháp để so sánh</button>
+      <label>Image generated in ChatGPT<input type="file" required name="result" accept="image/png,image/webp,image/jpeg"></label>
+      {% if view.info.guide_key and not view.info.preserve_alpha %}<label class="checkrow"><input type="checkbox" name="reframe" value="yes">Use the new photo composition inside the mask if the subject was cropped. Recheck the subject, lettering and decorative elements in this area.</label>{% endif %}
+      {% if not view.info.guide_key %}<label>PNG mask matching this print area’s dimensions<input type="file" name="template" accept="image/png"></label>
+      <label class="checkrow"><input type="checkbox" name="full_canvas" value="yes">The provider uses the full canvas</label>{% endif %}
+      <button class="btn outline small">Save draft for comparison</button>
     </form>
   </details>
   {% endif %}

@@ -80,16 +80,16 @@ def test_draft_select_restore_and_dispatch_guards(auth,monkeypatch):
     assert client.post(line+'/ai-drafts',data={**form,'csrf':'bad'}).status_code==403
     page=client.post(line+'/ai-drafts',data=form).text
     client.post(line+'/ai-drafts',data=form)
-    assert len(calls)==1 and 'Chọn bản AI' in page
+    assert len(calls)==1 and 'Select AI artwork' in page
     with SessionLocal() as db:
         draft=db.scalar(select(AiArtwork))
         item=db.get(Item,iid)
         assert validated_artworks(item)['front']==LAYOUT and item.reviewed
         choose={'csrf':csrf,'area':'front','draft_id':draft.id,'version':review_form_signature(item)}
     assert client.get(f'/orders/{oid+1}/items/{iid}/ai-drafts/'+choose['draft_id']).status_code==404
-    assert 'đã thay đổi' in client.post(line+'/ai-select',data={**choose,'version':'stale'}).text
+    assert 'has changed' in client.post(line+'/ai-select',data={**choose,'version':'stale'}).text
     page=client.post(line+'/ai-select',data=choose).text
-    assert 'Đã chọn bản AI' in page
+    assert 'AI design selected' in page
     with SessionLocal.begin() as db:
         item=db.get(Item,iid)
         assert not item.reviewed
@@ -99,14 +99,14 @@ def test_draft_select_restore_and_dispatch_guards(auth,monkeypatch):
         assert selected_are_current(db,item,source_for(get_routes(db),item.sku))
         item.properties_json=j([dict(key='Pet name',value='Changed')])
         assert not selected_are_current(db,item,source_for(get_routes(db),item.sku))
-    assert 'Đã quay lại' in client.post(line+'/artwork-restore',data={'csrf':csrf,'area':'front'}).text
+    assert 'Original Teeinblue file restored' in client.post(line+'/artwork-restore',data={'csrf':csrf,'area':'front'}).text
     assert client.get(serve).status_code==404
-    assert 'đã thay đổi' in client.post(line+'/ai-select',data=choose).text
+    assert 'has changed' in client.post(line+'/ai-select',data=choose).text
     with SessionLocal.begin() as db:
         assert validated_artworks(db.get(Item,iid))=={'front':LAYOUT}
         db.add(TeeinblueFulfillment(order_id=oid,status='sent',blocks_dispatch=True))
         assert db.scalar(select(func.count()).select_from(Job))==0
-    assert 'File in đã khóa' in client.post(line+'/ai-drafts',data=form).text
+    assert 'The print file is locked' in client.post(line+'/ai-drafts',data=form).text
     assert len(calls)==1
 
 
@@ -136,7 +136,7 @@ def test_read_seller_originals_per_face_without_crossing_order_lines(auth,monkey
     monkeypatch.setattr(teeinblue.httpx,'get',seller_get)
     path=f'/orders/{oid}'
     result=client.post(path+'/ai-sources',data={'csrf':input_value(client.get(path).text,'csrf')})
-    assert 'Đã đọc cá nhân hóa' in result.text
+    assert 'Teeinblue personalization retrieved' in result.text
     with SessionLocal() as db:
         order=db.get(Order,oid)
         a,b=sorted(order.items,key=lambda item:item.shopify_id)

@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% from 'drawer_fields.html' import copy_button %}
 {% from 'tracking.html' import shipment_tracking %}
-{% block breadcrumb %}<a href="/orders">Đơn hàng</a> / {{order.name}}{% endblock %}
+{% block breadcrumb %}<a href="/orders">Orders</a> / {{order.name}}{% endblock %}
 {% block title %}{{order.name}} · Warmistry{% endblock %}
 {% block content %}
 {% set evidence = order.teeinblue_fulfillment %}
@@ -10,29 +10,29 @@
 <header class="work-header">
   <div class="work-heading"><div><div class="work-title"><h1>{{order.name}}</h1>
     <span class="pill {{'success' if order.payment=='PAID' else 'amber'}}">{{paid}}</span></div>
-    <p>{{order.customer_name}} · {{placed or 'Chưa có ngày đặt'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Chưa có giờ bắt đầu chờ{% endif %}</p>
-  </div><a href="/orders" class="btn outline small">← Về đơn hàng</a></div>
-  <ol class="work-progress" aria-label="Tiến trình đơn hàng">{% for step in flow.steps %}
+    <p>{{order.customer_name}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
+  </div><a href="/orders" class="btn outline small">← Back to orders</a></div>
+  <ol class="work-progress" aria-label="Order progress">{% for step in flow.steps %}
     <li class="{{'complete' if step.done else 'current' if step.active else 'later'}}" {% if step.active %}aria-current="step"{% endif %}>
       <span aria-hidden="true">{{'✓' if step.done else loop.index}}</span><b>{{step.label}}</b>
-      {% if step.done %}<span class="sr-only">Đã hoàn tất</span>{% endif %}</li>{% endfor %}</ol>
-  <div class="work-next"><div><strong>Bước tiếp theo</strong> {{flow.message}}</div><a href="#{{flow.target}}">Cuộn tới bước →</a></div>
+      {% if step.done %}<span class="sr-only">Completed</span>{% endif %}</li>{% endfor %}</ol>
+  <div class="work-next"><div><strong>Next step</strong> {{flow.message}}</div><a href="#{{flow.target}}">Go to step →</a></div>
 </header>
-<section id="order-tracking" class="panel work-tracking" aria-label="Fulfillment và tracking">
-  <div class="tracking-summary"><b>Teeinblue</b> · {{tib_status_labels.get(evidence.status,'Chưa rõ') if evidence else 'Chưa có trạng thái'}}
-  · {{'Có tracking' if parcels else 'Chưa có tracking'}}{% if evidence and evidence.checked_at %} · Cập nhật {{when(evidence.checked_at)}}{% endif %}</div>
+<section id="order-tracking" class="panel work-tracking" aria-label="Fulfillment and tracking">
+  <div class="tracking-summary"><b>Teeinblue</b> · {{tib_status_labels.get(evidence.status,'Unknown') if evidence else 'Status unavailable'}}
+  · {{'Tracking available' if parcels else 'Awaiting tracking'}}{% if evidence and evidence.checked_at %} · Updated {{when(evidence.checked_at)}}{% endif %}</div>
   {% if parcels %}
-  <div class="table-wrap"><table><thead><tr><th>Nguồn / sản phẩm</th><th>Vận chuyển và tracking</th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>Source / product</th><th>Shipping and tracking</th></tr></thead><tbody>
     {% for line in lines.values() %}{% for t in (line.tracking or {}).values() %}
       <tr><td>Teeinblue · {{line.provider|capitalize}}<small>{{line.title or line.sku}}</small></td>
         <td>{{shipment_tracking(t, 'Teeinblue', tib_status_labels.get(line.status))}}</td></tr>
     {% endfor %}{% endfor %}
     {% for job in order.jobs %}{% for t in obj(job.tracking_json,[]) %}
-      <tr><td>{{job.provider|capitalize}}{% if obj(job.submitted_snapshot,{}).get('test_order') %} · Đơn thử nghiệm{% endif %}</td>
+      <tr><td>{{job.provider|capitalize}}{% if obj(job.submitted_snapshot,{}).get('test_order') %} · Test order{% endif %}</td>
         <td>{{shipment_tracking(t, job.provider|capitalize, t.status or job.raw_status or job.status)}}</td></tr>
     {% endfor %}{% endfor %}
   </tbody></table></div>{% endif %}
-  {% if evidence and evidence.blocks_dispatch %}<small>Đơn cần đối soát trước khi gửi từ Warmistry Operations.</small>{% endif %}
+  {% if evidence and evidence.blocks_dispatch %}<small>Reconcile this order before submitting it from Warmistry Operations.</small>{% endif %}
 </section>
 <div class="work-layout">
 <div class="work-products">
@@ -40,86 +40,86 @@
 {% for item in order.items %}
 {% set state = work[item.id] %}{% set route=source_routes.get(item.sku,{}) %}
 {% set source=order_sources.get(item.id) or route.get('provider') or item.provider_hint %}
-<section class="panel work-product" id="item-{{item.id}}" aria-label="Sản phẩm {{loop.index}}">
-  <div class="work-section-heading"><h2>Sản phẩm &amp; file thiết kế</h2><span class="review-badge {{'approved' if state.approved else ''}}">{{'Đã duyệt file' if state.approved else 'Chưa duyệt'}}</span></div>
+<section class="panel work-product" id="item-{{item.id}}" aria-label="Product {{loop.index}}">
+  <div class="work-section-heading"><h2>Product and print files</h2><span class="review-badge {{'approved' if state.approved else ''}}">{{'Print files approved' if state.approved else 'Awaiting approval'}}</span></div>
   <div class="product-review">
     <div>{% include 'artwork_gallery.html' %}</div>
     <div class="product-facts"><h3>{{item.title}}</h3>
-      <div class="variant-chips">{% for label in state.chips %}<span>{{label}}</span>{% endfor %}<span>SL {{item.quantity}}</span></div>
+      <div class="variant-chips">{% for label in state.chips %}<span>{{label}}</span>{% endfor %}<span>Qty {{item.quantity}}</span></div>
       {% if item.sku %}<div class="sku-row"><span class="field-label">SKU</span><code data-field-value>{{item.sku}}</code>{{copy_button('SKU')}}</div>{% endif %}
-      <p class="work-muted">Số lượng chưa xử lý · {{item.remaining}}</p>
-      <div class="factory-info"><span>Xưởng được gán</span> <b class="factory-tag">{{item.provider|upper if item.provider else 'Chưa gán'}}</b>
-        <small>Xưởng gốc từ Teeinblue · {{source|capitalize if source and source!='conflict' else 'Cần đối soát' if source else 'Chưa xác định'}}{% if route.base %} · Product Base {{route.base}}{% endif %}</small>
-        {% if route.changed or (source and item.provider and source!=item.provider) %}<small>Cần đối soát xưởng</small>{% endif %}
+      <p class="work-muted">Remaining quantity · {{item.remaining}}</p>
+      <div class="factory-info"><span>Assigned provider</span> <b class="factory-tag">{{item.provider|upper if item.provider else 'Unassigned'}}</b>
+        <small>Original provider in Teeinblue · {{source|capitalize if source and source!='conflict' else 'Needs reconciliation' if source else 'Unknown'}}{% if route.base %} · Product Base {{route.base}}{% endif %}</small>
+        {% if route.changed or (source and item.provider and source!=item.provider) %}<small>Reconcile the provider assignment</small>{% endif %}
       </div>
-      <details class="custom-fields" open><summary>Tùy chỉnh của khách</summary>
-        {% if state.fields %}<table><thead><tr><th>Trường</th><th>Giá trị</th></tr></thead><tbody>
+      <details class="custom-fields" open><summary>Customer personalization</summary>
+        {% if state.fields %}<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>
           {% for field in state.fields %}<tr><td>{{field.key}}</td><td>{{field.value}}</td></tr>{% endfor %}
-        </tbody></table>{% else %}<p class="work-muted">Chưa nhận được nội dung tùy chỉnh dạng văn bản. Đối chiếu với bản cá nhân hóa trên Teeinblue.</p>{% endif %}
+        </tbody></table>{% else %}<p class="work-muted">No personalization text has synced. Check the personalization in Teeinblue.</p>{% endif %}
       </details>
     </div>
   </div>
   {% include 'ai_artwork.html' %}
-  <details class="work-mapping" id="mapping-{{item.id}}"><summary>Xưởng và mapping <span>{{'Đã xác nhận' if state.mapped else 'Cần đối chiếu'}}</span></summary>
-    {% if state.locked %}<p>{{state.locked}}</p><p>{{item.provider|capitalize}} · Variant {{item.variant_id or 'chưa có'}}</p>
+  <details class="work-mapping" id="mapping-{{item.id}}"><summary>Provider and mapping <span>{{'Confirmed' if state.mapped else 'Needs review'}}</span></summary>
+    {% if state.locked %}<p>{{state.locked}}</p><p>{{item.provider|capitalize}} · Variant {{item.variant_id or 'unavailable'}}</p>
     {% else %}{% include 'order_mapping.html' %}{% endif %}
   </details>
-  <a class="review-jump quiet-link" href="#review-{{item.id}}">Đi tới thao tác kiểm tra và duyệt →</a>
+  <a class="review-jump quiet-link" href="#review-{{item.id}}">Go to review and approval →</a>
 </section>
-{% else %}<p class="panel work-card">Đơn chưa có dòng sản phẩm.</p>{% endfor %}
+{% else %}<p class="panel work-card">This order has no line items.</p>{% endfor %}
 </div>
-<aside class="work-actions panel" aria-label="Thao tác xử lý đơn">
-  <h2>Thao tác xử lý đơn</h2>
+<aside class="work-actions panel" aria-label="Order actions">
+  <h2>Order actions</h2>
   {% for item in order.items %}{% set state=work[item.id] %}
   <section id="review-{{item.id}}" class="work-review">
-    {% if order.items|length>1 %}<strong>{{item.title}} · {{item.sku}} · Dòng {{loop.index}}</strong>{% endif %}
-    <div class="qa-status"><span>Kiểm tra thiết kế</span><b>{{'Đã kiểm tra' if state.checked else 'Chờ kiểm tra'}}</b></div>
+    {% if order.items|length>1 %}<strong>{{item.title}} · {{item.sku}} · Line {{loop.index}}</strong>{% endif %}
+    <div class="qa-status"><span>Check design</span><b>{{'Checked' if state.checked else 'Awaiting review'}}</b></div>
     {% if not state.locked and not state.checked %}
     <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/design-check">
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="design_key" value="{{state.key}}">
-      <label class="checkrow"><input type="checkbox" required name="confirm" value="yes" {% if not state.files %}disabled{% endif %}>Đã đối chiếu từng mặt in với tùy chỉnh của khách.</label>
-      <button class="btn outline small" {% if not state.files %}disabled{% endif %}>Xác nhận kiểm tra thiết kế</button></form>{% endif %}
-    <div class="qa-status"><span>Xác nhận xưởng</span><a href="#mapping-{{item.id}}">{{'Đã khớp mapping' if state.mapped else 'Đối chiếu mapping →'}}</a></div>
+      <label class="checkrow"><input type="checkbox" required name="confirm" value="yes" {% if not state.files %}disabled{% endif %}>I checked each print area against the customer's personalization.</label>
+      <button class="btn outline small" {% if not state.files %}disabled{% endif %}>Confirm design check</button></form>{% endif %}
+    <div class="qa-status"><span>Confirm provider</span><a href="#mapping-{{item.id}}">{{'Mapping confirmed' if state.mapped else 'Review mapping →'}}</a></div>
     <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/review">
       <input type="hidden" name="viewed_signature" value="{{artwork_signature(item)}}"><input type="hidden" name="csrf" value="{{csrf}}">
       {% set blocked=state.locked or not state.checked or not state.mapped or state.approved %}
-      <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if blocked %}disabled{% endif %}>Đã kiểm tra sản phẩm, vùng in và địa chỉ nhận hàng.</label>
-      <button class="btn primary small" {% if blocked %}disabled{% endif %}>{{'✓ Đã duyệt file in' if state.approved else 'Duyệt file in'}}</button>
+      <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if blocked %}disabled{% endif %}>I checked the product, print area and shipping address.</label>
+      <button class="btn primary small" {% if blocked %}disabled{% endif %}>{{'✓ Print files approved' if state.approved else 'Approve print files'}}</button>
     </form>
     {% if state.locked %}<small>{{state.locked}}</small>{% endif %}
   </section>{% endfor %}
-  <section id="dispatch"><h2>Gửi đơn đến xưởng</h2>
-    <p class="work-muted">{% if test_mode %}Chế độ thử · Printway đang khóa gửi. Dreamship chỉ nhận đơn thử.{% elif live_dispatch_enabled %}Gửi sau khi nhân viên xác nhận.{% else %}Đang khóa gửi đơn sản xuất.{% endif %}</p>
-    {% for job in order.jobs if job.needs_attention %}<div class="warning">Cần đối soát {{job.provider}} · {{job.last_error}}</div>{% endfor %}
+  <section id="dispatch"><h2>Send order to provider</h2>
+    <p class="work-muted">{% if test_mode %}Test mode · Printway dispatch is disabled. Dreamship accepts test orders only.{% elif live_dispatch_enabled %}Staff confirmation is required to send this order.{% else %}Live dispatch is disabled.{% endif %}</p>
+    {% for job in order.jobs if job.needs_attention %}<div class="warning">Needs reconciliation {{job.provider}} · {{job.last_error|system_error}}</div>{% endfor %}
     {% include 'order_dispatch.html' %}
   </section>
 </aside>
-<div class="work-support"><section class="panel work-card"><h2>Khách hàng &amp; Shopify</h2>
-  <div class="order-contact"><div><h3>Người nhận</h3><strong>{{order.customer_name or 'Chưa có tên'}}</strong>
-    {% if order.customer_id %}<a class="quiet-link" href="/customers/{{order.customer_id}}">Xem hồ sơ khách →</a>{% endif %}
+<div class="work-support"><section class="panel work-card"><h2>Customer and Shopify</h2>
+  <div class="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name or 'Name unavailable'}}</strong>
+    {% if order.customer_id %}<a class="quiet-link" href="/customers/{{order.customer_id}}">View customer profile →</a>{% endif %}
     <div class="work-muted">{{contact.masked_email}}{% if contact.masked_email and contact.masked_phone %} · {% endif %}{{contact.masked_phone}}</div>
-    {% if contact.email or contact.phone %}<details><summary>Hiện liên hệ</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}
-    <div class="address-copy"><h3>Địa chỉ nhận hàng</h3><span data-field-value>{{contact.address}}</span>{{copy_button('địa chỉ')}}</div>
+    {% if contact.email or contact.phone %}<details><summary>Show contact details</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}
+    <div class="address-copy"><h3>Shipping address</h3><span data-field-value>{{contact.address}}</span>{{copy_button('address')}}</div>
     <small>{{contact.validation}}</small>
-  </div><div><h3>Shopify</h3><dl><dt>Thanh toán</dt><dd>{{paid}}</dd><dt>Xử lý đơn</dt><dd>{{fulfillment}}</dd>
-    <dt>Tổng tiền</dt><dd>{{order.amount}} {{order.currency}}</dd></dl>
+  </div><div><h3>Shopify</h3><dl><dt>Payment</dt><dd>{{paid}}</dd><dt>Fulfillment</dt><dd>{{fulfillment}}</dd>
+    <dt>Total</dt><dd>{{order.amount}} {{order.currency}}</dd></dl>
     {% for a in obj(order.attrs_json,[]) %}<div class="meta-line"><span>{{a.key or a.name}}</span><b class="breakall">{{(a.value or '')[:100]}}</b></div>{% endfor %}
   </div></div>
 </section>
-<section class="panel work-card"><h2>Ghi chú nội bộ</h2>
+<section class="panel work-card"><h2>Internal notes</h2>
   <form method="post" action="/orders/{{order.id}}/note" class="note-compose"><input type="hidden" name="csrf" value="{{csrf}}">
-    <label class="sr-only" for="new-note">Nội dung ghi chú</label><textarea id="new-note" name="note" rows="2" required maxlength="2000" placeholder="Ghi chú về file in hoặc yêu cầu của khách…"></textarea>
-    <button class="btn outline small">Lưu ghi chú</button></form>
+    <label class="sr-only" for="new-note">Note</label><textarea id="new-note" name="note" rows="2" required maxlength="2000" placeholder="Add a note about the artwork or the customer’s request…"></textarea>
+    <button class="btn outline small">Save note</button></form>
   <div class="note-history">{% for note in notes %}<article><strong>{{note.actor}}</strong> <small>{{when(note.created_at)}}</small><p>{{note.detail}}</p></article>{% endfor %}
-    {% if order.internal_note %}<article><strong>{{legacy.actor if legacy else 'Ghi chú cũ'}}</strong> <small>{{when(legacy.created_at) if legacy else 'Chưa rõ thời điểm lưu'}}</small><p>{{order.internal_note}}</p></article>
-    {% elif not notes %}<p class="work-muted">Chưa có ghi chú đã lưu.</p>{% endif %}
+    {% if order.internal_note %}<article><strong>{{legacy.actor if legacy else 'Earlier note'}}</strong> <small>{{when(legacy.created_at) if legacy else 'Date unavailable'}}</small><p>{{order.internal_note}}</p></article>
+    {% elif not notes %}<p class="work-muted">No saved notes.</p>{% endif %}
   </div>
 </section>
 </div></div>
-<details class="panel work-history" id="history"><summary>Nhật ký đơn hàng</summary>
-  {% for event,count in history %}<article><b>{{ {'sync':'Đồng bộ đơn','enrich':'Bổ sung dữ liệu','design_checked':'Đã kiểm tra thiết kế','order_note':'Đã lưu ghi chú','review':'Đã duyệt file','fulfillment_sync':'Đồng bộ trạng thái xưởng'}.get(event.event,event.event) }}</b>
-    {% if count>1 %} · {{count}} lần{% endif %}<small>{{when(event.created_at)}} · {{event.actor}}</small>
-    {% if event.event not in ('design_checked','order_note') %}<p>{{event.detail}}</p>{% endif %}</article>{% else %}<p>Chưa có hoạt động.</p>{% endfor %}
+<details class="panel work-history" id="history"><summary>Order history</summary>
+  {% for event,count in history %}<article><b>{{ {'sync':'Order synced','enrich':'Order data updated','design_checked':'Design checked','order_note':'Note saved','review':'Print files approved','fulfillment_sync':'Provider status synced'}.get(event.event,event.event) }}</b>
+    {% if count>1 %} · {{count}} times{% endif %}<small>{{when(event.created_at)}} · {{event.actor}}</small>
+    {% if event.event not in ('design_checked','order_note') %}<p>{{event.detail|activity_detail(event.event)}}</p>{% endif %}</article>{% else %}<p>No activity yet.</p>{% endfor %}
 </details>
 <span class="sr-only" role="status" data-copy-status></span>
 {% include 'artwork_lightbox.html' %}

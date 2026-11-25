@@ -1,33 +1,33 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<a href="/mappings">Xưởng & SKU</a> / Catalog{% endblock %}
+{% block breadcrumb %}<a href="/mappings">Providers & SKUs</a> / Catalog{% endblock %}
 {% block title %}Supplier Catalog · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">READ-ONLY PROVIDER CATALOG</div><h1>Catalog {{catalog.provider|capitalize}}</h1>
-<p>Tra cứu mã sản phẩm và biến thể qua API GET. Không gửi đơn, không thay đổi dữ liệu nhà in.</p></div><a class="btn outline" href="/mappings">← Mapping</a></div>
+<div class="pageheading"><div><div class="overline">READ-ONLY PROVIDER CATALOG</div><h1>{{catalog.provider|capitalize}} catalog</h1>
+<p>Look up product and variant IDs using read-only API requests.</p></div><a class="btn outline" href="/mappings">← Mapping</a></div>
 {% if error %}<div class="warning">{{error}}</div>{% endif %}
 {% if catalog.provider=='dreamship' %}
 <form method="get" action="/mappings/catalog/dreamship" class="panel padding24">
-<label>Dreamship Item ID (để xem thông số sản phẩm cụ thể)<input name="item_id" value="{{item_id}}" placeholder="Ví dụ: 12345"></label>
-<button class="btn outline">Tìm Item</button></form>
+<label>Dreamship item ID (for product specifications)<input name="item_id" value="{{item_id}}" placeholder="Example: 12345"></label>
+<button class="btn outline">Find item</button></form>
 {% endif %}
-<div class="panel"><div class="panel-heading"><div><h2>Danh mục / trang {{catalog.page}}</h2><p>Chỉ lưu mapping sau khi kiểm tra đúng vật liệu, kích thước, Item Variant và Print Area.</p></div></div>
+<div class="panel"><div class="panel-heading"><div><h2>Catalog / page {{catalog.page}}</h2><p>Verify the material, size, item variant and print area before saving a mapping.</p></div></div>
 {% for item in catalog['items'] %}
 <div class="item-card" style="padding:16px">
-<h3>{{item.name or '(Tên không có trong phản hồi)'}}</h3>
+<h3>{{item.name or '(Name missing from response)'}}</h3>
 <p><b>ID:</b> <code>{{item.id or '—'}}</code> · <b>Code:</b> <code>{{item.code or '—'}}</code></p>
-{% if catalog.provider=='dreamship' and item.id %}<a class="quiet-link" href="/mappings/catalog/dreamship?item_id={{item.id}}">Xem Item detail &amp; Print Areas</a>{% endif %}
+{% if catalog.provider=='dreamship' and item.id %}<a class="quiet-link" href="/mappings/catalog/dreamship?item_id={{item.id}}">View item details and print areas</a>{% endif %}
 {% if item.print_areas %}<p><b>Printareas:</b> {% for area in item.print_areas %}<code>{{area.key}}</code> {{area.name}} {% endfor %}</p>{% endif %}
 {% if item.variants %}<div class="table-wrap"><table><thead><tr><th>Variant ID</th><th>SKU</th><th>Name</th><th>Size</th><th>Color</th></tr></thead><tbody>
 {% for v in item.variants %}<tr><td><code>{{v.id}}</code></td><td><code>{{v.sku}}</code></td><td>{{v.name}}</td><td>{{v.size}}</td><td>{{v.color}}</td></tr>{% endfor %}
 </tbody></table></div>
-{% else %}<p class="soft-note">Chưa tìm thấy danh sách biến thể trong phản hồi này; cần kiểm tra chi tiết sản phẩm tại nhà in.</p>{% endif %}
+{% else %}<p class="soft-note">This response contains no variants. Check the product details with the provider.</p>{% endif %}
 <small class="soft-note">Available API fields: {{item.schema_fields|join(', ')}}</small>
 </div>
 {% else %}
-<p class="emptyrow">Không có dữ liệu hiển thị trên trang này.</p>
+<p class="emptyrow">No catalog data on this page.</p>
 {% endfor %}
 <div class="padding24" style="display:flex;justify-content:space-between">
-{% if catalog.page>1 %}<a href="/mappings/catalog/{{catalog.provider}}?page={{catalog.page-1}}">← Trang trước</a>{% endif %}
-{% if not item_id %}<a href="/mappings/catalog/{{catalog.provider}}?page={{catalog.page+1}}">Trang tiếp theo →</a>{% endif %}
+{% if catalog.page>1 %}<a href="/mappings/catalog/{{catalog.provider}}?page={{catalog.page-1}}">← Previous page</a>{% endif %}
+{% if not item_id %}<a href="/mappings/catalog/{{catalog.provider}}?page={{catalog.page+1}}">Next page →</a>{% endif %}
 </div></div>
 {% endblock %}

@@ -101,7 +101,7 @@ def test_staff_button_import_and_manual_window_are_bound_to_face(auth,monkeypatc
     files = {'template':('window.png',ai_image.png(mask),'image/png')}
     client.post(url+'/photo-window',data={**form,'confirm':'yes'},files=files)
     page = client.get(order_url).text
-    assert 'Khuôn vùng ảnh do nhân viên xác nhận' in page
+    assert 'Staff verified the photo mask' in page
     link = re.search(r'data-chat-layout href="([^"]+)"',page)[1].replace('&amp;','&')
     guide = client.get(link)
     assert guide.status_code == 200 and ai_image.raster(guide.content).size == (1024,1024)

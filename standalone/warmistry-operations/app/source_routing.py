@@ -19,23 +19,23 @@ PROVIDERS = SUPPORTED | {'printify', 'printbelle'}
 
 def directory(payload):
     if not isinstance(payload, list) or not 0 < len(payload) <= 5000:
-        raise ValueError('Cần danh sách Product Base từ Teeinblue Portal.')
+        raise ValueError('Provide the Product Base list from the Teeinblue portal.')
     routes = {}
     for base in payload:
         provider = str(base['provider']).lower().strip()
         base_id = str(base['base'])
         if provider not in PROVIDERS or not base_id.isascii() or not base_id.isdigit():
-            raise ValueError('Product Base hoặc tên xưởng không hợp lệ.')
+            raise ValueError('Invalid Product Base or provider name.')
         if not isinstance(base['areas'], list) or not isinstance(base['variants'], list):
-            raise ValueError('Thiếu bảng vùng in hoặc biến thể.')
+            raise ValueError('The print area or variant table is missing.')
         if any(not isinstance(a, list) or len(a) < 6 for a in base['areas']):
-            raise ValueError('Vùng in không đúng định dạng Teeinblue.')
+            raise ValueError('The print area is not in Teeinblue format.')
         for variant in base['variants']:
             if not isinstance(variant, list) or len(variant) < 4:
-                raise ValueError('Biến thể không đúng định dạng Teeinblue.')
+                raise ValueError('The variant is not in Teeinblue format.')
             vid = str(variant[0])
             if not re.fullmatch(r'[0-9]{1,15}', vid) or vid in routes:
-                raise ValueError('TIB Variant ID trùng hoặc không hợp lệ.')
+                raise ValueError('Duplicate or invalid Teeinblue variant ID.')
             # Bind the reusable approval to the complete source specification.
             spec = [base_id, provider, base['name'], base['code'], variant, base['areas']]
             signature = hashlib.sha256(json.dumps(spec, ensure_ascii=False).encode()).hexdigest()
@@ -44,7 +44,7 @@ def directory(payload):
                                variant=variant, print_areas=base['areas'],
                                areas=[str(a[1]).lower().removeprefix('artwork_') for a in base['areas']])
     if not routes:
-        raise ValueError('Danh mục chưa có biến thể.')
+        raise ValueError('The catalog contains no variants.')
     return routes
 
 

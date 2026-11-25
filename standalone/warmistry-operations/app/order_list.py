@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import datetime, timezone
 import json
+import re
 from urllib.parse import urlencode
 
 from sqlalchemy import func, select
@@ -10,15 +11,16 @@ from sqlalchemy.orm import selectinload
 from .dashboard_sales import CATALOG, SHOP_TIME
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import needs_attention, review_lines
+from .source_routing import get_routes, source_for
 
-TABS = {'': 'Tất cả', 'needs_review': 'Cần duyệt', 'released': 'Đã gửi xưởng', 'attention': 'Cần xử lý'}
-PROVIDERS = {'printway': 'Printway', 'dreamship': 'Dreamship', 'printify': 'Printify (lịch sử)',
-             'unknown': 'Chưa rõ xưởng'}
-STAGES = {'pending_review': 'Chờ duyệt file', 'reviewed': 'Đã duyệt file, chờ gửi',
-          'unpaid': 'Chờ thanh toán', 'sent': 'Đã gửi xưởng', 'production': 'Đang sản xuất',
-          'partial': 'Fulfill một phần', 'fulfilled': 'Đã fulfill / vận chuyển',
-          'delivered': 'Đã giao đến khách', 'cancelled': 'Đã hủy', 'refunded': 'Đã hoàn / hủy thanh toán',
-          'reconcile': 'Cần đối soát'}
+TABS = {'': 'All', 'needs_review': 'Needs review', 'released': 'Sent to provider', 'attention': 'Needs attention'}
+PROVIDERS = {'printway': 'Printway', 'dreamship': 'Dreamship', 'printify': 'Printify (legacy)',
+             'unknown': 'Unknown provider'}
+STAGES = {'pending_review': 'Awaiting file review', 'reviewed': 'Approved, awaiting dispatch',
+          'unpaid': 'Awaiting payment', 'sent': 'Sent to provider', 'production': 'In production',
+          'partial': 'Partially fulfilled', 'fulfilled': 'Fulfilled / shipped',
+          'delivered': 'Delivered', 'cancelled': 'Cancelled', 'refunded': 'Refunded / voided',
+          'reconcile': 'Needs reconciliation'}
 
 
 def in_review(status='needs_review'):
@@ -62,7 +64,7 @@ def wait_badge(stamp, now):
     stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
     seconds = max(0, int((now - stamp).total_seconds()))
     hours, minutes = divmod(seconds // 60, 60)
-    return {'start': int(stamp.timestamp()), 'label': f'Đã chờ {hours}h {minutes}p' if hours else f'Đã chờ {minutes}p',
+    return {'start': int(stamp.timestamp()), 'label': f'Waiting {hours}h {minutes}m' if hours else f'Waiting {minutes}m',
             'color': 'green' if seconds < 900 else 'yellow' if seconds <= 1800 else 'red',
             'placed': stamp.astimezone(SHOP_TIME).strftime('%d/%m/%Y %H:%M %Z')}
 
@@ -102,6 +104,38 @@ def variant_chips(variant):
             value = ' / '.join(part.capitalize() if len(part) > 3 else part for part in value.split('/'))
         chips.append(value)
     return chips
+
+
+# Teeinblue's Size option can also contain the shape, sides or orientation.
+SHAPE_NAMES = {
+    'circle': 'Round', 'circular': 'Round', 'round': 'Round', 'heart': 'Heart',
+    'square': 'Square', 'rectangle': 'Rectangle', 'rectangular': 'Rectangle',
+    'oval': 'Oval', 'star': 'Star', 'hexagon': 'Hexagon', 'hexagonal': 'Hexagon',
+    'scalloped': 'Scalloped', 'bone': 'Bone', 'custom shape': 'Custom shape',
+}
+SHAPE_WORD = re.compile(r'(?<![a-z])(' + '|'.join(SHAPE_NAMES) + r')(?![a-z])', re.I)
+SIZE_VALUE = re.compile(
+    r'(?<![a-z0-9])(?:\d+(?:\.\d+)?\s*["″]?\s*[x×]\s*\d+(?:\.\d+)?|'
+    r'\d+(?:\.\d+)?\s*(?:oz|inch(?:es)?|in|cm|mm)\b)|'
+    r'^(?:one size|xs|s|m|l|xl|xxl|[2-9]xl)$', re.I)
+
+
+def line_options(variant_title, route):
+    """Use the exact Teeinblue variant, with saved order options for older lines."""
+    route = route if route and not route.get('changed') else {}
+    variant = route.get('variant') or []
+    size = str(variant[3] or '').strip() if len(variant) > 3 else ''
+    choices = [v.strip() for v in (variant_title or '').split(' / ') if v.strip()]
+    if size.casefold() in ('', 'default', 'default title'):
+        # Teeinblue groups the variant type, color and size using spaced slashes.
+        # Scan backwards to keep the full size option (including face count).
+        size = next((v for v in reversed(choices) if SIZE_VALUE.search(v)
+                     or ('/' in v and SHAPE_WORD.search(v))), '')
+    for source in (size, ' / '.join(choices), route.get('name') or ''):
+        shapes = {SHAPE_NAMES[m.lower()] for m in SHAPE_WORD.findall(source)}
+        if shapes:
+            return size, next(iter(shapes)) if len(shapes) == 1 else ''
+    return size, ''
 
 
 def placed_label(stamp, sale_day):
@@ -159,16 +193,19 @@ def listing(db, q, status, provider, stage, page):
              .where(*base).order_by(OrderListSource.placed_at.desc().nullslast(), Order.created_at.desc(), Order.id.desc())
              .offset((page - 1) * 50).limit(50))
     images, titles = storefront_catalog(db)
+    routes = get_routes(db)
     now = datetime.now(timezone.utc)
     rows = []
     for order, metadata, sale_day, active in db.execute(query):
-        primary = order.items[0] if order.items else None
         ids = json.loads(metadata.product_ids) if metadata else {}
-        image = storefront_thumb(primary, ids, images, titles) if primary else ''
+        lines = []
+        for item in order.items:
+            size, shape = line_options(item.variant, source_for(routes, item.sku))
+            lines.append(dict(item=item, size=size, shape=shape, image=storefront_thumb(item, ids, images, titles),
+                              provider=item.provider_hint or item.provider))
         stamp = wait_badge(metadata.placed_at if metadata else None, now)
-        names = list(dict.fromkeys((i.provider_hint or i.provider or '').lower() for i in order.items))
-        rows.append({'order': order, 'image': image, 'time': stamp, 'placed': placed_label(stamp, sale_day),
-                     'waiting': active, 'providers': names})
+        rows.append(dict(order=order, lines=lines, image=lines[0]['image'] if lines else '',
+                         time=stamp, placed=placed_label(stamp, sale_day), waiting=active))
 
     def list_url(**changes):
         params = dict(q=q, status=status, provider=provider, stage=stage)

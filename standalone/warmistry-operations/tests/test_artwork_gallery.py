@@ -49,7 +49,7 @@ def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
         oid,iid=order.id,item.id
     page=client.get(f'/orders/{oid}')
     assert page.status_code==200
-    assert 'Mặt trước' in page.text and 'Mặt sau' in page.text and 'Chọn ảnh PNG/JPG' in page.text
+    assert 'Front' in page.text and 'Back' in page.text and 'Choose a PNG or JPG image' in page.text
     csrf=re.search(r'name="csrf" value="([^"]+)"',page.text).group(1)
     old_signature=re.search(r'name="viewed_signature" value="([^"]+)"',page.text).group(1)
     base=f'/orders/{oid}/items/{iid}'
@@ -57,8 +57,8 @@ def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
     def upload(area, file=data):
         return client.post(base+'/artwork-upload',data={'area':area,'csrf':csrf},
                            files={'artwork':('sample.png',file,'image/png')})
-    assert 'không khớp' in upload('wrong').text
-    assert 'Đã thay file' in upload('back').text
+    assert 'does not match' in upload('wrong').text
+    assert 'Print file replaced' in upload('back').text
     assert client.get(base+'/artwork-preview/back').content==data
     replacement = client.get(base+'/artwork-preview/back?download=true')
     assert replacement.content == data and 'attachment;' in replacement.headers['content-disposition']
@@ -74,16 +74,16 @@ def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
     assert client.head(path).headers['content-length']==str(len(data))
     assert client.get(parts.path).status_code==404
     assert not verify_delivery('wrong.png',parts.query.split('=',1)[1])
-    assert 'trang đã cũ' in client.post(base+'/review',data={'csrf':csrf,'confirm':'yes','viewed_signature':old_signature}).text
-    assert 'Đã thay file' in upload('back').text
+    assert 'The print file or page has changed' in client.post(base+'/review',data={'csrf':csrf,'confirm':'yes','viewed_signature':old_signature}).text
+    assert 'Print file replaced' in upload('back').text
     assert client.get(path).status_code==404
-    assert 'Đã quay lại' in client.post(base+'/artwork-restore',data={'csrf':csrf,'area':'back'}).text
+    assert 'Original Teeinblue file restored' in client.post(base+'/artwork-restore',data={'csrf':csrf,'area':'back'}).text
     with SessionLocal.begin() as db:
         assert db.scalar(select(func.count()).select_from(ArtworkFile))==0
         assert db.scalar(select(func.count()).select_from(ArtworkOverride))==0
         assert validated_artworks(db.get(Item,iid))['back']=='https://cdn.example.test/back.png'
         db.add(TeeinblueFulfillment(order_id=oid,blocks_dispatch=True,status='sent'))
-    assert 'File in đã khóa' in upload('front').text
+    assert 'The print file is locked' in upload('front').text
     assert 'class="artwork-picker"' not in client.get(f'/orders/{oid}').text
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(Job))==0

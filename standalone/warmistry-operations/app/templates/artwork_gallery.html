@@ -1,9 +1,9 @@
 {% from 'drawer_fields.html' import original_download %}
 {% set locked=edit_lock(item,order) %}
-<section class="artwork-section" aria-label="File thiết kế">
-  <h3>File thiết kế</h3>
+<section class="artwork-section" aria-label="Print files">
+  <h3>Print files</h3>
   {% if item.sku and order.items|selectattr('sku','equalto',item.sku)|list|length > 1 %}
-    <p class="soft-note">{% if item.shopify_id.startswith('gid://shopify/LineItem/') %}Mã dòng Shopify · {{item.shopify_id.split('/')[-1]}}{% else %}Mã dòng nguồn · {{item.shopify_id}}{% endif %}. SKU này xuất hiện nhiều lần trong đơn. Hãy đối chiếu thiết kế theo từng dòng.</p>
+    <p class="soft-note">{% if item.shopify_id.startswith('gid://shopify/LineItem/') %}Shopify line item ID · {{item.shopify_id.split('/')[-1]}}{% else %}Source line item ID · {{item.shopify_id}}{% endif %}. This SKU appears on multiple lines. Verify each line item against its own design.</p>
   {% endif %}
   <div class="artwork-grid">
   {% for card in galleries[item.id] %}
@@ -12,48 +12,48 @@
     {% set url=endpoint ~ '/artwork-preview/' ~ card.area if override else (card.originals[0].url if card.originals|length==1 else '') %}
     <article class="artwork-card">
       {% if url %}
-      <a class="artwork-canvas" data-zoom-artwork="{{card.label}}" href="{{url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở file {{card.label}}">
+      <a class="artwork-canvas" data-zoom-artwork="{{card.label}}" href="{{url}}" target="_blank" rel="noopener noreferrer" aria-label="Open file {{card.label}}">
         <img data-artwork-image src="{{url}}" alt="{{card.label}}" decoding="async" referrerpolicy="no-referrer">
-        <span class="artwork-error" hidden>Ảnh chưa tải được. Mở file để kiểm tra ↗</span>
+        <span class="artwork-error" hidden>Image failed to load. Open the file to inspect it ↗</span>
       </a>
       {% else %}
-      <div class="artwork-canvas empty">{% if card.originals %}Có nhiều file cho cùng vùng in{% elif lines is defined and lines and lines.values()|selectattr('sku','equalto',item.sku)|selectattr('unassigned_files','defined')|list %}<a href="#unassigned-artwork">Xem file Teeinblue đang chờ ghép đúng dòng sản phẩm</a>{% else %}Warmistry chưa nhận được file in cho vùng này từ Teeinblue{% endif %}</div>
+      <div class="artwork-canvas empty">{% if card.originals %}Multiple files for this print area{% elif lines is defined and lines and lines.values()|selectattr('sku','equalto',item.sku)|selectattr('unassigned_files','defined')|list %}<a href="#unassigned-artwork">View Teeinblue artwork pending line item matching</a>{% else %}Warmistry has not received the print file for this area from Teeinblue.{% endif %}</div>
       {% endif %}
       <div class="artwork-body">
         <h4>{{card.label}}</h4>
         <div class="artwork-source">{{override.filename if override else 'Teeinblue'}}</div>
         {% if not preview_only %}
-        <p class="print-match" data-print-match data-width="{{card.spec[3] if card.spec else ''}}" data-height="{{card.spec[4] if card.spec else ''}}" data-dpi="{{card.spec[5] if card.spec else ''}}">{{'Đang đọc kích thước…' if url else 'Chưa đủ file để đối chiếu'}}</p>
-        <details class="print-spec"><summary>Thông số vùng in</summary>{% endif %}
+        <p class="print-match" data-print-match data-width="{{card.spec[3] if card.spec else ''}}" data-height="{{card.spec[4] if card.spec else ''}}" data-dpi="{{card.spec[5] if card.spec else ''}}">{{'Reading dimensions…' if url else 'Missing artwork for comparison'}}</p>
+        <details class="print-spec"><summary>Print area specifications</summary>{% endif %}
         <dl>
-          <dt>Vùng in</dt><dd>{{card.raw_key}}{% if card.spec and card.spec[2] and card.spec[2]!=card.raw_key %} · {{card.spec[2]}}{% endif %}</dd>
-          <dt>Kích thước file</dt><dd data-artwork-size>{{'Đang đọc ảnh…' if url else 'Chưa xác định'}}</dd>
-          {% if card.spec and card.spec[3] and card.spec[4] %}<dt>Vùng in theo Product Base</dt><dd>{{card.spec[3]}} × {{card.spec[4]}} px{% if card.spec[5] %} · {{card.spec[5]}} DPI{% endif %}</dd>{% endif %}
+          <dt>Print area</dt><dd>{{card.raw_key}}{% if card.spec and card.spec[2] and card.spec[2]!=card.raw_key %} · {{card.spec[2]}}{% endif %}</dd>
+          <dt>File dimensions</dt><dd data-artwork-size>{{'Reading image…' if url else 'Unknown'}}</dd>
+          {% if card.spec and card.spec[3] and card.spec[4] %}<dt>Product Base print area</dt><dd>{{card.spec[3]}} × {{card.spec[4]}} px{% if card.spec[5] %} · {{card.spec[5]}} DPI{% endif %}</dd>{% endif %}
         </dl>{% if not preview_only %}</details>{% endif %}
         {% if url %}
-          {% if override %}<a class="download-file" href="{{url}}?download=true" aria-label="Tải file {{card.label}}"><span aria-hidden="true">↓</span> Tải file</a>
+          {% if override %}<a class="download-file" href="{{url}}?download=true" aria-label="Download {{card.label}}"><span aria-hidden="true">↓</span> Download file</a>
           {% else %}{{original_download(order.id, url, card.label)}}{% endif %}
         {% endif %}
         {% if preview_only and card.originals|length>1 and not override %}
-          {% for src in card.originals %}<div><a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer" data-zoom-artwork="{{card.label}} · {{loop.index}}">Mở file {{loop.index}} ↗</a> {{original_download(order.id,src.url,card.label ~ ' ' ~ loop.index)}}</div>{% endfor %}
-        {% elif override or card.originals|length>1 %}{% for src in card.originals %}<a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer">Mở bản Teeinblue gốc{% if not loop.first or card.originals|length>1 %} {{loop.index}}{% endif %} ↗</a>{% endfor %}{% endif %}
+          {% for src in card.originals %}<div><a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer" data-zoom-artwork="{{card.label}} · {{loop.index}}">Open file {{loop.index}} ↗</a> {{original_download(order.id,src.url,card.label ~ ' ' ~ loop.index)}}</div>{% endfor %}
+        {% elif override or card.originals|length>1 %}{% for src in card.originals %}<a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer">Open original Teeinblue artwork{% if not loop.first or card.originals|length>1 %} {{loop.index}}{% endif %} ↗</a>{% endfor %}{% endif %}
         {% if not preview_only and not locked and card.can_upload %}
-        <details class="artwork-edit"><summary>Thay file {{card.label|lower}}</summary>
+        <details class="artwork-edit"><summary>Replace {{card.label|lower}} file</summary>
           <form action="{{endpoint}}/artwork-upload" method="post" enctype="multipart/form-data" class="artwork-picker">
             <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
-            <label>Chọn ảnh PNG/JPG · tối đa 12 MB<input type="file" name="artwork" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required></label>
-            <div class="artwork-local" hidden><img alt="Xem trước file vừa chọn"><small aria-live="polite"></small></div>
-            <button class="btn small primary" type="submit">Lưu file thay thế</button>
+            <label>Choose a PNG or JPG image · up to 12 MB<input type="file" name="artwork" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required></label>
+            <div class="artwork-local" hidden><img alt="Selected file preview"><small aria-live="polite"></small></div>
+            <button class="btn small primary" type="submit">Save replacement</button>
           </form>
         </details>
-        {% if override %}<form method="post" action="{{endpoint}}/artwork-restore"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}"><button class="btn outline small">Khôi phục file gốc</button></form>{% endif %}
+        {% if override %}<form method="post" action="{{endpoint}}/artwork-restore"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}"><button class="btn outline small">Restore original file</button></form>{% endif %}
         {% endif %}
       </div>
     </article>
   {% else %}
-    <p>Chưa có file thiết kế hoặc vùng in.</p>
+    <p>No print files or print areas available.</p>
   {% endfor %}
   </div>
-  {% if locked %}<p class="soft-note">{{locked}}</p>{% elif not preview_only %}<p class="soft-note">Khi thay hoặc khôi phục file, nhân viên cần duyệt lại bản in trước khi gửi xưởng.</p>{% endif %}
-  {% if item.preview_url %}<a class="quiet-link" href="{{item.preview_url}}" target="_blank" rel="noopener noreferrer">Mở bản xem trước sản phẩm ↗</a>{% endif %}
+  {% if locked %}<p class="soft-note">{{locked}}</p>{% elif not preview_only %}<p class="soft-note">After replacing or restoring a file, approve the artwork again before sending the order to the provider.</p>{% endif %}
+  {% if item.preview_url %}<a class="quiet-link" href="{{item.preview_url}}" target="_blank" rel="noopener noreferrer">Open product preview ↗</a>{% endif %}
 </section>

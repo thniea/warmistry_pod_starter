@@ -1,28 +1,28 @@
 {% macro usps_links(label) -%}
-  {% if label %}<a href="https://tools.usps.com/tracking/{{ label }}" target="_blank" rel="noopener noreferrer">Xem hành trình trên USPS ↗</a>{% endif %}
-  <a href="https://www.usps.com/manage/" target="_blank" rel="noopener noreferrer">Nhập mã trên trang USPS ↗</a>
+  {% if label %}<a href="https://tools.usps.com/tracking/{{ label }}" target="_blank" rel="noopener noreferrer">Track shipment on USPS ↗</a>{% endif %}
+  <a href="https://www.usps.com/manage/" target="_blank" rel="noopener noreferrer">Enter tracking number on USPS ↗</a>
 {%- endmacro %}
 
 {% macro shipment_tracking(shipment, source, source_status) -%}
   {% set label = usps_label(shipment) %}
   {% if label is not none %}
     <details class="usps-tracking" open>
-      <summary>Theo dõi USPS{% if label %} · {{ label }}{% endif %}</summary>
+      <summary>USPS tracking{% if label %} · {{ label }}{% endif %}</summary>
       <div class="usps-details">
         {% if label or shipment.number %}
-          <div>Mã vận đơn · <code>{{ label or shipment.number }}</code></div>
-          <button class="btn outline small" data-copy-tracking type="button" hidden>Sao chép mã</button>
+          <div>Tracking number · <code>{{ label or shipment.number }}</code></div>
+          <button class="btn outline small" data-copy-tracking type="button" hidden>Copy number</button>
           <span role="status" class="copy-result"></span>
         {% endif %}
-        {% if source_status %}<div>Trạng thái từ {{ source }} · {{ source_status }}</div>{% endif %}
+        {% if source_status %}<div>Status from {{ source }} · {{ source_status }}</div>{% endif %}
         {{usps_links(label)}}
       </div>
     </details>
   {% else %}
-    <div class="usps-details">{{ shipment.carrier or 'Chưa rõ hãng' }} {% if shipment.number %}<code>{{shipment.number}}</code>
-      <button class="btn outline small" data-copy-tracking type="button" hidden>Sao chép mã</button><span role="status" class="copy-result"></span>{% endif %}
-      <div>{{'Trạng thái từ ' ~ source ~ ' · ' ~ source_status if source_status else 'Chưa có trạng thái hành trình'}}</div>
-      {% if shipment.url %}<a href="{{ shipment.url }}" target="_blank" rel="noopener noreferrer">Theo dõi ↗</a>{% endif %}
+    <div class="usps-details">{{ shipment.carrier or 'Unknown carrier' }} {% if shipment.number %}<code>{{shipment.number}}</code>
+      <button class="btn outline small" data-copy-tracking type="button" hidden>Copy number</button><span role="status" class="copy-result"></span>{% endif %}
+      <div>{{'Status from ' ~ source ~ ' · ' ~ source_status if source_status else 'No shipment status yet'}}</div>
+      {% if shipment.url %}<a href="{{ shipment.url }}" target="_blank" rel="noopener noreferrer">Track shipment ↗</a>{% endif %}
     </div>
   {% endif %}
 {%- endmacro %}

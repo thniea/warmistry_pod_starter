@@ -49,9 +49,9 @@ def test_customer_metrics_filters_and_customer_owned_assets(auth):
         assert metrics['spent'] == '30.00 CAD · 95.01 USD'
         assert metrics['count'] == 4 and metrics['cancelled'] == 1 and metrics['custom'] == 4
         assert '47.51 USD' in metrics['average'] and len(metrics['addresses']) == 2
-        assert {a['kind'] for a in metrics['assets']} == {'Ảnh khách tải lên','File thiết kế'}
+        assert {a['kind'] for a in metrics['assets']} == {'Customer upload','Design file'}
         assert metrics['last']['order'].name == '#A4'
-        assert metrics['flags'] == ['Đã hủy đơn']
+        assert metrics['flags'] == ['Cancelled order']
         def listing(**kwargs):
             args=dict(q='',group='',processing=False,complaint=False,start='',end='',sort='recent',size=10,page=1)
             args.update(kwargs)
@@ -94,7 +94,7 @@ def test_notes_complaints_retries_author_and_data_isolation(auth):
         case = db.scalar(select(CustomerEntry.id).where(CustomerEntry.kind=='complaint'))
     page = client.get('/customers?complaint=1').text
     assert f'href="/customers/{a}"' in page and f'href="/customers/{b}"' not in page
-    assert 'Email bị trả lại' in page
+    assert 'Email bounced' in page
     assert submit('resolved',cid=b,resolves_id=case).status_code == 422
     assert submit('resolved',resolves_id=case).status_code == 303
     assert submit('email_restored').status_code == 303
@@ -102,7 +102,7 @@ def test_notes_complaints_retries_author_and_data_isolation(auth):
     with SessionLocal() as db:
         data = profile(db, db.get(Customer,a))
         assert data['complaint_orders']==1 and data['flags']==[]
-        assert any(e['title']=='Đã gửi email thông báo' for e in data['timeline'])
+        assert any(e['title']=='Notification email sent' for e in data['timeline'])
     assert 'Staff observation' not in client.get(f'/customers/{b}').text
 
 

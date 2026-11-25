@@ -19,7 +19,7 @@ class MatchingError(Exception):pass
 
 def source_product(base_id:str, client=None):
     if not re.fullmatch(r'[1-9][0-9]{0,10}',str(base_id)):
-        raise MatchingError("Product Base ID phải là số dương.")
+        raise MatchingError("The Product Base ID must be a positive number.")
     result={'id':str(base_id),'name':'','catalog_code':'','variants':[],'areas':[],'status':'manual'}
     if not (settings.teeinblue_mcp_token and settings.teeinblue_mcp_url):
         with SessionLocal() as db:
@@ -28,7 +28,7 @@ def source_product(base_id:str, client=None):
                 cached=json.loads(entry.value)
                 if cached['status']=='verified' and datetime.fromisoformat(cached['checked_at'])>datetime.now(timezone.utc)-timedelta(hours=2):
                     return cached
-        result['message']="Web Service chưa cấu hình Teeinblue MCP; điền Shopify SKU và Teeinblue Variant theo Product Base, chưa coi là tự xác minh."
+        result['message']="Teeinblue MCP is not configured on the web service. Enter the Shopify SKU and Teeinblue variant from the Product Base for manual verification."
         return result
     api=None
     try:
@@ -36,10 +36,10 @@ def source_product(base_id:str, client=None):
         api.initialize()
         available=api.discovery()
         if not all(t in available for t in ('get-product-tool','list-product-variants-tool','list-printareas-tool')):
-            raise MatchingError("Teeinblue MCP thiếu công cụ đọc Product Base/Variant/Printarea.")
+            raise MatchingError("Teeinblue MCP is missing the tools needed to read the Product Base, variants or print areas.")
         product=_single_product(api.call('get-product-tool',{'product_id':int(base_id)}))
         if str(product.get('id',''))!=str(base_id):
-            raise MatchingError("Teeinblue trả Product Base ID không khớp. Không tự mapping.")
+            raise MatchingError("Teeinblue returned a different Product Base ID. Automatic mapping has stopped.")
         variants=_list_data(api.call('list-product-variants-tool',{'product_id':int(base_id)}),'variants')
         areas=_list_data(api.call('list-printareas-tool',{'product_id':int(base_id)}),'printareas')
         result['name']=str(product.get('title') or product.get('name') or '')[:160]
@@ -54,11 +54,11 @@ def source_product(base_id:str, client=None):
             'name':str(a.get('name') or a.get('position') or '')[:80]
         } for a in areas[:30] if isinstance(a,dict)]
         result['status']='verified'
-        result['message']='Đã đọc Product Base chính xác từ Teeinblue MCP; xưởng/variant đối ứng vẫn cần nhân viên xác nhận.'
+        result['message']='The Product Base was verified through Teeinblue MCP. Confirm the corresponding provider and variant.'
         return result
     except (TeeinblueMCPError,httpx.HTTPError) as exc:
         result['status']='unavailable'
-        result['message']='Teeinblue MCP chưa đọc được; không tự xác minh Product Base. Kiểm tra token và endpoint trên Web Service.'
+        result['message']='Could not verify the Product Base through Teeinblue MCP. Check the token and endpoint on the web service.'
         return result
     finally:
         if api is not None:api.close()
@@ -86,7 +86,7 @@ def refresh_draft_bases(limit=4):
             evidence={'id':base,'status':'unavailable'}
         evidence['checked_at']=now.isoformat()
         if evidence['status']=='verified':
-            evidence['message']='Product Base do tiến trình đồng bộ đọc từ Teeinblue lúc '+evidence['checked_at']
+            evidence['message']='The sync retrieved this Product Base from Teeinblue at '+evidence['checked_at']
             verified+=1
         with SessionLocal.begin() as db:
             db.merge(State(key=key,value=json.dumps(evidence,ensure_ascii=False)))
@@ -96,7 +96,7 @@ def refresh_draft_bases(limit=4):
 def candidate_products(provider:str,search:str='',code:str='',pages:int=3):
     """Discover candidates, not equivalence claims. Bounded catalog reads."""
     if provider not in ('printway','dreamship'):
-        raise MatchingError('Chỉ hỗ trợ Printway và Dreamship.')
+        raise MatchingError('Only Printway and Dreamship are supported.')
     if code:
         if provider=='printway':
             # Exact Product Code uses supplier's read-only detail POST, NOT order-create.
@@ -119,8 +119,8 @@ def candidate_products(provider:str,search:str='',code:str='',pages:int=3):
 def printway_detail(code:str,http=None):
     """Read-only Printway POST /products/detail, NOT /order/create-new-order."""
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',code or ''):
-        raise MatchingError('Printway Product Code không hợp lệ.')
-    if not settings.printway_token:raise MatchingError('Printway API token chưa cấu hình.')
+        raise MatchingError('Invalid Printway product code.')
+    if not settings.printway_token:raise MatchingError('The Printway API token has not been configured.')
     owned=http is None
     client=http or httpx.Client(timeout=18,follow_redirects=False)
     try:
@@ -132,11 +132,11 @@ def printway_detail(code:str,http=None):
         if response.status_code!=200:
             raise MatchingError('Printway Product Detail API HTTP '+str(response.status_code))
         raw=response.json()
-        if not isinstance(raw,dict):raise MatchingError('Printway Product Detail trả JSON không hợp lệ.')
+        if not isinstance(raw,dict):raise MatchingError('Printway Product Detail returned invalid JSON.')
         detail=raw.get('data') or raw.get('result')
         if isinstance(detail,list):
             detail=detail[0] if detail and isinstance(detail[0],dict) else {}
-        if not isinstance(detail,dict):raise MatchingError('Printway Product Detail thiếu object data.')
+        if not isinstance(detail,dict):raise MatchingError('The Printway Product Detail response is missing its data object.')
         row=_normalize(detail,detail=True)
         if not row['code']:row['code']=code
         # Locations may be on product or variant; surface both without inventing defaults.
@@ -146,6 +146,6 @@ def printway_detail(code:str,http=None):
         row['source']='printway_product_detail'
         return row
     except (httpx.HTTPError,ValueError,TypeError) as exc:
-        raise MatchingError('Không truy vấn được Printway Product Detail.') from exc
+        raise MatchingError('Could not retrieve product details from Printway.') from exc
     finally:
         if owned:client.close()

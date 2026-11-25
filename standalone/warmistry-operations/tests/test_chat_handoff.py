@@ -61,7 +61,7 @@ def test_offline_chat_references_draft_and_manual_selection(auth,monkeypatch):
         assert validated_artworks(i)['front']==LAYOUT
         assert not i.reviewed and not db.scalars(select(Job)).all()
         choose={'area':'front','version':review_form_signature(i),'draft_id':draft.id,'csrf':csrf}
-    assert 'Đã chọn bản AI' in client.post(line+'/ai-select',data=choose).text
+    assert 'AI design selected' in client.post(line+'/ai-select',data=choose).text
     bundle=ZipFile(io.BytesIO(client.get('/tools/chat-draft-extension.zip').content))
     manifest=json.loads(bundle.read('manifest.json'))
     assert set(bundle.namelist())=={'manifest.json','warmistry.js','worker.js','composer.js'}

@@ -1,27 +1,27 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}Khách hàng{% endblock %}{% block title %}Khách hàng · Warmistry{% endblock %}
+{% block breadcrumb %}Customers{% endblock %}{% block title %}Customers · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">WORKSPACE / CUSTOMERS</div><h1>Khách hàng</h1><p>{{count}} hồ sơ phù hợp</p></div></div>
+<div class="pageheading"><div><div class="overline">WORKSPACE / CUSTOMERS</div><h1>Customers</h1><p>{{count}} matching profiles</p></div></div>
 <section class="panel customer-directory">
   <form class="customer-filters" method="get" action="/customers">
-    <label>Tìm khách hàng<input type="search" name="q" value="{{q}}" placeholder="Tên hoặc email"></label>
-    <label>Nhóm khách<select name="group"><option value="">Tất cả khách</option><option value="new" {% if group=='new' %}selected{% endif %}>Khách mới · 1 đơn</option><option value="returning" {% if group=='returning' %}selected{% endif %}>Khách quay lại · từ 2 đơn</option></select></label>
-    <label>Ngày tạo từ<input type="date" name="start" value="{{start}}"></label><label>Đến ngày<input type="date" name="end" value="{{end}}"></label>
-    <label>Sắp xếp<select name="sort">{% for k,v in sorts.items() %}<option value="{{k}}" {% if k==sort %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
-    <label>Số dòng/trang<select name="size">{% for s in sizes %}<option {% if s==size %}selected{% endif %}>{{s}}</option>{% endfor %}</select></label>
-    <div class="crm-filter-actions"><label><input type="checkbox" name="processing" value="1" {% if processing %}checked{% endif %}> Có đơn đang xử lý</label><label><input type="checkbox" name="complaint" value="1" {% if complaint %}checked{% endif %}> Có khiếu nại đang mở</label>
-      <button class="btn primary small">Áp dụng</button><a class="quiet-link" href="/customers">Xóa lọc</a>
+    <label>Find a customer<input type="search" name="q" value="{{q}}" placeholder="Name or email"></label>
+    <label>Customer type<select name="group"><option value="">All customers</option><option value="new" {% if group=='new' %}selected{% endif %}>New · 1 order</option><option value="returning" {% if group=='returning' %}selected{% endif %}>Returning · 2+ orders</option></select></label>
+    <label>Created from<input type="date" name="start" value="{{start}}"></label><label>Through<input type="date" name="end" value="{{end}}"></label>
+    <label>Sort by<select name="sort">{% for k,v in sorts.items() %}<option value="{{k}}" {% if k==sort %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+    <label>Rows per page<select name="size">{% for s in sizes %}<option {% if s==size %}selected{% endif %}>{{s}}</option>{% endfor %}</select></label>
+    <div class="crm-filter-actions"><label><input type="checkbox" name="processing" value="1" {% if processing %}checked{% endif %}> Has an order in progress</label><label><input type="checkbox" name="complaint" value="1" {% if complaint %}checked{% endif %}> Has an open complaint</label>
+      <button class="btn primary small">Apply</button><a class="quiet-link" href="/customers">Clear filters</a>
     </div>
   </form>
-  <div class="table-wrap"><table class="customer-table"><thead><tr><th>Khách hàng</th><th>Số đơn</th><th>Tổng chi tiêu</th><th>Đơn gần nhất</th><th title="Đơn có bằng chứng cá nhân hóa Teeinblue">Đơn custom<small>Teeinblue</small></th><th>Cờ cảnh báo</th></tr></thead>
+  <div class="table-wrap"><table class="customer-table"><thead><tr><th>Customer</th><th>Orders</th><th>Total spend</th><th>Latest order</th><th title="Orders with confirmed Teeinblue personalization">Custom orders<small>Teeinblue</small></th><th>Alerts</th></tr></thead>
   <tbody>{% for row in rows %}{% set c=row.customer %}
     <tr data-customer-row><td><div class="withavatar"><span class="avatar light">{{(c.name or '·')[:1]|upper}}</span><div>
-      <a class="row-link" data-customer-link href="/customers/{{c.id}}">{{c.name or 'Chưa có tên'}}</a><small>{{c.email or 'Chưa có email'}}</small></div></div></td>
-      <td><b>{{row.count}}</b><small>{{'Quay lại' if row.count>1 else 'Khách mới' if row.count==1 else ''}}</small></td>
-      <td class="crm-money">{{row.spent}}{% if row.unknown %}<small>{{row.unknown}} đơn thiếu số tiền thực thu</small>{% endif %}</td>
-      <td>{% if row.last %}{% set o=row.last.order %}<a class="quiet-link" href="/orders/{{o.id}}">{{o.name}}</a><small>{{row.last.date or 'Chưa có ngày đặt'}}</small>{% include 'order_status.html' %}{% else %}—{% endif %}</td>
-      <td>{{row.custom}}</td><td>{% for flag in row.flags %}<span class="pill {{'alert' if 'Khiếu nại' in flag or 'Email' in flag else 'amber'}}">{{flag}}</span> {% else %}<span class="field-label">—</span>{% endfor %}</td>
-    </tr>{% else %}<tr><td colspan="6" class="emptyrow">Không có khách hàng phù hợp.</td></tr>{% endfor %}</tbody></table></div>
-  <div class="tablefooter"><span>{{rows|length}} / {{count}} khách hàng</span><div>{% if page>1 %}<a class="btn outline small" href="{{page_url(page-1)}}">← Trước</a>{% endif %} Trang {{page}} / {{pages}} {% if page<pages %}<a class="btn outline small" href="{{page_url(page+1)}}">Sau →</a>{% endif %}</div></div>
+      <a class="row-link" data-customer-link href="/customers/{{c.id}}">{{c.name or 'Name unavailable'}}</a><small>{{c.email or 'Email unavailable'}}</small></div></div></td>
+      <td><b>{{row.count}}</b><small>{{'Returning' if row.count>1 else 'New' if row.count==1 else ''}}</small></td>
+      <td class="crm-money">{{row.spent}}{% if row.unknown %}<small>{{row.unknown}} orders missing payment amounts</small>{% endif %}</td>
+      <td>{% if row.last %}{% set o=row.last.order %}<a class="quiet-link" href="/orders/{{o.id}}">{{o.name}}</a><small>{{row.last.date or 'Order date unavailable'}}</small>{% include 'order_status.html' %}{% else %}—{% endif %}</td>
+      <td>{{row.custom}}</td><td>{% for flag in row.flags %}<span class="pill {{'alert' if 'complaint' in flag|lower or 'email' in flag|lower else 'amber'}}">{{flag}}</span> {% else %}<span class="field-label">—</span>{% endfor %}</td>
+    </tr>{% else %}<tr><td colspan="6" class="emptyrow">No customers match these filters.</td></tr>{% endfor %}</tbody></table></div>
+  <div class="tablefooter"><span>{{rows|length}} / {{count}} customers</span><div>{% if page>1 %}<a class="btn outline small" href="{{page_url(page-1)}}">← Previous</a>{% endif %} Page {{page}} / {{pages}} {% if page<pages %}<a class="btn outline small" href="{{page_url(page+1)}}">Next →</a>{% endif %}</div></div>
 </section>
 {% endblock %}

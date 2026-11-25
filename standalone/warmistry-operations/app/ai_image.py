@@ -20,31 +20,31 @@ def dimensions(spec):
     try:
         width, height, dpi = (int(value) for value in spec[3:6])
     except (TypeError, ValueError):
-        raise DesignError('Cần kích thước và DPI đã xác minh cho mặt in.')
+        raise DesignError('Verified dimensions and DPI are required for this print area.')
     if min(width, height) < 200 or width * height > MAX_PIXELS or not 1 <= dpi <= 2400:
-        raise DesignError('Kích thước hoặc DPI ngoài phạm vi xử lý.')
+        raise DesignError('The dimensions or DPI are outside the supported range.')
     return width, height, dpi
 
 
 def raster(data):
     if not data or len(data) > MAX_BYTES:
-        raise DesignError('Ảnh phải nhỏ hơn hoặc bằng 12 MB.')
+        raise DesignError('The image must be 12 MB or smaller.')
     try:
         with Image.open(io.BytesIO(data)) as image:
             if image.format not in ('PNG', 'JPEG', 'WEBP') or image.width * image.height > MAX_PIXELS or getattr(image, 'is_animated', False):
-                raise DesignError('Dùng ảnh tĩnh PNG, JPG hoặc WebP tối đa 16 megapixel.')
+                raise DesignError('Use a still PNG, JPG or WebP image of up to 16 megapixels.')
             result = ImageOps.exif_transpose(image).convert('RGBA')
             result.info.clear()
             return result
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise DesignError('Không đọc được ảnh nguồn.') from exc
+        raise DesignError('The source image could not be read.') from exc
 
 
 def png(image, dpi=None):
     buf = io.BytesIO()
     image.save(buf, format='PNG', **({'dpi': (dpi, dpi)} if dpi else {}))
     if buf.tell() > MAX_BYTES:
-        raise DesignError('Ảnh PNG vượt quá 12 MB.')
+        raise DesignError('The PNG exceeds 12 MB.')
     return buf.getvalue()
 
 
@@ -52,7 +52,7 @@ def mask_alpha(data, size):
     image = raster(data)
     alpha = image.getchannel('A')
     if image.size != size or alpha.getextrema() != (0, 255):
-        raise DesignError('Khuôn phải đúng kích thước và có cả phần in đục và phần trong suốt.')
+        raise DesignError('The mask must match the print dimensions and contain both opaque and transparent areas.')
     return alpha
 
 
@@ -65,7 +65,7 @@ def reference(data):
 def fetch_reference(url):
     from .artwork_download import download_key
     if not download_key(url):
-        raise DesignError('Nguồn ảnh chưa được xác minh. Hãy tải ảnh gốc lên.')
+        raise DesignError('The image source is unverified. Upload the original image.')
     try:
         with httpx.stream('GET', url, timeout=25, follow_redirects=False) as response:
             response.raise_for_status()
@@ -73,10 +73,10 @@ def fetch_reference(url):
             for chunk in response.iter_bytes(chunk_size=65536):
                 buf.extend(chunk)
                 if len(buf) > MAX_BYTES:
-                    raise DesignError('Ảnh từ nguồn vượt quá 12 MB.')
+                    raise DesignError('The source image exceeds 12 MB.')
         return bytes(buf)
     except httpx.HTTPError as exc:
-        raise DesignError('Chưa lấy được ảnh từ nguồn. Kiểm tra file gốc trên Teeinblue.') from exc
+        raise DesignError('Could not fetch the source image. Check the original file in Teeinblue.') from exc
 
 
 def generate(key, brief, photo_refs, layout_url, mask, size, **window):
@@ -118,7 +118,7 @@ def generate(key, brief, photo_refs, layout_url, mask, size, **window):
         response.raise_for_status()
         data = base64.b64decode(response.json()['data'][0]['b64_json'], validate=True)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise DesignError('OpenAI chưa trả về ảnh dùng được. Kiểm tra quyền API, hạn mức và lịch sử trước khi tạo lại.') from exc
+        raise DesignError('OpenAI did not return a usable image. Check API access, quota and request history before trying again.') from exc
     if window:
         return photo_expansion.compose(data,layout,window['region'],size)
     return print_png(data, size, alpha)
@@ -132,5 +132,5 @@ def print_png(data, size, alpha=None):
     if alpha is not None:
         canvas.putalpha(ImageChops.multiply(canvas.getchannel('A'), alpha))
     if not canvas.getchannel('A').getbbox():
-        raise DesignError('Bản AI không có nội dung bên trong vùng in.')
+        raise DesignError('The AI draft contains no artwork inside the print area.')
     return png(canvas, dpi)

@@ -109,7 +109,7 @@ def run():
             launches.append((number,source,opened.value))
         for number,source,target in launches:
             target.wait_for_url(CHAT)
-            expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=20000)
+            expect(source.locator('[data-chat-status]')).to_contain_text('Draft ready',timeout=20000)
             expect(target.locator('#prompt-textarea')).to_have_text(f'WARMISTRY TEST {number} Pet sample {number}', use_inner_text=True)
             expected_files = 'customer-1.png,teeinblue.png' if number == 1 else 'teeinblue.png'
             assert attachment_names(target) == expected_files.split(',')
@@ -122,7 +122,7 @@ def run():
         with browser.expect_page() as opened:
             missing.locator('[data-chat-launch]').click()
         ready = opened.value
-        expect(missing.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=20000)
+        expect(missing.locator('[data-chat-status]')).to_contain_text('Draft ready',timeout=20000)
         expect(ready.locator('#prompt-textarea')).to_have_text('UPDATED TEMPLATE Pet sample 3',use_inner_text=True,timeout=20000)
         assert attachment_names(ready) == ['customer-1.png','teeinblue.png']
         assert refreshed == [True] and ready.locator('body').get_attribute('data-sent') is None
@@ -130,14 +130,14 @@ def run():
         missing.locator('.chat-handoff').evaluate("p => p.setAttribute('data-chat-needs-window','')")
         before = len(browser.pages)
         missing.locator('[data-chat-launch]').click()
-        expect(missing.locator('[data-chat-status]')).to_contain_text('cần khuôn vùng ảnh')
+        expect(missing.locator('[data-chat-status]')).to_contain_text('needs a photo mask')
         assert len(browser.pages) == before
         # An optional locally supplied original and mask still belong to this face.
         photo = {'name':'photo.png','mimeType':'image/png','buffer':PNG}
         source.locator('[data-chat-local]').set_input_files([photo] * 5)
         tab_count = len(browser.pages)
         source.locator('[data-chat-launch]').click()
-        expect(source.locator('[data-chat-status]')).to_contain_text('tối đa bốn ảnh')
+        expect(source.locator('[data-chat-status]')).to_contain_text('up to four original customer photos')
         assert len(browser.pages) == tab_count
         source.locator('[data-chat-local]').set_input_files(photo)
         source.locator('[data-chat-mask]').set_input_files(photo)
@@ -145,14 +145,14 @@ def run():
             source.locator('[data-chat-launch]').click()
         target = opened.value
         target.wait_for_url(CHAT)
-        expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp', timeout=20000)
+        expect(source.locator('[data-chat-status]')).to_contain_text('Draft ready', timeout=20000)
         assert attachment_names(target) == ['customer-1.png','teeinblue.png','print-mask.png']
         assert target.locator('body').get_attribute('data-sent') is None
         occupied = True
         with browser.expect_page() as opened:
             source.locator('[data-chat-launch]').click()
         opened.value.wait_for_url(CHAT)
-        expect(source.locator('[data-chat-status]')).to_contain_text('Chưa điền đủ',timeout=20000)
+        expect(source.locator('[data-chat-status]')).to_contain_text('Draft incomplete',timeout=20000)
         expect(opened.value.locator('#prompt-textarea')).to_have_text('Other draft')
         expect(opened.value.locator('#attached')).to_be_empty()
         occupied = False
@@ -163,7 +163,7 @@ def run():
                 source.locator('[data-chat-launch]').click()
             chat = opened.value
             chat.wait_for_url(CHAT)
-            expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=25000)
+            expect(source.locator('[data-chat-status]')).to_contain_text('Draft ready',timeout=25000)
             prompt = chat.locator('textarea' if mode == 'mobile' else '#prompt-textarea')
             if mode == 'mobile':
                 expect(prompt).to_have_value('WARMISTRY TEST 2\nPet sample 2')
@@ -182,7 +182,7 @@ def run():
             opened.value.wait_for_url(CHAT)
             failures.append((case, opened.value, number))
         for case, chat, number in failures:
-            expect(case.locator('[data-chat-status]')).to_contain_text('Chưa điền đủ',timeout=30000)
+            expect(case.locator('[data-chat-status]')).to_contain_text('Draft incomplete',timeout=30000)
             expect(chat.locator('#prompt-textarea')).to_be_empty()
             recovery = chat.locator('[role=status]')
             assert 'teeinblue.png' in recovery.inner_text(), (number, recovery.inner_text())
@@ -194,7 +194,7 @@ def run():
         browser.grant_permissions(['clipboard-read','clipboard-write'], origin=OPS)
         source.bring_to_front()
         source.locator('[data-chat-copy-image]').click()
-        expect(source.locator('[data-chat-status]')).to_contain_text('Đã sao chép ảnh mẫu')
+        expect(source.locator('[data-chat-status]')).to_contain_text('Template image copied')
         assert source.evaluate("async () => (await navigator.clipboard.read()).some(item => item.types.includes('image/png'))")
         browser.close()
     print('Verified attachment previews, mobile composer, paste, ignored and partial uploads, and clipboard recovery.')

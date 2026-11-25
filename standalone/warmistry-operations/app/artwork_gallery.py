@@ -7,10 +7,10 @@ from .providers import artwork_area
 
 def edit_lock(item, order):
     if order.cancelled or item.remaining < 1 or order.fulfillment == 'FULFILLED':
-        return 'Đơn đã hủy hoặc dòng sản phẩm đã hoàn tất.'
+        return 'The order was canceled or the line item was fulfilled.'
     if (order.teeinblue_fulfillment and order.teeinblue_fulfillment.blocks_dispatch
             or any(job.status != 'ready' for job in order.jobs)):
-        return 'Đơn đã vào quy trình xử lý của xưởng. File in đã khóa để đối soát.'
+        return 'The provider is processing this order. The print file is locked for reconciliation.'
     return ''
 
 
@@ -42,10 +42,10 @@ def design_cards(item, route, mapping):
         replacement = overrides.get(area)
         spec = specs.get(area)
         editable_area = bool(re.fullmatch(r'[a-z0-9_-]{1,40}', area))
-        cards.append(dict(area=area, label={'front':'Mặt trước','back':'Mặt sau'}.get(area,area),
+        cards.append(dict(area=area, label={'front':'Front','back':'Back'}.get(area,area),
                           spec=spec, originals=originals, replacement=replacement, can_upload=editable_area,
                           raw_key=spec[1] if spec else next((r['key'] for r in originals),area)))
     for data in [*unnamed, *unresolved]:
-        cards.append(dict(area='',label='File chưa xác định mặt in',spec=None, originals=[data],
+        cards.append(dict(area='',label='File with an unidentified print area',spec=None, originals=[data],
                           replacement=None,can_upload=False,raw_key=data.get('key','')))
     return cards

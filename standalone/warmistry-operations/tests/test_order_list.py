@@ -13,7 +13,7 @@ def test_queue_age_thresholds_include_exactly_thirty_minutes():
     now = datetime(2026, 11, 24, 14, tzinfo=timezone.utc)
     for age, color in [(899, 'green'), (900, 'yellow'), (1800, 'yellow'), (1801, 'red')]:
         assert wait_badge(now - timedelta(seconds=age), now)['color'] == color
-    assert wait_badge(now - timedelta(minutes=135), now)['label'] == 'Đã chờ 2h 15p'
+    assert wait_badge(now - timedelta(minutes=135), now)['label'] == 'Waiting 2h 15m'
     assert wait_badge(None, now) is None
 
 
@@ -51,13 +51,13 @@ def test_badges_follow_filters_count_orders_once_and_use_source_timestamp(auth):
         assert 'provider=dreamship' in report['list_url'](status='released')
     html = client.get('/orders', params={'q':'#ORDER0','provider':'dreamship'}).text
     assert thumbnail in html and 'SKU-DETAIL-ONLY' not in html
-    assert 'Có ghi chú của khách' in html and '+1</span>' in html
+    assert 'Customer note' in html and '+1</span>' in html
     assert '<small class="order-placed">20/11/2026 18:00 PST</small>' in html.split('#ORDER0</a>')[1].split('</td>')[0]
     result = client.get(f'/orders/{first}?preview=true')
-    assert 'Chưa có mã vận đơn.' in result.text
+    assert 'No tracking number yet.' in result.text
     assert result.status_code == 200 and result.headers['cache-control'] == 'no-store'
     assert 'data-order-preview' in result.text and 'SKU-DETAIL-ONLY' in result.text
-    assert 'Gift note' in result.text and 'Dreamship' in result.text and 'Mở file' in result.text
+    assert 'Gift note' in result.text and 'Dreamship' in result.text and 'Open file' in result.text
     assert thumbnail in result.text and 'data-wait-start=' in result.text
     assert 'Boston, MA 02101' in result.text and f'/customers/{customer_id}' in result.text
     profile = client.get(f'/customers/{customer_id}')
