@@ -4,7 +4,7 @@
   const limit = 12 * 1024 * 1024;
   const allowed = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
   for (const launch of document.querySelectorAll('[data-chat-launch]')) {
-    launch.dataset.layoutOnly = 'supported';
+    launch.dataset.attachmentCheck = 'supported';
     launch.hidden = false;
   }
 
@@ -40,8 +40,8 @@
       asDataUrl(file).then(data => reply({data}), () => reply(null));
       return true;
     } else if (msg.type === 'done' || msg.type === 'failed') {
-      draft.status.textContent = msg.type === 'done' ? 'Đã điền bản nháp ở tab ChatGPT. Kiểm tra ảnh rồi bấm Gửi.'
-        : 'Chưa điền đủ bản nháp. Dùng Sao chép yêu cầu và đính kèm ảnh thủ công.';
+      draft.status.textContent = msg.type === 'done' ? 'Đã điền bản nháp. ChatGPT đã hiển thị đủ ảnh đính kèm. Kiểm tra ảnh rồi bấm Gửi.'
+        : 'Chưa điền đủ bản nháp. Kiểm tra ảnh trong ChatGPT. Với mẫu còn thiếu, bấm Sao chép ảnh mẫu rồi dán vào khung chat.';
       drafts.delete(msg.token);
       reply({ok:true});
     }

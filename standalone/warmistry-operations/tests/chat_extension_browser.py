@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 
 OPS = 'https://warmistry-ops-v3wj.onrender.com'
 CHAT = 'https://chatgpt.com/'
-PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGxkAAAAASUVORK5CYII=')
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGOI1FQnCTGMahjVMHw1AAAMPakBg767LwAAAABJRU5ErkJggg==')
 EXT = Path(__file__).resolve().parents[1] / 'app/chat_extension'
 
 
@@ -20,16 +20,49 @@ def order_page(number):
         {photo}
         <input type="file" data-chat-mask><input type="file" multiple data-chat-local>
         <a data-chat-layout href="{base}layout?version=test">Layout</a></details>
-        <button hidden data-chat-launch>Launch</button><span data-chat-status></span></section>'''
+        <button hidden data-chat-launch>Launch</button><button data-chat-copy-image>Copy image</button>
+        <span data-chat-status></span></section><script src="/static/app.js"></script>'''
 
 
-def chat_page():
-    return '''<form><div id="prompt-textarea" contenteditable="true"></div>
-       <input type="file" id="upload-files" multiple accept="image/*">
-       <button>Send</button></form><div id="attached"></div><script>
-       document.querySelector('form').onsubmit=e=>{e.preventDefault();document.body.dataset.sent='yes'};
-       document.querySelector('input').onchange=e=>{document.querySelector('#attached').textContent=
-         [...e.target.files].map(f=>f.name).join(',')};</script>'''
+def chat_page(mode, occupied):
+    editor = ('<textarea id="mobile-composer-prompt"></textarea>' if mode == 'mobile'
+              else '<div id="prompt-textarea" contenteditable="true">' + ('Other draft' if occupied else '') + '</div>')
+    picker = ('<input type="file" id="octane-mobile-composer-files-input" multiple>'
+              '<input type="file" id="octane-mobile-composer-photos-input" multiple accept="image/*">'
+              if mode == 'mobile' else '<input type="file" id="upload-files" multiple accept="image/*">')
+    return f'''<form data-mode="{mode}">{editor}{picker}<button>Send</button>
+      <div aria-label="Attached images" id="attached"></div></form>''' + '''<script>
+      const form=document.querySelector('form'), mode=form.dataset.mode;
+      form.onsubmit=e=>{e.preventDefault();document.body.dataset.sent='yes'};
+      const input=document.querySelector(mode==='mobile' ? '#octane-mobile-composer-photos-input' : '#upload-files');
+      function previews(files) {
+        if(mode==='ignore') return;
+        if(mode==='partial') files=files.slice(0,1);
+        setTimeout(()=>{
+          for (const f of files) {
+            const tile=document.createElement('button');
+            tile.type='button';tile.setAttribute('aria-label', 'Remove file: '+f.name);
+            const img=new Image();img.alt=f.name;img.src=URL.createObjectURL(f);tile.append(img);
+            document.getElementById('attached').append(tile);
+          }
+        },250);
+      }
+      if(mode==='paste') {
+        input.remove();
+        form.addEventListener('paste',e=>previews([...e.clipboardData.files]));
+      } else {
+        input.onchange=e=>{
+          const files=[...e.target.files];input.value='';
+          if(mode==='mobile' && !input.dataset.inputEvent) return;
+          previews(files);
+        };
+        input.oninput=()=>{input.dataset.inputEvent='1'};
+      }
+    </script>'''
+
+
+def attachment_names(page):
+    return page.locator('#attached img').evaluate_all('(images) => images.map(img => img.alt)')
 
 
 def run():
@@ -37,13 +70,14 @@ def run():
         browser = pw.chromium.launch_persistent_context(profile, channel='chromium', headless=True,
             args=[f'--disable-extensions-except={EXT}',f'--load-extension={EXT}'])
         occupied = False
+        mode = "desktop"
         def intercept(route):
             url = route.request.url
             if url == CHAT:
-                html = chat_page()
-                if occupied:
-                    html = html.replace('contenteditable="true"></div>', 'contenteditable="true">Other draft</div>')
+                html = chat_page(mode, occupied)
                 route.fulfill(content_type='text/html',body=html)
+            elif url == OPS+'/static/app.js':
+                route.fulfill(content_type='application/javascript',path=EXT.parent/'static/app.js')
             elif url.startswith(OPS+'/orders/') and '/chat-reference/' in url:
                 route.fulfill(content_type='image/png',body=PNG)
             elif url in (OPS+'/orders/1',OPS+'/orders/2'):
@@ -66,7 +100,7 @@ def run():
             expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=20000)
             expect(target.locator('#prompt-textarea')).to_have_text(f'WARMISTRY TEST {number} Pet sample {number}', use_inner_text=True)
             expected_files = 'customer-1.png,teeinblue.png' if number == 1 else 'teeinblue.png'
-            expect(target.locator('#attached')).to_have_text(expected_files)
+            assert attachment_names(target) == expected_files.split(',')
             assert target.locator('body').get_attribute('data-sent') is None
             target.reload()
             expect(target.locator('#prompt-textarea')).to_be_empty()
@@ -84,7 +118,8 @@ def run():
             source.locator('[data-chat-launch]').click()
         target = opened.value
         target.wait_for_url(CHAT)
-        expect(target.locator('#attached')).to_have_text('customer-1.png,teeinblue.png,print-mask.png')
+        expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp', timeout=20000)
+        assert attachment_names(target) == ['customer-1.png','teeinblue.png','print-mask.png']
         assert target.locator('body').get_attribute('data-sent') is None
         occupied = True
         with browser.expect_page() as opened:
@@ -93,8 +128,47 @@ def run():
         expect(source.locator('[data-chat-status]')).to_contain_text('Chưa điền đủ',timeout=20000)
         expect(opened.value.locator('#prompt-textarea')).to_have_text('Other draft')
         expect(opened.value.locator('#attached')).to_be_empty()
+        occupied = False
+        source.locator('[data-chat-local]').set_input_files([])
+        source.locator('[data-chat-mask]').set_input_files([])
+        for mode in ('mobile','paste'):
+            with browser.expect_page() as opened:
+                source.locator('[data-chat-launch]').click()
+            chat = opened.value
+            chat.wait_for_url(CHAT)
+            expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=25000)
+            prompt = chat.locator('textarea' if mode == 'mobile' else '#prompt-textarea')
+            if mode == 'mobile':
+                expect(prompt).to_have_value('WARMISTRY TEST 2\nPet sample 2')
+            else:
+                expect(prompt).to_contain_text('WARMISTRY TEST 2')
+            assert attachment_names(chat) == ['teeinblue.png']
+            assert chat.locator('body').get_attribute('data-sent') is None
+
+        # A change event alone is insufficient. A partial upload must also leave the prompt empty.
+        failures = []
+        for mode, number in [('ignore',2), ('partial',1)]:
+            case = browser.new_page()
+            case.goto(f'{OPS}/orders/{number}')
+            with browser.expect_page() as opened:
+                case.locator('[data-chat-launch]').click()
+            opened.value.wait_for_url(CHAT)
+            failures.append((case, opened.value, number))
+        for case, chat, number in failures:
+            expect(case.locator('[data-chat-status]')).to_contain_text('Chưa điền đủ',timeout=30000)
+            expect(chat.locator('#prompt-textarea')).to_be_empty()
+            expect(chat.get_by_role('link',name='Tải teeinblue.png')).to_be_visible()
+            assert attachment_names(chat) == ([] if number == 2 else ['customer-1.png'])
+            assert chat.locator('body').get_attribute('data-sent') is None
+
+        # Staff can recover from an older extension or an ignored upload using a real PNG clipboard item.
+        browser.grant_permissions(['clipboard-read','clipboard-write'], origin=OPS)
+        source.bring_to_front()
+        source.locator('[data-chat-copy-image]').click()
+        expect(source.locator('[data-chat-status]')).to_contain_text('Đã sao chép ảnh mẫu')
+        assert source.evaluate("async () => (await navigator.clipboard.read()).some(item => item.types.includes('image/png'))")
         browser.close()
-    print('Layout-only and original-photo drafts prepared separately; attachment limit, mask and manual send verified.')
+    print('Verified attachment previews, mobile composer, paste, ignored and partial uploads, and clipboard recovery.')
 
 
 if __name__ == '__main__':
