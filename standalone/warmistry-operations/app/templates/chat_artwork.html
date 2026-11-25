@@ -38,7 +38,7 @@ Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu)
     <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Tải ảnh khách {{loop.index}}</a>
     {% endfor %}
     <label>Ảnh gốc của khách (tùy chọn)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
-    <label {% if view.info.guide_key %}hidden{% endif %}>Khuôn vùng đặt ảnh trên mặt in (PNG)<input data-chat-mask type="file" accept="image/png"></label>
+    <label {% if view.info.guide_key or view.info.needs_window %}hidden{% endif %}>Khuôn toàn bộ mặt in của xưởng (PNG)<input data-chat-mask type="file" accept="image/png"></label>
     <a data-chat-layout href="{{asset_url}}{{view.info.guide_key or 'layout'}}?version={{view.info.snapshot}}{% if view.info.guide_key %}&amp;framed=1{% endif %}" download="teeinblue-{{card.area}}.png">{{'Xem khuôn và phần ảnh cần mở rộng' if view.info.guide_key else 'Tải mẫu Teeinblue'}} · {{card.label}}</a>
   </details>
   <small>Bản nháp dùng mẫu Teeinblue của {{card.label|lower}}. Bạn có thể đính kèm thêm ảnh gốc để đối chiếu. Khi bấm nút, mẫu và các ảnh đã chọn sẽ được tải lên tài khoản ChatGPT đang đăng nhập trên máy này.</small>
@@ -54,7 +54,8 @@ Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu)
     </details>
   </div>
   <small data-chat-status role="status"></small>
-  <details><summary>Nhập bản ChatGPT để so sánh</summary>
+  <details><summary>{{'Nhập thiết kế hoàn chỉnh của cả mặt in' if view.info.needs_window else 'Nhập bản ChatGPT để so sánh'}}</summary>
+    {% if view.info.needs_window %}<small>Để ghép riêng phần ảnh mở rộng vào thiết kế gốc, hãy bổ sung khuôn vùng ảnh trước.</small>{% endif %}
     <form class="ai-inputs" action="{{endpoint}}/chat-import" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
       <input type="hidden" name="version" value="{{view.info.snapshot}}"><input type="hidden" name="token" value="{{view.token}}">

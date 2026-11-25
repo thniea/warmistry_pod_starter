@@ -95,7 +95,7 @@
         launch.disabled = true;
         status = panel.querySelector('[data-chat-status]');
       }
-      if (panel.hasAttribute('data-chat-needs-window') && !panel.querySelector('[data-chat-mask]').files.length) {
+      if (panel.hasAttribute('data-chat-needs-window')) {
         const form = panel.querySelector('[data-chat-window-form]');
         if (form) form.open = true;
         throw Error('Mặt này cần khuôn vùng ảnh. Hãy lưu khuôn đúng kích thước trước khi mở rộng nền.');

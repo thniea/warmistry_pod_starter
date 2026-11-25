@@ -126,6 +126,12 @@ def run():
         expect(ready.locator('#prompt-textarea')).to_have_text('UPDATED TEMPLATE Pet sample 3',use_inner_text=True,timeout=20000)
         assert attachment_names(ready) == ['customer-1.png','teeinblue.png']
         assert refreshed == [True] and ready.locator('body').get_attribute('data-sent') is None
+        # A product with an ambiguous photo window must stay on the staff order.
+        missing.locator('.chat-handoff').evaluate("p => p.setAttribute('data-chat-needs-window','')")
+        before = len(browser.pages)
+        missing.locator('[data-chat-launch]').click()
+        expect(missing.locator('[data-chat-status]')).to_contain_text('cần khuôn vùng ảnh')
+        assert len(browser.pages) == before
         # An optional locally supplied original and mask still belong to this face.
         photo = {'name':'photo.png','mimeType':'image/png','buffer':PNG}
         source.locator('[data-chat-local]').set_input_files([photo] * 5)
