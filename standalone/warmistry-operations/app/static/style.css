@@ -259,3 +259,22 @@ body:has(.order-drawer[open]) {overflow:hidden}
 .work-layout{grid-template-areas:"products actions" "support actions";grid-template-rows:auto auto}
 .work-products{grid-area:products}.work-actions{grid-area:actions}.work-support{grid-area:support;min-width:0;display:grid;gap:16px}.review-jump{display:none}
 @media(max-width:800px){.work-support{width:100%}.review-jump{display:block;margin:0 16px 14px}}
+
+.ai-face {margin:1rem 0;padding:1rem;border:1px solid #e5dbda;border-radius:.65rem}
+.ai-face h3,.ai-face figure {margin:0}
+.ai-face summary {cursor:pointer;font-weight:600;margin:.5rem 0;color:#592927}
+.ai-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:.7rem 0}
+.ai-compare figcaption {margin-bottom:.4rem}
+.ai-compare .artwork-canvas {aspect-ratio:1;max-height:22rem}
+.ai-compare small,.ai-inputs small {display:block;color:#536176;margin:.4rem 0}
+.ai-compare button {margin-top:.4rem}
+.ai-inputs {display:grid;gap:.8rem;margin-top:1rem;max-width:44rem}
+.ai-inputs fieldset {min-width:0;border:1px solid #e2e5ea;border-radius:.5rem;padding:.75rem}
+.ai-inputs legend {font-weight:600;padding:0 .3rem}
+.ai-inputs input[type=file],.ai-inputs textarea {display:block;width:100%;margin-top:.3rem}
+.ai-inputs button {justify-self:start}
+
+.chat-handoff [data-chat-launch][hidden] {display:none}
+.chat-handoff {margin:.75rem 0}
+.chat-handoff h4 {margin:0}
+.chat-handoff [data-chat-status]:empty {display:none}

@@ -1,0 +1,56 @@
+{% for card in galleries[item.id] if card.area %}
+{% set view = ai_faces[item.id,card.area] %}
+{% set endpoint = '/orders/' ~ order.id ~ '/items/' ~ item.id %}
+{% if not state.locked or view.ready or view.latest %}
+<section class="ai-face" aria-label="Bản AI · {{card.label}}">
+  <h3>Bản AI · {{card.label}}</h3>
+  {% if view.ready %}
+    <div class="ai-compare">
+      <figure><figcaption><strong>Teeinblue gốc</strong>{% if not card.replacement %} · Đang chọn{% endif %}</figcaption>
+      {% if card.originals|length == 1 %}<a class="artwork-canvas" data-zoom-artwork="Teeinblue · {{card.label}}" href="{{card.originals[0].url}}" target="_blank" rel="noreferrer"><img src="{{card.originals[0].url}}" alt="Bản gốc {{card.label}}" loading="lazy"></a>{% endif %}
+      {% if card.replacement and not state.locked and card.originals|length == 1 %}<form action="{{endpoint}}/artwork-restore" method="post">
+        <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{artwork_signature(item)}}"><input type="hidden" name="area" value="{{card.area}}">
+        <button class="btn outline small">Chọn bản Teeinblue</button></form>{% endif %}</figure>
+      <figure><figcaption><strong>Bản AI</strong> · {{'Đang chọn' if view.selected else 'Bản nháp'}}</figcaption>
+      <a class="artwork-canvas" data-zoom-artwork="AI · {{card.label}}" href="{{endpoint}}/ai-drafts/{{view.ready.id}}" target="_blank" rel="noreferrer"><img src="{{endpoint}}/ai-drafts/{{view.ready.id}}" alt="Bản AI {{card.label}}" loading="lazy"></a>
+      <small>{{view.ready.width}} × {{view.ready.height}} px · {{view.ready.dpi}} DPI · {{'Theo khuôn PNG' if view.ready.geometry=='mask' else 'Toàn bộ canvas'}}</small>
+      {% if not view.current %}<p class="work-muted">Dữ liệu nguồn đã thay đổi. Cần tạo lại.</p>{% elif not view.selected and not state.locked %}
+      <form action="{{endpoint}}/ai-select" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{artwork_signature(item)}}">
+      <input type="hidden" name="area" value="{{card.area}}"><input type="hidden" name="draft_id" value="{{view.ready.id}}">
+      <button class="btn outline small">Chọn bản AI</button></form>{% endif %}</figure>
+    </div>
+    {% if card.replacement and not view.selected %}<small>File đang chọn cho mặt này · {{card.replacement.filename}}</small>{% endif %}
+  {% endif %}
+  {% if view.latest and view.latest.status == 'failed' %}<p role="status">{{view.latest.message}}</p>{% endif %}
+  {% if view.pending %}<p role="status">Đang tạo bản AI. <a href="/orders/{{order.id}}#item-{{item.id}}">Kiểm tra kết quả</a></p>
+  {% elif not state.locked %}
+    {% if view.latest and view.latest.status == 'pending' %}<p>Yêu cầu trước chưa trả kết quả. Kiểm tra lịch sử OpenAI trước khi tạo thêm.</p>{% endif %}
+    {% if loop.first %}<form method="post" action="/orders/{{order.id}}/ai-sources"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Lấy ảnh gốc và tùy chỉnh từ Teeinblue</button></form>{% endif %}
+    {% if view.info %}{% include 'chat_artwork.html' %}{% endif %}
+    {% if view.reason %}<small>{{view.reason}}</small>
+    {% elif ai_available %}
+    <details><summary>{{'Tạo bản AI mới qua API' if view.ready else 'Tạo bản AI qua API'}}</summary>
+      <form action="{{endpoint}}/ai-drafts" method="post" enctype="multipart/form-data" class="ai-inputs">
+        <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
+        <input type="hidden" name="token" value="{{view.token}}"><input type="hidden" name="source_hash" value="{{view.info.snapshot}}">
+        <fieldset><legend>Ảnh gốc của khách dùng cho mặt này</legend>
+          {% for key,photo in view.info.photos.items() %}<label class="checkrow"><input type="checkbox" name="photos" value="{{key}}" {% if view.info.photos|length==1 %}checked{% endif %}>{{photo[0]}}</label>
+          <a class="quiet-link" href="{{photo[1]}}" data-zoom-artwork="Ảnh khách tải lên" target="_blank" rel="noreferrer">Xem ảnh gốc {{loop.index}}</a>
+          {% else %}<small>Chưa có liên kết ảnh gốc cho dòng này. Chọn ảnh khách đã tải lên từ bản cá nhân hóa Teeinblue.</small>{% endfor %}
+          <label>Bổ sung ảnh gốc (tối đa 4 ảnh tổng cộng)<input name="originals" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+        </fieldset>
+        <label>Nội dung cá nhân hóa đã đối chiếu<textarea name="lettering" maxlength="4000" rows="3" placeholder="Tên, ngày, lời nhắn của khách">{{view.info.lettering}}</textarea></label>
+        <label class="checkrow"><input name="no_text" value="yes" type="checkbox">Mặt này không in chữ</label>
+        <fieldset><legend>Khuôn in · {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI</legend>
+          <label>Khuôn PNG của xưởng (phần được in đục, phần ngoài trong suốt)<input name="template" type="file" accept="image/png"></label>
+          <label class="checkrow"><input type="checkbox" name="full_canvas" value="yes">Xưởng yêu cầu in toàn bộ canvas, gồm cả vùng tràn lề nếu có</label>
+        </fieldset>
+        <label class="checkrow"><input type="checkbox" name="consent" value="yes" required>Gửi các ảnh đã chọn, bản Teeinblue, khuôn và nội dung trên tới OpenAI để tạo một bản nháp có tính phí.</label>
+        <button class="btn outline small">Tạo bản AI</button>
+      </form>
+    </details>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endfor %}

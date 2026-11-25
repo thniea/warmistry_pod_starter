@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError,VerificationError
-from fastapi import FastAPI,Request,Form,File,UploadFile,HTTPException,Depends
+from fastapi import BackgroundTasks,FastAPI,Request,Form,File,UploadFile,HTTPException,Depends
 from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -21,7 +21,7 @@ from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .tracking import drawer_shipments, usps_label
-from . import customer_workspace, order_detail
+from . import ai_artwork, customer_workspace, order_detail
 from .order_list import drawer_context, listing, variant_chips
 from .artwork_download import attachment, download_key, find_source, stream_original
 from .dashboard_sales import dashboard_sales
@@ -214,6 +214,7 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
     return render(request,'order.html',{'order':o, **drawer_context(db, o),
                                        **order_detail.page_context(db,o,inspections,galleries,settings.provider_test_mode,live_dispatch_enabled()),
                                        'providers':['printway','dreamship'],
+                                       'ai_faces':ai_artwork.gallery(db,o,routes,galleries),'ai_available':bool(ai_artwork.api_key()),
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
                                        'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),'artwork_signature':review_form_signature},u)
 
@@ -229,6 +230,124 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
         update_item_mapping(db,item_id,fields,u.id);db.commit()
         return redirect(f'/orders/{order_id}', 'Đã lưu phân công; cần duyệt lại file.')
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
+
+@app.post('/orders/{order_id}/ai-sources')
+def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)):
+    from .teeinblue import refresh_customization, TeeinblueSellerError
+    try:
+        refresh_customization(order_id)
+        notice = 'Đã đọc cá nhân hóa từ Teeinblue. Kiểm tra ảnh và nội dung của từng mặt.'
+    except TeeinblueSellerError as exc:
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}', notice)
+
+
+@app.get('/tools/chat-draft-extension.zip')
+def chat_extension(u:User=Depends(require_user)):
+    from io import BytesIO
+    from zipfile import ZIP_DEFLATED, ZipFile
+    buf = BytesIO()
+    with ZipFile(buf, 'w', compression=ZIP_DEFLATED) as archive:
+        for name in ('manifest.json','warmistry.js','worker.js','composer.js'):
+            archive.write(root / 'chat_extension' / name, name)
+    return Response(buf.getvalue(), media_type='application/zip',
+                    headers={'Content-Disposition':'attachment; filename="warmistry-chat-draft.zip"'})
+
+
+@app.get('/orders/{order_id}/items/{item_id}/chat-reference/{area}/{key}')
+def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str,
+                   u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from . import ai_image
+    try:
+        _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
+        if ctx['snapshot'] != version:
+            raise HTTPException(409, 'Nguồn thiết kế đã thay đổi. Tải lại đơn.')
+        url = ctx['layout'] if key == 'layout' else ctx['photos'].get(key, ('',''))[1]
+        if not url:
+            raise HTTPException(404)
+        db.rollback()  # Release the order lock before reading from its CDN.
+        data = ai_image.reference(ai_image.fetch_reference(url))
+    except ai_image.DesignError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(data, media_type='image/png')
+
+
+@app.post('/orders/{order_id}/items/{item_id}/chat-import')
+def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str=Form(...),
+    version:str=Form(...), result:UploadFile=File(...), template:UploadFile|None=File(None),
+    full_canvas:str=Form(''), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from . import ai_image
+    from .models import AiArtwork
+    import uuid
+    try:
+        item, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
+        if version != ctx['snapshot'] or not re.fullmatch('[0-9a-f]{32}',token):
+            raise ai_image.DesignError('Nguồn đã thay đổi. Vui lòng mở lại mặt in.')
+        existing = db.scalar(select(AiArtwork).where(AiArtwork.request_key==token))
+        if existing:
+            if existing.item_id != item_id or existing.area != area or existing.source_hash != version:
+                raise HTTPException(409)
+            return redirect(f'/orders/{order_id}', 'Yêu cầu này đã được ghi nhận.')
+        has_mask = bool(template and template.filename)
+        if has_mask == (full_canvas == 'yes'):
+            raise ai_image.DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
+        size = ctx['size']
+        alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1), size[:2]) if has_mask else None
+        data = ai_image.print_png(result.file.read(ai_image.MAX_BYTES+1), size, alpha)
+        db.add(AiArtwork(id=uuid.uuid4().hex, request_key=token, item_id=item.id, area=area, created_by=u.id,
+                         source_hash=version, status='ready', width=size[0], height=size[1], dpi=size[2],
+                         geometry='mask' if has_mask else 'canvas', content=data, sha256=hashlib.sha256(data).hexdigest()))
+        db.commit()
+        notice = 'Đã lưu bản nháp từ ChatGPT. So sánh với Teeinblue trước khi chọn.'
+    except ai_image.DesignError as exc:
+        db.rollback()
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}',notice)
+
+
+@app.post('/orders/{order_id}/items/{item_id}/ai-drafts')
+def generate_ai_draft(order_id:int, item_id:int, tasks:BackgroundTasks, area:str=Form(...),
+    token:str=Form(...), source_hash:str=Form(...), photos:list[str]=Form([]),
+    originals:list[UploadFile]=File([]), template:UploadFile|None=File(None),
+    lettering:str=Form(''), no_text:str=Form(''), full_canvas:str=Form(''), consent:str=Form(''),
+    _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from .ai_image import MAX_BYTES
+    uploads = [f for f in originals if f.filename]
+    try:
+        if len(uploads) + len(photos) > 4:
+            raise ai_artwork.DesignError('Chọn tối đa 4 ảnh gốc.')
+        data = [f.file.read(MAX_BYTES+1) for f in uploads]
+        mask = template.file.read(MAX_BYTES+1) if template and template.filename else None
+        ai_artwork.start(db,tasks,order_id,item_id,area,token,source_hash,u.id,photos,data,
+                         lettering,no_text,mask,full_canvas,consent)
+        notice = 'Đã ghi nhận yêu cầu tạo bản AI. Tải lại đơn để xem kết quả.'
+    except ai_artwork.DesignError as exc:
+        db.rollback()
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}', notice)
+
+
+@app.get('/orders/{order_id}/items/{item_id}/ai-drafts/{draft_id}')
+def preview_ai_draft(order_id:int, item_id:int, draft_id:str, u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from .models import AiArtwork
+    row = db.scalar(select(AiArtwork).join(Item).where(AiArtwork.id == draft_id, Item.id == item_id,
+                    Item.order_id == order_id, AiArtwork.status == 'ready'))
+    if not row:
+        raise HTTPException(404)
+    return Response(row.content, media_type='image/png')
+
+
+@app.post('/orders/{order_id}/items/{item_id}/ai-select')
+def select_ai_draft(order_id:int, item_id:int, area:str=Form(...), draft_id:str=Form(...),
+    version:str=Form(...), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    try:
+        ai_artwork.choose(db,order_id,item_id,area,draft_id,version,u.id)
+        notice = 'Đã chọn bản AI cho mặt in. Hãy kiểm tra và duyệt file trước khi gửi xưởng.'
+    except ai_artwork.DesignError as exc:
+        db.rollback()
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}', notice)
+
 
 @app.post('/orders/{order_id}/items/{item_id}/artwork-upload')
 async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
@@ -321,7 +440,7 @@ def deliver_artwork(file_id:str,request:Request,signature:str='',db:Session=Depe
 
 @app.post('/orders/{order_id}/items/{item_id}/artwork-restore')
 def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
-    area:str=Form('front'),csrf:str=Form(''),u:User=Depends(require_user),
+    area:str=Form('front'),csrf:str=Form(''),version:str=Form(''),u:User=Depends(require_user),
     db:Session=Depends(get_db)):
     guard(request,csrf)
     order=db.get(Order,order_id,with_for_update=True)
@@ -329,6 +448,8 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
     if not order or not item or item.order_id!=order_id:raise HTTPException(status_code=404)
     locked=edit_lock(item,order)
     if locked:return redirect(f'/orders/{order_id}',locked)
+    if version and version != review_form_signature(item):
+        return redirect(f'/orders/{order_id}','File đã thay đổi. Hãy tải lại để chọn bản Teeinblue.')
     row=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
     if not row:return redirect(f'/orders/{order_id}','Không có file thay thế cho vùng in này.')
     from .artwork_storage import delete_artwork

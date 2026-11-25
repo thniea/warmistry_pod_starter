@@ -216,3 +216,26 @@ class CustomerOrderPayment(Base):
     currency: Mapped[str] = mapped_column(String(5), default='')
     test: Mapped[bool] = mapped_column(Boolean, default=False)
     source_updated: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AiArtwork(Base):
+    __tablename__ = 'ai_artwork_drafts'
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    request_key: Mapped[str] = mapped_column(String(32), unique=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey('order_items.id'), index=True)
+    area: Mapped[str] = mapped_column(String(50))
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    source_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(String(300), default='')
+    geometry: Mapped[str] = mapped_column(String(10))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    dpi: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), default='')
+    content: Mapped[bytes | None] = mapped_column(deferred=True)
+
+    @property
+    def file_key(self):
+        return f'database/{self.id}.png'
