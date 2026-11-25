@@ -126,9 +126,9 @@ def test_worker_polls_both_suppliers_without_creating_orders(monkeypatch):
         if req.url.host=='apis.printway.io':
             assert req.url.path=='/v3/order/detail'
             assert json.loads(req.content)=={'pw_order_id':'PW42'}
-            return httpx.Response(200,json={'success':True,'data':{'pw_order_id':'PW42',
+            return httpx.Response(200,json={'success':True,'data':[{'pw_order_id':'PW42',
                 'order_items':[{'order_status':'fulfilled'},{'order_status':'processing'}],
-                'trackings':[{'tracking_number':'PKG-PW','tracking_url':'https://tracking.example/pw'}]}})
+                'trackings':[{'tracking_number':'PKG-PW','tracking_url':'https://tracking.example/pw'}]}]})
         assert str(req.url)=='https://api.dreamship.com/v1/orders/42/'
         return httpx.Response(200,json={'id':42,'status':'accepted','trackings':[
             {'carrier':'usps','tracking_number':'PKG-DS','status':'pre_transit','carrier_url':'https://tracking.example/ds'}]})

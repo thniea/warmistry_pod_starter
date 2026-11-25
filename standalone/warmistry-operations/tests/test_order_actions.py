@@ -112,23 +112,29 @@ def test_real_lookup_contracts(monkeypatch):
                   'status':8 if condition['source']=='Teeinblue' else 2}]}}
         elif host=='apis.printway.io':
             assert req.method == 'GET'
-            if req.url.path.endswith('/order/detail'):
-                return httpx.Response(404, json={'detail':'Route not found'})
-            assert req.url.path.endswith('/order/list')
+            assert req.url.path.endswith('/order/detail')
             rows=[{'order_name':'#10001','pw_order_id':'PW42'}] if condition['source']=='Printway' else []
-            data={'success':True,'page':1,'totalPage':int(bool(rows)),'data':rows}
+            data={'success':True,'data':rows}
+            if condition['source']=='wrong-ref':
+                data['data']=[{'order_name':'other','pw_order_id':'PW42'}]
+            if condition['source']=='route-missing':
+                return httpx.Response(404,json={})
         else:
             assert req.method == 'GET' and host=='api.dreamship.com' and req.url.params['reference_id'] in ('#10001','10001')
             rows=[{'reference_id':'10001'}] if condition['source']=='Dreamship' else []
-            data={'count':len(rows),'results':rows,'next':None}
+            data={'paging':{'count':len(rows),'next':None,'previous':None},'data':rows}
+            if condition['source']=='incomplete':
+                data['paging']['count']=1
             if condition['source']=='offline':
                 return httpx.Response(503,json={})
         return httpx.Response(200,json=data)
     with SessionLocal() as db, httpx.Client(transport=httpx.MockTransport(handle)) as http:
-        for source in ('','Shopify','Teeinblue','Printway','Dreamship','offline'):
+        for source in ('','Shopify','Teeinblue','Printway','Dreamship','offline','wrong-ref','route-missing','incomplete'):
             condition['source'] = source
             results = dict(dispatch_sources.reconcile_sources(db.get(Order, oid), ['printway','dreamship'], http))
-            assert {k for k,v in results.items() if v} == ({'Dreamship' if source=='offline' else source} if source else set())
+            failure = {'offline':'Dreamship', 'incomplete':'Dreamship', 'route-missing':'Printway',
+                       'wrong-ref':'Printway'}.get(source, source)
+            assert {name for name, error in results.items() if error} == ({failure} if failure else set())
 
 
 def test_split_order_claims_both_groups_before_any_create(auth, automatic_checks, monkeypatch):
@@ -208,7 +214,7 @@ def test_airtable_mode_checks_current_order_without_shopify(monkeypatch):
             payload = {'data':{'shopify_order_id':'10001','tib_status':6,
                                'items':[{'shopify_line_item_id':'11','status':2}]}}
         elif host == 'api.dreamship.com':
-            payload = {'count':0,'results':[],'next':None}
+            payload = {'paging':{'count':0,'next':None},'data':[]}
         elif host == 'api.airtable.com':
             if '/meta/' in req.url.path:
                 extra = ('Fulfillment Status','Tracking Number','Shipment Status','Shipped At','Total Refunded','Cancelled')

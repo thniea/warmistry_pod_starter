@@ -267,8 +267,11 @@ class Printway(Provider):
     @staticmethod
     def order_data(response):
         for key in ('data','result'):
-            if isinstance(response.get(key),dict):
-                return response[key]
+            value = response.get(key)
+            if isinstance(value, dict):
+                return value
+            if isinstance(value, list):
+                return value[0] if len(value) == 1 and isinstance(value[0], dict) else {}
         return response
 
 def provider_shipments(data):
