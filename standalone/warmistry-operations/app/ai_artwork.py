@@ -7,7 +7,7 @@ from datetime import timedelta, timezone
 
 from sqlalchemy import select
 
-from . import ai_image, photo_expansion
+from . import ai_image, photo_expansion, campaign_regions
 from .artwork_download import download_key
 from .artwork_gallery import design_cards, edit_lock
 from .artwork_storage import DB_PREFIX, delete_artwork
@@ -57,7 +57,7 @@ def inputs(item, area):
     return photos, '\n'.join(text), face
 
 
-def context(item, route, card):
+def context(item, route, card, db=None):
     if (not route or not card or not card['area'] or route.get('changed') or
             route.get('provider') not in ('dreamship', 'printway') or
             (item.provider and item.provider != route['provider'])):
@@ -72,11 +72,60 @@ def context(item, route, card):
     layout = card['originals'][0]['url']
     snapshot = hashlib.sha256(j([item.id, item.sku, item.variant, item.title, route['spec'],
                                 card['area'], layout, photos, lettering, face]).encode()).hexdigest()
-    guide_key = ''
-    if photo_expansion.applicable(item, route, card['area'], size, face):
+    from .teeinblue_crosswalk import parse_shopify_campaign_sku
+    parsed = parse_shopify_campaign_sku(item.sku) or {}
+    cid = parsed.get('campaign_id','')
+    areas = campaign_regions.catalog(db,item,cid,card['spec'],face) if cid else {}
+    region = campaign_regions.select_region(areas,parsed.get('tib_variant_id'),route['base'],card['spec'],face)
+    guide_key = hashlib.sha256(j(region).encode()).hexdigest() if region else ''
+    area_meta = areas.get(str(card['spec'][0]),{})
+    if photo_expansion.compatible_legacy(region) or (not area_meta and photo_expansion.applicable(item,route,card['area'],size,face)):
         guide_key = photo_expansion.GUIDE_KEY
+    # Only share a staff-supplied window across matching, versioned artwork and template.
+    art = area_meta.get('art','')
+    version = face.get('versions',{}).get(art,area_meta.get('version',''))
+    templates = area_meta.get('templates',{})
+    template = face.get('templates',{}).get(art) or (next(iter(templates)) if len(templates)==1 else '')
+    scope = [cid,item.sku,route['spec'],card['area'],size,art,version,template]
+    if (face.get('artwork_ids') and art not in face['artwork_ids']) or version != area_meta.get('version') or template not in templates:
+        template = ''
+    photo_ids = area_meta.get('photo_ids',{}).get(template,[])
+    shared = bool(art and version and template and area_meta.get('base') == str(route['base'])
+                  and parsed.get('tib_variant_id') in area_meta.get('variants',[]) and len(photo_ids) == 1 and (not face.get('upload_layers') or photo_ids[0] in face['upload_layers']))
+    if not shared:
+        scope += [item.id,snapshot]
+    if template and area_meta.get('base') == str(route['base']) and parsed.get('tib_variant_id') in area_meta.get('variants',[]):
+        labels = area_meta.get('labels',{}).get(template,{})
+        lines = lettering.splitlines()
+        for key,label in labels.items():
+            value = face.get('layer_values',{}).get(key)
+            if value and f'{label}: {value}' not in lines:
+                lines.append(f'{label}: {value}')
+        if lines != lettering.splitlines():
+            lettering = '\n'.join(lines)
+            snapshot = hashlib.sha256(j([snapshot,lettering]).encode()).hexdigest()
+    if region and face.get('layer_photos'):
+        matched = {}
+        for slot in region['slots']:
+            url = face['layer_photos'].get(slot['layer'])
+            if key := download_key(url):
+                matched[key] = (f"Ảnh gốc Teeinblue · {slot['layer']}",url)
+        if matched:
+            photos = matched
+    mask_id = 'photo-window/'+hashlib.sha256(j(scope).encode()).hexdigest()
+    if db and not guide_key and (saved := db.get(ArtworkFile,mask_id)):
+        region = {'manual_alpha':saved.content}
+        guide_key = hashlib.sha256(saved.content).hexdigest()
+    recorded_size = face.get('render_size')
+    size_conflict = bool(recorded_size and list(size[:2]) != recorded_size)
+    if size_conflict:
+        region,guide_key = None,''
+    if guide_key:
         snapshot = hashlib.sha256((snapshot + guide_key).encode()).hexdigest()
-    return dict(snapshot=snapshot, guide_key=guide_key, size=size, layout=layout, photos=photos, lettering=lettering,
+    return dict(snapshot=snapshot, guide_key=guide_key, region=region, mask_id=mask_id,
+                mask_shared=shared, recorded_size=recorded_size,
+                preserve_alpha=photo_expansion.keep_alpha(region),size_conflict=size_conflict,
+                size=size,layout=layout,photos=photos,lettering=lettering,
                 brief={'product':item.title, 'variant':item.variant, 'product_base':route['base'],
                        'face':card['raw_key'], 'area_name':card['spec'][2]})
 
@@ -99,7 +148,7 @@ def gallery(db, order, routes, galleries):
             ready = next((r for r in matches if r.status == 'ready'), None)
             info, reason = None, ''
             try:
-                info = context(item, routes.get(item.sku), card)
+                info = context(item, routes.get(item.sku), card, db)
             except DesignError as exc:
                 reason = str(exc)
             views[item.id, area] = dict(info=info, reason=reason, latest=latest, ready=ready,
@@ -120,7 +169,7 @@ def bound_face(db, order_id, item_id, area):
     route = source_for(get_routes(db), item.sku)
     cards = design_cards(item, route, db.get(DirectSku, item.sku))
     card = next((c for c in cards if c['area'] == area and c['can_upload']), None)
-    return item, context(item, route, card)
+    return item, context(item, route, card, db)
 
 
 def start(db, tasks, order_id, item_id, area, token, source_hash, actor, picked, uploaded, lettering,
@@ -145,23 +194,27 @@ def start(db, tasks, order_id, item_id, area, token, source_hash, actor, picked,
         raise DesignError('Chọn từ 1 đến 4 ảnh gốc của khách cho mặt in này.')
     for data in uploaded:
         ai_image.raster(data)
-    if bool(mask) == (full_canvas == 'yes'):
+    if ctx['size_conflict']:
+        raise DesignError('Kích thước file Teeinblue khác mặt in. Cần đối chiếu trước khi tạo ảnh.')
+    if ctx['guide_key'] and (mask or full_canvas == 'yes'):
+        raise DesignError('Mặt này đã có khuôn vùng ảnh. Hãy tải lại đơn.')
+    if not ctx['guide_key'] and bool(mask) == (full_canvas == 'yes'):
         raise DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
     if mask:
         ai_image.mask_alpha(mask, ctx['size'][:2])
     draft_id = uuid.uuid4().hex
     db.add(AiArtwork(id=draft_id, request_key=token, item_id=item.id, area=area, source_hash=source_hash, created_by=actor,
                      width=ctx['size'][0], height=ctx['size'][1], dpi=ctx['size'][2],
-                     geometry='mask' if mask else 'canvas', status='pending'))
+                     geometry='photo-layer' if ctx['guide_key'] else 'mask' if mask else 'canvas', status='pending'))
     db.commit()
     tasks.add_task(finish, draft_id, {**ctx['brief'], 'customer_fields_and_exact_text':lettering.strip()},
-                   photos, ctx['layout'], mask, ctx['size'])
+                   photos, ctx['layout'], mask, ctx['size'], **({'region':ctx['region']} if ctx['guide_key'] else {}))
 
 
-def finish(token, brief, photos, layout, mask, size):
+def finish(token, brief, photos, layout, mask, size, **window):
     # The draft is the only writable record here. Never retry a billed call automatically.
     try:
-        content = ai_image.generate(api_key(), brief, photos, layout, mask, size)
+        content = ai_image.generate(api_key(), brief, photos, layout, mask, size, **window)
         error = ''
     except DesignError as exc:
         content, error = None, str(exc)
@@ -213,7 +266,7 @@ def selected_are_current(db, item, route):
         cards = design_cards(item, route, db.get(DirectSku, item.sku))
         card = next((c for c in cards if c['area'] == row.area), None)
         try:
-            if draft.item_id != item.id or draft.area != row.area or draft.source_hash != context(item, route, card)['snapshot']:
+            if draft.item_id != item.id or draft.area != row.area or draft.source_hash != context(item, route, card, db)['snapshot']:
                 return False
         except DesignError:
             return False

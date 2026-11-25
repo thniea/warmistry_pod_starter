@@ -28,7 +28,7 @@
     {% if loop.first %}<form method="post" action="/orders/{{order.id}}/ai-sources"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Lấy ảnh gốc và tùy chỉnh từ Teeinblue</button></form>{% endif %}
     {% if view.info %}{% include 'chat_artwork.html' %}{% endif %}
     {% if view.reason %}<small>{{view.reason}}</small>
-    {% elif ai_available %}
+    {% elif ai_available and not view.info.size_conflict %}
     <details><summary>{{'Tạo bản AI mới qua API' if view.ready else 'Tạo bản AI qua API'}}</summary>
       <form action="{{endpoint}}/ai-drafts" method="post" enctype="multipart/form-data" class="ai-inputs">
         <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
@@ -41,10 +41,10 @@
         </fieldset>
         <label>Nội dung cá nhân hóa đã đối chiếu<textarea name="lettering" maxlength="4000" rows="3" placeholder="Tên, ngày, lời nhắn của khách">{{view.info.lettering}}</textarea></label>
         <label class="checkrow"><input name="no_text" value="yes" type="checkbox">Mặt này không in chữ</label>
-        <fieldset><legend>Khuôn in · {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI</legend>
+        {% if not view.info.guide_key %}<fieldset><legend>Khuôn in · {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI</legend>
           <label>Khuôn PNG của xưởng (phần được in đục, phần ngoài trong suốt)<input name="template" type="file" accept="image/png"></label>
           <label class="checkrow"><input type="checkbox" name="full_canvas" value="yes">Xưởng yêu cầu in toàn bộ canvas, gồm cả vùng tràn lề nếu có</label>
-        </fieldset>
+        </fieldset>{% else %}<small>Dùng khuôn vùng ảnh đã xác định của mặt in này.</small>{% endif %}
         <label class="checkrow"><input type="checkbox" name="consent" value="yes" required>Gửi các ảnh đã chọn, bản Teeinblue, khuôn và nội dung trên tới OpenAI để tạo một bản nháp có tính phí.</label>
         <button class="btn outline small">Tạo bản AI</button>
       </form>
