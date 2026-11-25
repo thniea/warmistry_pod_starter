@@ -231,6 +231,17 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
         return redirect(f'/orders/{order_id}', 'Đã lưu phân công; cần duyệt lại file.')
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
+@app.post('/orders/{order_id}/ai-sources')
+def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)):
+    from .teeinblue import refresh_customization, TeeinblueSellerError
+    try:
+        refresh_customization(order_id)
+        notice = 'Đã đọc cá nhân hóa từ Teeinblue. Kiểm tra ảnh và nội dung của từng mặt.'
+    except TeeinblueSellerError as exc:
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}', notice)
+
+
 @app.post('/orders/{order_id}/items/{item_id}/ai-drafts')
 def generate_ai_draft(order_id:int, item_id:int, tasks:BackgroundTasks, area:str=Form(...),
     token:str=Form(...), source_hash:str=Form(...), photos:list[str]=Form([]),

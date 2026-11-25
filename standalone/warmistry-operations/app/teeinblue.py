@@ -222,6 +222,62 @@ def _fulfillment_status(value, numeric_codes=None):
     }.get(key, 'unknown')
 
 
+def _face_sources(remote, previous):
+    """Read the Seller API's optional include_customization expansion, by named face."""
+    from .providers import artwork_area
+    result = dict(previous)
+    areas = remote.get('print_areas')
+    if not isinstance(areas, list):
+        return result
+    mapped = [artwork_area(a.get('key')) if isinstance(a,dict) else None for a in areas]
+    counts = Counter(mapped)
+    for area, raw in zip(mapped, areas):
+        if not area:
+            continue
+        if counts[area] != 1:
+            result.pop(area, None)
+            continue
+        revision = str(raw.get('updated_at') or '')
+        stamp = str(raw.get('customization_id') or '')
+        old = result.get(area, {})
+        if (revision and old.get('revision') != revision) or (stamp and old.get('customization_id') != stamp):
+            old = {}
+        face = {**old, 'revision': revision or old.get('revision',''),
+                'customization_id': stamp or old.get('customization_id','')}
+        if isinstance(raw.get('customer_uploads'), list):
+            urls = [safe_http_url(entry.get('original_url')) for entry in raw['customer_uploads'] if isinstance(entry,dict)]
+            face['photos'] = list(dict.fromkeys(url for url in urls if url))[:32]
+        custom = raw.get('customization')
+        if isinstance(custom,dict):
+            # Only labeled customer options. Never send an entire customization document.
+            values = custom.get('properties',custom.get('options',[]))
+            face['fields'] = customer_fields(values)
+        if any(face.values()):
+            result[area] = face
+        else:
+            result.pop(area, None)
+    return {key:value for key,value in result.items() if key in mapped}
+
+
+def refresh_customization(order_id):
+    with SessionLocal() as db:
+        order = db.get(Order,order_id)
+        if not order or not (number := _order_number(order)):
+            raise TeeinblueSellerError('Thiếu mã đơn Shopify để đọc cá nhân hóa.')
+    if not settings.teeinblue_api_key or not settings.teeinblue_order_url_template:
+        raise TeeinblueSellerError('Chưa cấu hình kết nối Teeinblue Seller API.')
+    url = httpx.URL(_url(number)).copy_set_param('include_customization','true')
+    try:
+        response = httpx.get(url,headers={'Authorization':'Bearer '+settings.teeinblue_api_key},
+                             timeout=25,follow_redirects=False)
+        response.raise_for_status()
+        result = merge_order(response.json(),order_id,fulfillment_only=True)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise TeeinblueSellerError('Chưa đọc được bản cá nhân hóa từ Teeinblue.') from exc
+    if result['status'] != 'merged' or not result.get('items'):
+        raise TeeinblueSellerError('Chưa ghép được dữ liệu cá nhân hóa với dòng sản phẩm của đơn.')
+
+
 def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
     observation = db.get(TeeinblueFulfillment, order.id)
     previous = obj(observation.lines_json, {}) if observation else {}
@@ -270,6 +326,10 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
             'tracking': tracking,
         }
         if item:
+            old_faces = old.get('face_sources', {}) if old.get('item_id') == item.id else {}
+            faces = _face_sources(remote, old_faces)
+            if faces:
+                merged[key]['face_sources'] = faces
             fields = (customer_fields(remote['properties']) if isinstance(remote.get('properties'), (dict, list))
                       else old.get('customer_fields', []))
             if fields:
@@ -628,7 +688,10 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
                     advanced=oid
                 continue
             try:
-                response=http.get(_url(number),
+                detail_url = _url(number)
+                if not initial_backfill and os.getenv('OPENAI_API_KEY', '').strip():
+                    detail_url = str(httpx.URL(detail_url).copy_set_param('include_customization','true'))
+                response=http.get(detail_url,
                     headers={'Authorization':'Bearer '+settings.teeinblue_api_key,
                              'Accept':'application/json'})
             except httpx.HTTPError as exc:

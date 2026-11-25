@@ -108,3 +108,41 @@ def test_draft_select_restore_and_dispatch_guards(auth,monkeypatch):
         assert db.scalar(select(func.count()).select_from(Job))==0
     assert 'File in đã khóa' in client.post(line+'/ai-drafts',data=form).text
     assert len(calls)==1
+
+
+def test_read_seller_originals_per_face_without_crossing_order_lines(auth,monkeypatch):
+    from app import teeinblue
+    from app.ai_artwork import inputs
+    from dataclasses import replace
+    client,_=auth
+    store='store.myshopify.com'
+    monkeypatch.setattr(teeinblue,'settings',replace(teeinblue.settings, shop_domain=store,
+        teeinblue_api_key='fake',teeinblue_order_url_template='https://api.teeinblue.com/openapi/v1/orders/{order_id}'))
+    with SessionLocal.begin() as db:
+        order=Order(shopify_id='gid://shopify/Order/123',name='#TEST')
+        db.add(order); db.flush()
+        for line in ('11','12'):
+            db.add(Item(order_id=order.id,shopify_id='gid://shopify/LineItem/'+line,sku='4nv_100_45',remaining=1))
+        oid=order.id
+    uploads=[dict(key='artwork_front',updated_at='2026-10-01',customer_uploads=[{'original_url':PHOTO}],
+                  customization={'options':{'Pet name':'Milo'}}),
+             dict(key='artwork_back',customer_uploads=[{'original_url':PHOTO+'-back'}])]
+    doc={'platform_order_id':'123','shop_domain':store,'line_items':[
+        dict(id=22,shopify_line_item_id=11,print_areas=uploads),
+        dict(id=23,shopify_line_item_id=12,print_areas=[dict(key='front',customer_uploads=[{'original_url':PHOTO+'-other'}])])]}
+    def seller_get(url,**kwargs):
+        assert url.params['include_customization']=='true'
+        return httpx.Response(200,request=httpx.Request('GET',url),json=doc)
+    monkeypatch.setattr(teeinblue.httpx,'get',seller_get)
+    path=f'/orders/{oid}'
+    result=client.post(path+'/ai-sources',data={'csrf':input_value(client.get(path).text,'csrf')})
+    assert 'Đã đọc cá nhân hóa' in result.text
+    with SessionLocal() as db:
+        order=db.get(Order,oid)
+        a,b=sorted(order.items,key=lambda item:item.shopify_id)
+        assert set(inputs(a,'front')[0])=={download_key(PHOTO)}
+        assert 'Milo' in inputs(a,'front')[1]
+        assert set(inputs(a,'back')[0])=={download_key(PHOTO+'-back')}
+        assert set(inputs(b,'front')[0])=={download_key(PHOTO+'-other')}
+        assert not inputs(b,'back')[0]
+    assert not teeinblue._face_sources({'print_areas':[uploads[0],uploads[0]]},{})

@@ -25,6 +25,7 @@
   {% if view.pending %}<p role="status">Đang tạo bản AI. <a href="/orders/{{order.id}}#item-{{item.id}}">Kiểm tra kết quả</a></p>
   {% elif not state.locked %}
     {% if view.latest and view.latest.status == 'pending' %}<p>Yêu cầu trước chưa trả kết quả. Kiểm tra lịch sử OpenAI trước khi tạo thêm.</p>{% endif %}
+    {% if loop.first %}<form method="post" action="/orders/{{order.id}}/ai-sources"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Lấy ảnh gốc và tùy chỉnh từ Teeinblue</button></form>{% endif %}
     {% if view.reason %}<small>{{view.reason}}</small>
     {% elif not ai_available %}<small>Chưa kết nối OpenAI. Quản trị viên cần đặt OPENAI_API_KEY trong cấu hình Render.</small>
     {% else %}

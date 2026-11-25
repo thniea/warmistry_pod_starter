@@ -13,6 +13,7 @@ from .artwork_gallery import design_cards, edit_lock
 from .artwork_storage import DB_PREFIX, delete_artwork
 from .db import SessionLocal
 from .ingestion import customer_fields, j, obj, observed_fields, review_form_signature
+from .providers import artwork_area
 from .models import Activity, AiArtwork, ArtworkFile, ArtworkOverride, DirectSku, Item, Order, utcnow
 from .source_routing import get_routes, source_for
 
@@ -24,17 +25,28 @@ def api_key():
     return os.getenv('OPENAI_API_KEY', '').strip()
 
 
-def inputs(item):
+def inputs(item, area):
     photos, text = {}, []
     rendered = {file.get('url') for file in obj(item.designs_json, []) if isinstance(file, dict)}
     rendered.add(item.preview_url)
     fields = customer_fields(obj(item.properties_json, []))
-    for field in fields + observed_fields(item):
+    evidence = item.order.teeinblue_fulfillment
+    lines = obj(evidence.lines_json, {}).values() if evidence else ()
+    faces = [line['face_sources'][area] for line in lines if line.get('item_id') == item.id
+             and area in line.get('face_sources', {})]
+    if len(faces) > 1:
+        raise DesignError('Có nhiều bản cá nhân hóa cho mặt in này. Cần đối soát với Teeinblue.')
+    face = faces[0] if faces else {}
+    explicit_photos = face.get('photos')
+    for n, url in enumerate(explicit_photos or [], 1):
+        if key := download_key(url):
+            photos[key] = (f'Ảnh gốc Teeinblue · {n}', url)
+    for field in fields + observed_fields(item) + face.get('fields', []):
         name, value = field['key'], field['value']
         if re.search(r'preview|mockup|design link|e-?mail|shipping|address|phone|tracking', name, re.I):
             continue
         if re.search(r'upload|photo|image|picture|hình|ảnh', name, re.I):
-            if (key := download_key(value)) and value not in rendered and not re.search(r'/((?:designs|customizations)/)', value, re.I):
+            if explicit_photos is None and (key := download_key(value)) and value not in rendered and not re.search(r'/(?:designs|customizations)/', value, re.I):
                 photos[key] = (name, value)
                 continue
         if '://' in value or value.startswith(('{', '[')):
@@ -42,7 +54,7 @@ def inputs(item):
         pair = f'{name}: {value}'
         if pair not in text:
             text.append(pair)
-    return photos, '\n'.join(text)
+    return photos, '\n'.join(text), face
 
 
 def context(item, route, card):
@@ -50,17 +62,16 @@ def context(item, route, card):
             route.get('provider') not in ('dreamship', 'printway') or
             (item.provider and item.provider != route['provider'])):
         raise DesignError('Cần xác minh biến thể, mặt in và xưởng từ Product Base.')
-    candidates = [s for s in route.get('print_areas', []) if len(s) >= 6 and s == card['spec']]
-    from .providers import artwork_area
-    if len([s for s in route.get('print_areas', []) if len(s)>=6 and artwork_area(s[1]) == card['area']]) != 1 or len(candidates) != 1:
+    specs = [s for s in route.get('print_areas', []) if len(s) >= 6 and artwork_area(s[1]) == card['area']]
+    if len(specs) != 1 or specs[0] != card['spec']:
         raise DesignError('Thiếu thông số duy nhất cho mặt in của biến thể này.')
     if len(card['originals']) != 1 or not download_key(card['originals'][0]['url']):
         raise DesignError('Cần một file Teeinblue gốc đã ghép đúng mặt in và đọc được từ nguồn.')
     size = ai_image.dimensions(card['spec'])
-    photos, lettering = inputs(item)
+    photos, lettering, face = inputs(item, card['area'])
     layout = card['originals'][0]['url']
     snapshot = hashlib.sha256(j([item.id, item.sku, item.variant, item.title, route['spec'],
-                                card['area'], layout, photos, lettering]).encode()).hexdigest()
+                                card['area'], layout, photos, lettering, face]).encode()).hexdigest()
     return dict(snapshot=snapshot, size=size, layout=layout, photos=photos, lettering=lettering,
                 brief={'product':item.title, 'variant':item.variant, 'product_base':route['base'],
                        'face':card['raw_key'], 'area_name':card['spec'][2]})
