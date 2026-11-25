@@ -97,12 +97,11 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         monkeypatch.setattr('app.workflows.adapter',lambda name,client:Dreamship(http))
         page=client.get(f'/orders/{oid}').text
-        assert 'pattern="DIRECT SEND"' in page
+        assert 'name="confirmation"' not in page and 'DIRECT SEND' not in page
+        assert 'name="source_checked"' in page
         assert 'Xác nhận gửi đơn thử' in page
         csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
-        form={'csrf':csrf,'provider':'dreamship','source_checked':'yes','confirmation':'DIRECT SEND'}
-        assert client.post(f'/orders/{oid}/release',data={**form,'confirmation':'SEND'}).status_code==200
-        assert not calls
+        form={'csrf':csrf,'provider':'dreamship','source_checked':'yes'}
         assert client.post(f'/orders/{oid}/release',data={**form,'source_checked':''}).status_code==200
         assert not calls
         response=client.post(f'/orders/{oid}/release',data=form)

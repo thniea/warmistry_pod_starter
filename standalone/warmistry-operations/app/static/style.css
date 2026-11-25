@@ -246,7 +246,7 @@ body:has(.order-drawer[open]) {overflow:hidden}
 .work-actions h2{margin:0 0 9px}.work-actions form{display:grid;gap:7px}.work-actions form button{justify-self:start}
 .work-actions .qa-status{font-size:12px;margin:8px 0}.work-review{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--border)}
 .work-actions .release-list{padding:0}.work-actions .release-row{padding:4px 0;display:block}.work-actions .release-row .factory-mark{display:none}
-.work-actions .job-area{width:100%;margin:8px 0 0}.work-actions .inline-form{display:grid;justify-content:stretch;justify-items:start}.work-actions .inline-form .confirm-field{width:100%;max-width:200px}
+.work-actions .job-area{width:100%;margin:8px 0 0}.work-actions .inline-form{display:grid;justify-content:stretch;justify-items:start}
 .work-actions .checkrow{align-items:flex-start;line-height:1.4;font-size:12px}.work-actions .checkrow input{flex:none}.work-actions .work-muted{margin-bottom:8px}
 .work-card{padding:16px 18px}.work-card>h2{margin-bottom:13px}.order-contact{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}.order-contact>div{min-width:0;overflow-wrap:anywhere}
 .order-contact .quiet-link{display:block}.order-contact details{font-size:12px}.order-contact h3{margin-top:0}.address-copy{margin-top:14px}.address-copy [data-field-value],.note-history p{white-space:pre-line}

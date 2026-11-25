@@ -564,11 +564,11 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),v
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/release')
-def release(order_id:int,request:Request,provider:str=Form(...),confirmation:str=Form(''),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+def release(order_id:int,request:Request,provider:str=Form(...),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
     if u.role not in ('admin','staff'):raise HTTPException(403)
-    if confirmation!='DIRECT SEND' or source_checked!='yes':
-        return redirect(f'/orders/{order_id}','Xác nhận đã kiểm tra Teeinblue, Shopify và xưởng, rồi nhập DIRECT SEND.')
+    if source_checked!='yes':
+        return redirect(f'/orders/{order_id}','Hãy đánh dấu xác nhận đã kiểm tra đơn chưa được gửi trong Teeinblue, Shopify và tại xưởng.')
     try:
         job_id=release_order(order_id,provider,u.id)
         job=db.get(Job,job_id)
