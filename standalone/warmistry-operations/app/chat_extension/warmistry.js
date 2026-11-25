@@ -3,7 +3,10 @@
   const drafts = new Map();
   const limit = 12 * 1024 * 1024;
   const allowed = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
-  for (const launch of document.querySelectorAll('[data-chat-launch]')) launch.hidden = false;
+  for (const launch of document.querySelectorAll('[data-chat-launch]')) {
+    launch.dataset.layoutOnly = 'supported';
+    launch.hidden = false;
+  }
 
   async function fromOrder(path) {
     const url = new URL(path, location.href);
@@ -56,9 +59,9 @@
       if (!prompt || prompt.length > 14000) throw Error('Kiểm tra nội dung yêu cầu trước khi mở ChatGPT.');
       const selected = [...panel.querySelectorAll('[data-chat-photo]:checked')];
       const local = [...panel.querySelector('[data-chat-local]').files];
-      if (selected.length + local.length < 1 || selected.length + local.length > 4) {
+      if (selected.length + local.length > 4) {
         panel.querySelector('details').open = true;
-        throw Error('Chọn từ một đến bốn ảnh gốc của khách cho mặt in này.');
+        throw Error('Chỉ chọn tối đa bốn ảnh gốc của khách cho mỗi mặt in.');
       }
       const files = [];
       function add(blob, name) {

@@ -13,9 +13,11 @@ EXT = Path(__file__).resolve().parents[1] / 'app/chat_extension'
 
 def order_page(number):
     base = f'{OPS}/orders/{number}/items/{number}/chat-reference/front/'
+    photo = (f'<input type="checkbox" checked data-chat-photo value="{base}{"a"*64}?version=test">'
+             if number == '1' else '')
     return f'''<section class="chat-handoff"><details><summary>Sources</summary>
         <textarea data-chat-prompt>WARMISTRY TEST {number}\nPet sample {number}</textarea>
-        <input type="checkbox" checked data-chat-photo value="{base}{'a'*64}?version=test">
+        {photo}
         <input type="file" data-chat-mask><input type="file" multiple data-chat-local>
         <a data-chat-layout href="{base}layout?version=test">Layout</a></details>
         <button hidden data-chat-launch>Launch</button><span data-chat-status></span></section>'''
@@ -63,11 +65,27 @@ def run():
             target.wait_for_url(CHAT)
             expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=20000)
             expect(target.locator('#prompt-textarea')).to_have_text(f'WARMISTRY TEST {number} Pet sample {number}', use_inner_text=True)
-            expect(target.locator('#attached')).to_have_text('customer-1.png,teeinblue.png')
+            expected_files = 'customer-1.png,teeinblue.png' if number == 1 else 'teeinblue.png'
+            expect(target.locator('#attached')).to_have_text(expected_files)
             assert target.locator('body').get_attribute('data-sent') is None
             target.reload()
             expect(target.locator('#prompt-textarea')).to_be_empty()
         expect(unrelated.locator('#prompt-textarea')).to_have_text('Existing draft')
+        # An optional locally supplied original and mask still belong to this face.
+        photo = {'name':'photo.png','mimeType':'image/png','buffer':PNG}
+        source.locator('[data-chat-local]').set_input_files([photo] * 5)
+        tab_count = len(browser.pages)
+        source.locator('[data-chat-launch]').click()
+        expect(source.locator('[data-chat-status]')).to_contain_text('tối đa bốn ảnh')
+        assert len(browser.pages) == tab_count
+        source.locator('[data-chat-local]').set_input_files(photo)
+        source.locator('[data-chat-mask]').set_input_files(photo)
+        with browser.expect_page() as opened:
+            source.locator('[data-chat-launch]').click()
+        target = opened.value
+        target.wait_for_url(CHAT)
+        expect(target.locator('#attached')).to_have_text('customer-1.png,teeinblue.png,print-mask.png')
+        assert target.locator('body').get_attribute('data-sent') is None
         occupied = True
         with browser.expect_page() as opened:
             source.locator('[data-chat-launch]').click()
@@ -76,7 +94,7 @@ def run():
         expect(opened.value.locator('#prompt-textarea')).to_have_text('Other draft')
         expect(opened.value.locator('#attached')).to_be_empty()
         browser.close()
-    print('Two isolated drafts prepared with both images; no send, no replay, existing chat preserved.')
+    print('Layout-only and original-photo drafts prepared separately; attachment limit, mask and manual send verified.')
 
 
 if __name__ == '__main__':

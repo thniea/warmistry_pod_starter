@@ -275,6 +275,8 @@ body:has(.order-drawer[open]) {overflow:hidden}
 .ai-inputs button {justify-self:start}
 
 .chat-handoff [data-chat-launch][hidden] {display:none}
+.chat-handoff .chat-extension-update {display:none}
+.chat-handoff [data-chat-launch]:not([hidden]):not([data-layout-only]) + .chat-extension-update {display:block}
 .chat-handoff {margin:.75rem 0}
 .chat-handoff h4 {margin:0}
 .chat-handoff [data-chat-status]:empty {display:none}

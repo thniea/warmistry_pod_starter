@@ -4,7 +4,7 @@
     <label>Yêu cầu tạo ảnh<textarea data-chat-prompt rows="9" maxlength="14000">Tạo một file thiết kế {{card.label|lower}} để in cho sản phẩm {{item.title}}.
 Biến thể {{item.variant}} · Product Base {{view.info.brief.product_base}} · Vùng in {{view.info.brief.face}} ({{view.info.brief.area_name}}).
 Khổ in {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI. Xuất PNG. Giữ nền trong suốt ở vùng không in.
-Dùng ảnh “customer” làm nguồn nhận diện và ảnh “teeinblue” để đối chiếu bố cục, kiểu chữ và màu. Nếu có ảnh “print-mask”, giữ nội dung trong vùng đục của khuôn. Giữ nguyên khuôn mặt, biểu cảm và các đặc điểm nhận diện. Sửa phần bị cắt, giữ chữ dễ đọc. Nếu ảnh gốc thiếu chi tiết để giữ đúng người hoặc thú cưng, hãy báo lại.
+Dùng file “teeinblue” làm mẫu bố cục, kiểu chữ và màu. Nếu có ảnh “customer”, dùng ảnh đó để đối chiếu khuôn mặt, biểu cảm và các đặc điểm nhận diện. Nếu chỉ có mẫu Teeinblue, chỉnh từ chi tiết còn nhìn thấy trên mẫu. Nếu ảnh mờ hoặc bị cắt đến mức thiếu chi tiết nhận diện, hãy yêu cầu ảnh gốc trước khi vẽ lại phần đó. Giữ chữ dễ đọc. Nếu có ảnh “print-mask”, giữ nội dung trong vùng đục của khuôn.
 Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu):
 {{view.info.lettering or 'Chưa có văn bản đồng bộ. Giữ nguyên chữ nhìn thấy trên mẫu. Hỏi lại nếu chữ không đọc rõ.'}}</textarea></label>
     {% set asset_url=endpoint ~ '/chat-reference/' ~ card.area ~ '/' %}
@@ -12,18 +12,19 @@ Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu)
     <label class="checkrow"><input type="checkbox" data-chat-photo value="{{asset_url}}{{key}}?version={{view.info.snapshot}}" {% if view.info.photos|length==1 %}checked{% endif %}>{{photo[0]}}</label>
     <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Tải ảnh khách {{loop.index}}</a>
     {% endfor %}
-    <label>Ảnh gốc bổ sung của khách<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <label>Ảnh gốc của khách (tùy chọn)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
     <label>Khuôn in của xưởng, nếu có<input data-chat-mask type="file" accept="image/png"></label>
     <a data-chat-layout href="{{asset_url}}layout?version={{view.info.snapshot}}" download="teeinblue-{{card.area}}.png">Tải mẫu Teeinblue · {{card.label}}</a>
   </details>
-  <small>Khi mở bản nháp, các ảnh đã chọn sẽ được tải lên tài khoản ChatGPT đang đăng nhập trên máy này. Nhân viên kiểm tra rồi bấm Gửi.</small>
+  <small>Bản nháp dùng mẫu Teeinblue của {{card.label|lower}}. Bạn có thể đính kèm thêm ảnh gốc để đối chiếu. Khi bấm nút, mẫu và các ảnh đã chọn sẽ được tải lên tài khoản ChatGPT đang đăng nhập trên máy này.</small>
   <button type="button" class="btn primary small" data-chat-launch hidden>Tạo ảnh trong ChatGPT</button>
+  <small class="chat-extension-update">Để dùng riêng mẫu Teeinblue, hãy <a href="/tools/chat-draft-extension.zip" download>tải tiện ích 1.0.1</a>, giải nén đè vào thư mục tiện ích cũ, bấm ⟳ ở trang Tiện ích rồi tải lại đơn. Với bản đang cài, bạn vẫn có thể đính kèm ảnh gốc của khách để mở ChatGPT.</small>
   <div data-chat-manual>
     <button type="button" class="btn outline small" data-chat-copy>Sao chép yêu cầu</button>
     <a class="btn outline small" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Mở ChatGPT</a>
     <details><summary>Cài nút tự điền cho Chrome hoặc Edge</summary>
       <p><a href="/tools/chat-draft-extension.zip" download>Tải tiện ích Warmistry</a> và giải nén. Mở trang Tiện ích của trình duyệt, bật Chế độ dành cho nhà phát triển, chọn Tải tiện ích đã giải nén, rồi chọn thư mục chứa manifest.json. Tải lại đơn hàng.</p>
-      <p>Khi dùng thủ công, dán yêu cầu vào ChatGPT và đính kèm ảnh khách cùng mẫu của mặt in này.</p>
+      <p>Khi dùng thủ công, dán yêu cầu vào ChatGPT và đính kèm mẫu của mặt in này. Có thể thêm ảnh gốc của khách nếu có.</p>
     </details>
   </div>
   <small data-chat-status role="status"></small>
