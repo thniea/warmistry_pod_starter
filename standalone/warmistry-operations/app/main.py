@@ -242,6 +242,69 @@ def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)
     return redirect(f'/orders/{order_id}', notice)
 
 
+@app.get('/tools/chat-draft-extension.zip')
+def chat_extension(u:User=Depends(require_user)):
+    from io import BytesIO
+    from zipfile import ZIP_DEFLATED, ZipFile
+    buf = BytesIO()
+    with ZipFile(buf, 'w', compression=ZIP_DEFLATED) as archive:
+        for name in ('manifest.json','warmistry.js','worker.js','composer.js'):
+            archive.write(root / 'chat_extension' / name, name)
+    return Response(buf.getvalue(), media_type='application/zip',
+                    headers={'Content-Disposition':'attachment; filename="warmistry-chat-draft.zip"'})
+
+
+@app.get('/orders/{order_id}/items/{item_id}/chat-reference/{area}/{key}')
+def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str,
+                   u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from . import ai_image
+    try:
+        _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
+        if ctx['snapshot'] != version:
+            raise HTTPException(409, 'Nguồn thiết kế đã thay đổi. Tải lại đơn.')
+        url = ctx['layout'] if key == 'layout' else ctx['photos'].get(key, ('',''))[1]
+        if not url:
+            raise HTTPException(404)
+        db.rollback()  # Release the order lock before reading from its CDN.
+        data = ai_image.reference(ai_image.fetch_reference(url))
+    except ai_image.DesignError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(data, media_type='image/png')
+
+
+@app.post('/orders/{order_id}/items/{item_id}/chat-import')
+def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str=Form(...),
+    version:str=Form(...), result:UploadFile=File(...), template:UploadFile|None=File(None),
+    full_canvas:str=Form(''), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from . import ai_image
+    from .models import AiArtwork
+    import uuid
+    try:
+        item, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
+        if version != ctx['snapshot'] or not re.fullmatch('[0-9a-f]{32}',token):
+            raise ai_image.DesignError('Nguồn đã thay đổi. Vui lòng mở lại mặt in.')
+        existing = db.scalar(select(AiArtwork).where(AiArtwork.request_key==token))
+        if existing:
+            if existing.item_id != item_id or existing.area != area or existing.source_hash != version:
+                raise HTTPException(409)
+            return redirect(f'/orders/{order_id}', 'Yêu cầu này đã được ghi nhận.')
+        has_mask = bool(template and template.filename)
+        if has_mask == (full_canvas == 'yes'):
+            raise ai_image.DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
+        size = ctx['size']
+        alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1), size[:2]) if has_mask else None
+        data = ai_image.print_png(result.file.read(ai_image.MAX_BYTES+1), size, alpha)
+        db.add(AiArtwork(id=uuid.uuid4().hex, request_key=token, item_id=item.id, area=area, created_by=u.id,
+                         source_hash=version, status='ready', width=size[0], height=size[1], dpi=size[2],
+                         geometry='mask' if has_mask else 'canvas', content=data, sha256=hashlib.sha256(data).hexdigest()))
+        db.commit()
+        notice = 'Đã lưu bản nháp từ ChatGPT. So sánh với Teeinblue trước khi chọn.'
+    except ai_image.DesignError as exc:
+        db.rollback()
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}',notice)
+
+
 @app.post('/orders/{order_id}/items/{item_id}/ai-drafts')
 def generate_ai_draft(order_id:int, item_id:int, tasks:BackgroundTasks, area:str=Form(...),
     token:str=Form(...), source_hash:str=Form(...), photos:list[str]=Form([]),

@@ -25,3 +25,16 @@ jobs:
       - run: python -m compileall -q app
       - run: pytest -q
       - run: docker build -t warmistry-operations:ci .
+  chat-extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: standalone/warmistry-operations
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/chat_extension_browser.py

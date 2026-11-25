@@ -26,10 +26,10 @@
   {% elif not state.locked %}
     {% if view.latest and view.latest.status == 'pending' %}<p>Yêu cầu trước chưa trả kết quả. Kiểm tra lịch sử OpenAI trước khi tạo thêm.</p>{% endif %}
     {% if loop.first %}<form method="post" action="/orders/{{order.id}}/ai-sources"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Lấy ảnh gốc và tùy chỉnh từ Teeinblue</button></form>{% endif %}
+    {% if view.info %}{% include 'chat_artwork.html' %}{% endif %}
     {% if view.reason %}<small>{{view.reason}}</small>
-    {% elif not ai_available %}<small>Chưa kết nối OpenAI. Quản trị viên cần đặt OPENAI_API_KEY trong cấu hình Render.</small>
-    {% else %}
-    <details><summary>{{'Tạo bản AI mới' if view.ready else 'Tạo bản AI để đối chiếu'}}</summary>
+    {% elif ai_available %}
+    <details><summary>{{'Tạo bản AI mới qua API' if view.ready else 'Tạo bản AI qua API'}}</summary>
       <form action="{{endpoint}}/ai-drafts" method="post" enctype="multipart/form-data" class="ai-inputs">
         <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
         <input type="hidden" name="token" value="{{view.token}}"><input type="hidden" name="source_hash" value="{{view.info.snapshot}}">

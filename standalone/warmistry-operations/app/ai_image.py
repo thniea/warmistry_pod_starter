@@ -112,6 +112,11 @@ def generate(key, brief, photo_refs, layout_url, mask, size):
         data = base64.b64decode(response.json()['data'][0]['b64_json'], validate=True)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         raise DesignError('OpenAI chưa trả về ảnh dùng được. Kiểm tra quyền API, hạn mức và lịch sử trước khi tạo lại.') from exc
+    return print_png(data, size, alpha)
+
+
+def print_png(data, size, alpha=None):
+    width, height, dpi = size
     image = ImageOps.contain(raster(data), (width, height), Image.Resampling.LANCZOS)
     canvas = Image.new('RGBA', (width, height))
     canvas.alpha_composite(image, ((width-image.width)//2, (height-image.height)//2))

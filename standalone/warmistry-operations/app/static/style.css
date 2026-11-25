@@ -273,3 +273,8 @@ body:has(.order-drawer[open]) {overflow:hidden}
 .ai-inputs legend {font-weight:600;padding:0 .3rem}
 .ai-inputs input[type=file],.ai-inputs textarea {display:block;width:100%;margin-top:.3rem}
 .ai-inputs button {justify-self:start}
+
+.chat-handoff [data-chat-launch][hidden] {display:none}
+.chat-handoff {margin:.75rem 0}
+.chat-handoff h4 {margin:0}
+.chat-handoff [data-chat-status]:empty {display:none}

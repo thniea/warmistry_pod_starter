@@ -340,3 +340,20 @@ if (orderWork) {
     window.setInterval(refresh, 15000);
   }
 }
+
+document.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-chat-copy]');
+  if (!button) return;
+  const panel = button.closest('.chat-handoff');
+  const prompt = panel.querySelector('[data-chat-prompt]');
+  const status = panel.querySelector('[data-chat-status]');
+  try {
+    await navigator.clipboard.writeText(prompt.value);
+    status.textContent = 'Đã sao chép. Mở ChatGPT, dán nội dung và đính kèm các ảnh đã chọn.';
+  } catch {
+    prompt.closest('details').open = true;
+    prompt.focus();
+    prompt.select();
+    status.textContent = 'Nội dung đã được chọn. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
+  }
+});
