@@ -24,9 +24,15 @@ def test_workbench_requires_current_design_then_verified_mapping(auth):
     page = client.get(path).text
     csrf = input_value(page,'csrf')
     confirm = {'csrf':csrf,'confirm':'yes'}
-    qa = {**confirm,'viewed_signature':input_value(page,'viewed_signature')}
+    from app.ingestion import review_form_signature
+    from app.order_detail import item_work
+    from app.artwork_gallery import design_cards
+    with SessionLocal() as db:
+        item = db.get(Item, iid)
+        qa = {**confirm,'viewed_signature':review_form_signature(item)}
+        design_key = item_work(item, set(), False, design_cards(item, None, None))['key']
     assert 'Check the design and confirm the provider mapping before approval.' in client.post(line+'/review',data=qa).text
-    data = {**confirm,'design_key':input_value(page,'design_key')}
+    data = {**confirm,'design_key':design_key}
     assert 'Design check recorded.' in client.post(line+'/design-check',data=data).text
     client.post(line+'/design-check',data=data)
     assert 'Check the design and confirm the provider mapping before approval.' in client.post(line+'/review',data=qa).text
@@ -42,7 +48,7 @@ def test_workbench_requires_current_design_then_verified_mapping(auth):
     assert 'Check the current file and personalization before confirming.' in client.post(line+'/design-check',data=data).text
     with SessionLocal.begin() as db:
         db.add(TeeinblueFulfillment(order_id=oid,status='partially_sent',blocks_dispatch=True))
-    assert 'Reconcile the dispatched items with the source status.' in client.get(path).text
+    assert 'Reconcile this order before submitting' in client.get(path).text
 
 
 def test_profile_notes_and_personalization_remain_attributed_to_order(auth):

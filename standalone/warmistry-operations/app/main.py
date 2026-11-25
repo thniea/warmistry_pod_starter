@@ -20,13 +20,13 @@ from .customer_export import export_customers_csv
 from .db import SessionLocal,initialize
 from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku,ArtworkOverride,TeeinblueFulfillment
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature,review_form_signature
-from .workflows import review_item,update_item_mapping,release_order,reconcile,poll_tracking,WorkflowError
+from .workflows import review_item,update_item_mapping,reconcile,poll_tracking,WorkflowError
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
 from .ui_text import activity_detail, customer_display_name, personalization_label, system_error
 from .tracking import drawer_shipments, usps_label
-from . import ai_artwork, customer_workspace, order_detail
+from . import ai_artwork, customer_workspace, order_detail, order_actions
 from .order_list import drawer_context, listing, variant_chips
 from .artwork_download import attachment, download_key, find_source, stream_original
 from .dashboard_sales import dashboard_sales
@@ -98,7 +98,7 @@ def startup():
     from .provider_catalog_audit import run_readonly_catalog_audit
     run_readonly_catalog_audit()
     # Opt-in read-only diagnostic. Never log customer content or credentials.
-    if os.getenv('SHOPIFY_PREFLIGHT_ON_BOOT','').lower()=='true':
+    if settings.order_source == 'shopify' and os.getenv('SHOPIFY_PREFLIGHT_ON_BOOT','').lower()=='true':
         from .preflight import run_shopify_preflight
         threading.Thread(target=run_shopify_preflight,daemon=True,name='shopify-preflight').start()
     if settings.admin_email and settings.admin_password_hash:
@@ -267,8 +267,9 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
                           'edit_lock': edit_lock, 'preview_only': True}, u)
     inspections={p:direct_preflight(o,p,db,actor_id=u.id) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o, **drawer_context(db, o),
-                                       **order_detail.page_context(db,o,inspections,galleries,request.state.dispatch_policy.test_mode,request.state.dispatch_policy.live_enabled),
+                                       **order_detail.page_context(db,o,inspections,galleries),
                                        'providers':['printway','dreamship'],
+                                       'action':order_actions.describe(db,o,request.state.permissions,u.id),
                                        'ai_faces':ai_artwork.gallery(db,o,routes,galleries),'ai_available':bool(ai_artwork.api_key()),
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
                                        'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':request.state.dispatch_policy.live_enabled,'artwork_signature':review_form_signature},u)
@@ -660,19 +661,40 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),v
     try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Print file approved.')
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
-@app.post('/orders/{order_id}/release')
-def release(order_id:int,request:Request,provider:str=Form(...),source_checked:str=Form(''),expected_mode:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
-    guard(request,csrf)
-    if 'dispatch_' + request.state.dispatch_policy.mode not in request.state.permissions:
-        raise HTTPException(403, detail='Dispatch is restricted for this fulfillment mode.')
-    if source_checked!='yes':
-        return redirect(f'/orders/{order_id}','Confirm that you checked Teeinblue, Shopify, and the provider for previous submissions.')
+@app.get('/orders/{order_id}/action-checks', response_class=HTMLResponse)
+def action_checks(order_id:int, version:str, request:Request,
+                  u:User=Depends(permit('review', 'dispatch_test', 'dispatch_live')), db:Session=Depends(get_db)):
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(404)
+    action = order_actions.describe(db, order, request.state.permissions, u.id)
+    if action['version'] != version or not action['mode']:
+        raise HTTPException(409, detail='Reload the order before reviewing.')
+    order_actions.inspect(db, order, action)
+    result = render(request, 'action_checklist.html', {'order': order, 'action': action}, u)
+    result.headers['Cache-Control'] = 'no-store'
+    return result
+
+
+@app.post('/orders/{order_id}/decision')
+def order_decision(order_id:int, request:Request, version:str=Form(''), proof:str=Form(''),
+                   confirm:str=Form(''), reason:str=Form(''), _=Depends(guard),
+                   u:User=Depends(permit('review', 'dispatch_test', 'dispatch_live'))):
+    if confirm != 'yes':
+        return redirect(f'/orders/{order_id}', 'Confirm your review before continuing.')
     try:
-        job_id=release_order(order_id,provider,u.id,expected_mode=expected_mode,session_token=request.session.get('sid'))
-        job=db.get(Job,job_id)
-        kind=' test order' if obj(job.submitted_snapshot, {}).get('test_order') else ' order'
-        return redirect(f'/orders/{order_id}',f'{provider.capitalize()} accepted{kind} {job.remote_id}.')
-    except (WorkflowError,ProviderError) as e:return redirect(f'/orders/{order_id}',str(e))
+        message = order_actions.decide(order_id, u.id, request.session.get('sid'), version, proof, reason)
+    except (WorkflowError, ProviderError) as exc:
+        message = str(exc)
+    return redirect(f'/orders/{order_id}', message)
+
+
+@app.post('/orders/{order_id}/release')
+def release(order_id:int, request:Request, _=Depends(guard), u:User=Depends(require_user)):
+    if 'dispatch_' + request.state.dispatch_policy.mode not in request.state.permissions:
+        raise HTTPException(403)
+    return redirect(f'/orders/{order_id}', 'Reload the order and complete the automatic checks before dispatch.')
+
 
 @app.post('/orders/{order_id}/note')
 def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('notes')),db:Session=Depends(get_db)):
@@ -1131,6 +1153,8 @@ def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=
 def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(permit('api_admin'))):
     """Read-only preflight: validate store identity and read scopes without importing orders."""
     guard(request,csrf)
+    if settings.order_source != 'shopify':
+        return redirect('/integrations','Direct Shopify access is disabled for this order source.')
     s=Shopify()
     try:
         store=(s.graph('query { shop { name myshopifyDomain } }').get('shop') or {})
@@ -1258,8 +1282,15 @@ async def internal_sync(request:Request):
     token=request.headers.get('X-Scheduler-Key','')
     if not settings.scheduler_key or not hmac.compare_digest(token,settings.scheduler_key):raise HTTPException(403)
     result={'orders':0,'shipments':None,'errors':[]}
-    try:result['orders']=sync_orders(max_pages=8)
-    except Exception as e:result['errors'].append('shopify:'+str(e)[:160])
+    try:
+        if settings.order_source == 'airtable':
+            result['orders'] = sync_airtable().get('orders', 0)
+        elif settings.order_source == 'shopify':
+            result['orders'] = sync_orders(max_pages=8)
+        else:
+            raise ValueError('Unrecognized order source')
+    except Exception as exc:
+        result['errors'].append(settings.order_source + ':' + type(exc).__name__)
     result['shipments']=poll_tracking(max_jobs=100)
     return result
 

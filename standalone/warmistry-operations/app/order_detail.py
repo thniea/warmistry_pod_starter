@@ -19,7 +19,6 @@ PAYMENT = {'PAID':'Paid', 'PENDING':'Awaiting payment', 'AUTHORIZED':'Authorized
 FULFILLMENT = {'UNFULFILLED':'Unfulfilled', 'FULFILLED':'Fulfilled',
                'PARTIALLY_FULFILLED':'Partially fulfilled', 'ON_HOLD':'On hold',
                'IN_PROGRESS':'In progress', 'SCHEDULED':'Scheduled', 'OPEN':'Open'}
-STEPS = ('Check design', 'Confirm provider', 'Approve print file', 'Send to provider', 'Tracking')
 ACCEPTED = {'submitted','accepted','production','partial','shipped','delivered'}
 
 
@@ -67,55 +66,6 @@ def checked_keys(db, order_id):
     return {key for keys in checks.values() for key in keys}
 
 
-def progress(order, work, inspections, parcels, test_mode, live_enabled):
-    obs = order.teeinblue_fulfillment
-    tib = obs.status if obs else ''
-    relevant = [i for i in order.items if i.remaining > 0] or list(order.items)
-    sent_providers = {job.provider for job in order.jobs if job.status in ACCEPTED
-                      and not obj(job.submitted_snapshot, {}).get('test_order')}
-    sent = (tib in ('sent','fulfilled') or order.fulfillment == 'FULFILLED'
-            or bool(relevant) and all(i.provider in sent_providers for i in relevant))
-    tracked = any(not p['test'] for p in parcels)
-    done = [bool(relevant) and all(work[i.id][k] for i in relevant) for k in ('checked','mapped','approved')]
-    done += [sent, tracked]
-    index, target, message = None, 'dispatch', ''
-    if order.cancelled or tib == 'cancelled':
-        message = 'This order was cancelled. View its history.'
-        target = 'history'
-    elif any(job.needs_attention or job.status in ('uncertain','attention','cancelled') for job in order.jobs):
-        message = 'Reconcile the order status with the provider.'
-    elif any(job.status == 'creating' for job in order.jobs):
-        message = 'Waiting for the provider to acknowledge dispatch.'
-    elif sent:
-        index, target = 4, 'order-tracking'
-        message = 'View shipment tracking.' if tracked else 'Sent to the provider. Awaiting a tracking number.'
-    elif tib in ('partial','partially_sent','partially_sending') or order.fulfillment == 'PARTIALLY_FULFILLED':
-        target, message = 'order-tracking', 'Reconcile the dispatched items with the source status.'
-    elif obs and obs.blocks_dispatch or order.fulfillment not in ('','UNFULFILLED'):
-        target, message = 'order-tracking', 'Reconcile the source fulfillment status before continuing.'
-    elif any(job.status != 'ready' for job in order.jobs):
-        message = 'Reconcile the recorded dispatch with each provider.'
-    elif not relevant or all(i.remaining <= 0 for i in relevant):
-        target, message = 'history', 'View order history. No items remain to process.'
-    else:
-        for n, key in enumerate(('checked', 'mapped', 'approved')):
-            first = next((i for i in relevant if not work[i.id][key]), None)
-            if first:
-                index = n
-                target = ('item-', 'mapping-', 'review-')[n] + str(first.id)
-                message = ('Compare the print file with the customer personalization.' if work[first.id]['files']
-                           else 'Check for missing files or files without a matching print area.') if n == 0 else (
-                           'Verify and confirm the provider mapping.' if n == 1 else 'Approve the print file for the reviewed item.')
-                break
-        else:
-            index = 3
-            can_send = any(inspections[p]['ok'] and ((test_mode and p == 'dreamship') or live_enabled)
-                           for p in inspections)
-            message = ('Confirm test order submission.' if test_mode else 'Confirm dispatch to the provider.') if can_send else 'Review the issues blocking dispatch.'
-    return dict(steps=[dict(label=s, done=done[n], active=n==index and not done[n]) for n,s in enumerate(STEPS)],
-                message=message, target=target)
-
-
 def contact(order):
     raw = obj(order.shipping_json, {})
     ship = dict(raw) if isinstance(raw, dict) else {}
@@ -146,7 +96,7 @@ def contact(order):
                 masked_phone=(('+1 ' if phone.startswith('+1 ') else '')+'•••-•••-'+digits[-4:] if len(digits)>4 else '•••') if digits else '')
 
 
-def page_context(db, order, inspections, galleries, test_mode, live_enabled):
+def page_context(db, order, inspections, galleries):
     rows = {x['item_id']:x for report in inspections.values() for x in report['items']}
     checked = checked_keys(db, order.id)
     work = {i.id:item_work(i, checked, rows.get(i.id, {}).get('mapping_ok',False), galleries[i.id]) for i in order.items}
@@ -160,6 +110,6 @@ def page_context(db, order, inspections, galleries, test_mode, live_enabled):
                  and entry.actor.isdigit() and len(entry.actor) <= 10}
     actor_names = {str(user.id):user.name or user.email for user in db.scalars(select(User).where(User.id.in_(actor_ids)))}
     parcels = drawer_shipments(order)
-    return dict(actor_names=actor_names, work=work, flow=progress(order, work, inspections, parcels, test_mode, live_enabled), parcels=parcels,
+    return dict(actor_names=actor_names, work=work, parcels=parcels,
                 contact=contact(order), notes=notes, legacy=legacy, history=log, when=when,
                 paid=PAYMENT.get(order.payment,order.payment), fulfillment=FULFILLMENT.get(order.fulfillment,order.fulfillment))

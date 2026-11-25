@@ -65,7 +65,8 @@ def test_printway_payload_uses_approved_supplier_sku_not_shopify_sku():
     assert line['artwork_back']=='https://cdn.example.com/back.png'
     assert line['item_sku']!='ORN-PET-01'
 
-def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch):
+def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch, automatic_checks):
+    from .test_order_actions import action_form
     browser,_=auth
     order=ready('printway')
     with SessionLocal.begin() as db:
@@ -96,21 +97,25 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
         monkeypatch.setattr('app.workflows.adapter',lambda name,client:Printway(http))
         page=browser.get(f'/orders/{order.id}').text
         csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
-        form={'csrf':csrf,'provider':'printway','source_checked':'yes','expected_mode':'test'}
-        assert 'Live supplier creation is disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
+        html, form = action_form(browser,order.id)
+        assert 'Printway is disabled in test mode.' in html
+        browser.post(f'/orders/{order.id}/decision',data=form)
 
         fake=replace(fake,provider_test_mode=False)
         for module in ('direct_fulfillment','main','providers','workflows','dispatch_policy'):
             monkeypatch.setattr(f'app.{module}.settings',fake)
         form['expected_mode']='live'
         monkeypatch.setenv('ENABLE_LIVE_DISPATCH','false')
-        assert 'Live supplier submission disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
+        html, form = action_form(browser,order.id)
+        assert 'Live dispatch is disabled.' in html
+        browser.post(f'/orders/{order.id}/decision',data=form)
         assert not calls
 
         monkeypatch.setenv('ENABLE_LIVE_DISPATCH','true')
-        response=browser.post(f'/orders/{order.id}/release',data=form)
+        _,form = action_form(browser,order.id)
+        response=browser.post(f'/orders/{order.id}/decision',data=form)
         assert 'Provider order ID PW-MOCK-42' in response.text
-        browser.post(f'/orders/{order.id}/release',data=form)
+        browser.post(f'/orders/{order.id}/decision',data=form)
         assert len(calls)==1
 
 def test_admin_staging_does_not_auto_approve_mapping(auth):
@@ -158,6 +163,6 @@ def test_release_requires_duplicate_check(auth):
     r=client.post(f'/orders/{order.id}/release',
         data={'csrf':csrf,'provider':'dreamship'})
     assert r.status_code==200
-    assert 'Confirm that you checked Teeinblue, Shopify, and the provider for previous submissions.' in r.text
+    assert 'Reload the order and complete the automatic checks before dispatch.' in r.text
     with SessionLocal() as db:
         assert db.scalar(select(Job)) is None

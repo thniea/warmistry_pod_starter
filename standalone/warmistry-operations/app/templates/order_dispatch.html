@@ -1,54 +1,27 @@
-<div class="release-list">
-{% for p in providers %}
-{% set lines = order.items|selectattr('provider','equalto',p)|selectattr('remaining','gt',0)|list %}
-{% set job = order.jobs|selectattr('provider','equalto',p)|first %}
-{% if lines or job %}
-{% set report = inspections[p] %}
-<div class="release-row">
-  <div class="factory-mark">⌂</div>
-  <div>
-    <strong>{{p|capitalize}}</strong>
-    {% if not job or job.status == 'ready' %}
-    <small>{{lines|sum(attribute='remaining')}} units to send ·
-      {% if report.ok %}<span style="color:#24774a">✓ Product data validated</span>
-      {% else %}<span style="color:#a33">Not ready</span>{% endif %}
-      · <a href="/orders/{{order.id}}/preflight/{{p}}" target="_blank" rel="noopener">View preflight checks</a>
-    </small>
-    {% if order.dispatch_reference %}<small>Reference ID {{order.dispatch_reference}}</small>{% endif %}
-    {% if not report.has_shipping_phone %}<small>No shipping phone number is available for this order.</small>{% endif %}
-    {% for err in report.errors[:3] %}<small style="color:#a33">{{err}}</small>{% endfor %}
-    {% endif %}
+{% if order.jobs %}<div id="dispatch-records">
+{% for job in order.jobs if job.status != 'ready' %}
+  {% set snapshot=obj(job.submitted_snapshot,{}) %}
+  <section class="dispatch-record">
+    <strong>{{job.provider|capitalize}} · {{job.status|capitalize}}</strong>
+    {% if snapshot.get('test_order') %}<small>Test order</small>{% endif %}
+    <small>Reference ID {{job.supplier_reference}}</small>
+    {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
+    {% if job.needs_attention %}<p>{{job.last_error|system_error|contact_text}}</p>{% endif %}
+    {% if job.status=='uncertain' and can('dispatch_test' if snapshot.get('test_order') is sameas true else 'dispatch_live') %}
+    <form method="post" action="/jobs/{{job.id}}/reconcile">
+      <input type="hidden" name="csrf" value="{{csrf}}"><label>Verified provider order ID<input name="remote_id" required></label>
+      <button class="btn outline small">Reconcile</button>
+    </form>{% endif %}
+  </section>
+{% endfor %}</div>{% endif %}
+{% if action.sent %}
+  <a class="btn outline" href="#order-tracking">View tracking</a>
+{% elif action.mode %}
+  <p class="work-muted">{{action.groups|map('capitalize')|join(' · ')}}{% if action.groups %} · {% endif %}{{'Review only' if action.mode=='approve' else 'Test dispatch' if test_mode else 'Live production'}}</p>
+  <div data-action-checks="/orders/{{order.id}}/action-checks?version={{action.version}}" aria-live="polite">
+    <p>Checking files, mapping and previous submissions…</p>
   </div>
-  <div class="job-area">
-    {% if job and job.status != 'ready' %}
-      {% set snapshot = obj(job.submitted_snapshot,{}) %}
-      {% set labels = {'creating': 'Awaiting provider response', 'submitted': 'Submitted to provider', 'accepted':'Accepted by provider', 'partial':'Partially shipped', 'delivered':'Delivered', 'cancelled':'Canceled by provider', 'attention':'Provider reported an error or rejected the order', 'production': 'In production', 'shipped': 'Handed to carrier', 'uncertain': 'Reconcile with provider'} %}
-      <span class="pill {{'success' if job.status == 'shipped' else 'alert' if job.status == 'uncertain' else 'blue'}}">{{labels.get(job.status,job.status)}}</span>
-      {% if snapshot.get('test_order') %}<small>Test order</small>{% endif %}
-      <small>Reference ID {{job.supplier_reference}}</small>
-      {% if job.raw_status %}<small>Provider status · {{job.raw_status}}</small>{% endif %}
-      {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
-      {% if job.status == 'uncertain' and can('dispatch_test' if snapshot.get('test_order') is sameas true else 'dispatch_live') %}
-      <form method="post" action="/jobs/{{job.id}}/reconcile" class="inline-form">
-        <input type="hidden" name="csrf" value="{{csrf}}">
-        <input required placeholder="Verified provider order ID" name="remote_id">
-        <button class="btn outline small">Reconcile</button>
-      </form>
-      {% endif %}
-    {% elif lines and can('dispatch_test' if test_mode else 'dispatch_live') %}
-      <form method="post" action="/orders/{{order.id}}/release" class="inline-form release-confirm"
-            data-provider="{{p|capitalize}}" data-test="{{'true' if test_mode else 'false'}}">
-        <input type="hidden" name="csrf" value="{{csrf}}">
-        <input type="hidden" name="provider" value="{{p}}">
-        <input type="hidden" name="expected_mode" value="{{'test' if test_mode else 'live'}}">
-        <label class="checkrow"><input type="checkbox" name="source_checked" value="yes" required>I verified in Teeinblue, Shopify and the provider dashboard that this order has not already been sent.</label>
-        <button class="btn primary small" type="submit"
-                {% if not report.ok or (test_mode and p!='dreamship') or (not test_mode and not live_dispatch_enabled) %}disabled title="Order is not ready for direct dispatch"{% endif %}>{{'Confirm test dispatch' if test_mode else 'Confirm dispatch'}} →</button>
-      </form>
-    {% endif %}
-  </div>
-</div>
+  <button class="btn outline small" type="button" data-refresh-checks>Recheck</button>
+{% else %}
+  <p class="work-muted">{{'No remaining items.' if not action.active else 'Print files approved. Waiting for an authorized sender.' if action.active|selectattr('reviewed')|list|length==action.active|length else 'An authorized reviewer must approve the print files.'}}</p>
 {% endif %}
-{% endfor %}
-{% if not order.items %}<p class="emptyrow">No items to send.</p>{% endif %}
-</div>

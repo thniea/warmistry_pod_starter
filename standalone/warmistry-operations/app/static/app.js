@@ -1,34 +1,3 @@
-document.querySelectorAll('.release-confirm').forEach(form => {
-  const button = form.querySelector('button[type="submit"]');
-  const originalLabel = button.textContent;
-
-  form.addEventListener('submit', event => {
-    if (button.disabled) {
-      event.preventDefault();
-      return;
-    }
-
-    const provider = form.dataset.provider;
-    const message = form.dataset.test === 'true'
-      ? `Send a test order to ${provider}?`
-      : `Send this order to ${provider} for production? Production charges may apply.`;
-    if (!window.confirm(message)) {
-      event.preventDefault();
-      return;
-    }
-
-    button.disabled = true;
-    button.textContent = 'Sending to provider…';
-  });
-
-  window.addEventListener('pageshow', event => {
-    if (event.persisted && button.textContent !== originalLabel) {
-      button.disabled = false;
-      button.textContent = originalLabel;
-    }
-  });
-});
-
 function showArtworkSizes(container) {
   container.querySelectorAll('[data-artwork-image]').forEach(image => {
     const card = image.closest('.artwork-card');

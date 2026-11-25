@@ -1,0 +1,15 @@
+.work-actions { max-height: calc(100vh - 7rem); overflow-y: auto; }
+.automatic-checks { padding: 0; margin: 1rem 0; list-style: none; }
+.automatic-checks li { display: flex; align-items: flex-start; gap: .65rem; margin: .7rem 0; }
+.automatic-checks li > div > span, .dispatch-record small { display: block; }
+.automatic-checks strong, .automatic-checks a { font-size: .88rem; }
+.automatic-checks li > div > span { font-size: .83rem; color: #475569; }
+.check-mark { flex: 0 0 1.35rem; line-height: 1.35rem; border-radius: 50%; text-align: center; font-weight: 700; }
+.check-ok .check-mark { background: #def4e7; color: #11603d; }
+.check-warning .check-mark { background: #fff0c5; color: #805000; }
+.check-error .check-mark { background: #fbe2e3; color: #9a2333; }
+[data-order-decision] { display: grid; gap: .7rem; margin: 1rem 0; }
+[data-order-decision] .checkrow { display: flex; align-items: flex-start; gap: .5rem; }
+[data-order-decision] input[type=checkbox] { flex: none; width: 1rem; height: 1rem; }
+.dispatch-record { padding: .65rem 0; }
+@media(max-width:850px) { .work-actions { max-height: none; overflow: visible; } }

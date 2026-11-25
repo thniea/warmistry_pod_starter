@@ -19,7 +19,7 @@ PROVIDERS=('printway','dreamship')
 def live_dispatch_enabled(db=None):
     return policy(db).live_enabled
 
-def check(order:Order, provider:str, db, actor_id=None, rules=None):
+def check(order:Order, provider:str, db, actor_id=None, rules=None, *, require_review=True):
     rules = rules or policy(db)
     errors=[];notices=[];rows=[]
     if provider not in PROVIDERS:
@@ -94,7 +94,7 @@ def check(order:Order, provider:str, db, actor_id=None, rules=None):
                 elif set(expected)!=set(arts):
                     errors.append('SKU '+item.sku+': Print files must match these sides: '+', '.join(expected))
         row['mapping_ok'] = len(errors) == start
-        if not item.reviewed or item.review_signature!=signature(item):
+        if require_review and (not item.reviewed or item.review_signature!=signature(item)):
             errors.append('SKU '+item.sku+': The current print file and mapping require approval')
         rows.append(row)
     if provider=='printify':

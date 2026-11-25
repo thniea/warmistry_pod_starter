@@ -120,7 +120,8 @@ def test_uncertain_delivery_never_retries():
     with SessionLocal() as db:assert db.scalar(select(Job)).status=='uncertain'
 
 @pytest.mark.parametrize('role',['operations','admin'])
-def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role):
+def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role, automatic_checks):
+    from .test_order_actions import action_form
     client,_=auth
     oid,iid=prepare()
     with SessionLocal.begin() as db:
@@ -157,17 +158,16 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
         monkeypatch.setattr('app.workflows.adapter',lambda name,client:Dreamship(http))
         page=client.get(f'/orders/{oid}').text
         assert 'name="confirmation"' not in page and 'DIRECT SEND' not in page
-        assert 'name="source_checked"' in page
-        assert 'Confirm test dispatch' in page
-        csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
-        form={'csrf':csrf,'provider':'dreamship','source_checked':'yes','expected_mode':'test'}
-        assert client.post(f'/orders/{oid}/release',data={**form,'source_checked':''}).status_code==200
+        assert 'name="source_checked"' not in page
+        html, form = action_form(client,oid)
+        assert 'Send test order' in html
+        assert client.post(f'/orders/{oid}/decision',data={**form,'confirm':''}).status_code==200
         assert not calls
-        response=client.post(f'/orders/{oid}/release',data=form)
+        response=client.post(f'/orders/{oid}/decision',data=form)
         assert response.status_code==200
         assert 'Provider order ID DS-MOCK-42' in response.text
         assert 'Test order' in response.text
-        client.post(f'/orders/{oid}/release',data=form)
+        client.post(f'/orders/{oid}/decision',data=form)
         assert len(calls)==1
 
 def test_local_payload_error_leaves_no_claim(monkeypatch):
