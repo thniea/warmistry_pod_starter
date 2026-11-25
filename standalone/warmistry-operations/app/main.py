@@ -1140,7 +1140,7 @@ def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=
     states={'tracking_web':obj(web_poll.value,{}) if web_poll else {},
             'tracking_poll':obj(tracking_poll.value,{}) if tracking_poll else {},'airtable':bool(settings.airtable_token and settings.airtable_base_id), 'order_source':settings.order_source,'shopify':bool(settings.shop_domain and (settings.shopify_admin_api_access_token or (settings.shopify_client_id and settings.shopify_client_secret))),
             'teeinblue':last.get('status')=='ok' or bool(settings.teeinblue_api_key),
-            'teeinblue_endpoint':last.get('status')=='ok' or bool(settings.teeinblue_order_url_template),
+            'teeinblue_web':bool(settings.teeinblue_api_key and settings.teeinblue_order_url_template),
             'teeinblue_last':last,'teeinblue_mcp_last':mcp_last,
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH','/order/create-new-order')),

@@ -54,8 +54,10 @@ def airtable_check(order, http):
 
 
 def teeinblue_check(order, http):
-    if not settings.teeinblue_api_key or not tib._order_number(order):
-        raise CheckFailed("Teeinblue order lookup is unavailable.")
+    if not settings.teeinblue_api_key or not settings.teeinblue_order_url_template:
+        raise CheckFailed("The web service needs the Teeinblue Seller API key and order detail URL.")
+    if not tib._order_number(order):
+        raise CheckFailed("Teeinblue cannot identify the source order. Reconcile its order ID.")
     response = http.get(tib._url(tib._order_number(order)),
                         headers={'Authorization': 'Bearer ' + settings.teeinblue_api_key, 'Accept': 'application/json'})
     response.raise_for_status()
@@ -82,70 +84,41 @@ def dreamship_check(ref, http):
     for value in (ref, ref.lstrip('#')):
         result = supplier._request('GET', supplier.base + '/orders/', headers=supplier.headers(),
                                    params={'reference_id': value, 'limit': 1})
-        rows = result.get('results')
-        if not isinstance(rows, list) or type(result.get('count')) is not int:
+        rows = result.get('data')
+        paging = result.get('paging')
+        if not isinstance(rows, list) or not isinstance(paging, dict) or type(paging.get('count')) is not int:
             raise CheckFailed("Dreamship returned an unverified search result.")
         if any(str(row.get('reference_id', '')).lstrip('#') == ref.lstrip('#') for row in rows):
             raise CheckFailed("An order with this reference already exists at Dreamship.")
-        if rows or result['count'] != 0 or result.get('next'):
+        if rows or paging['count'] != 0 or 'next' not in paging or paging['next'] is not None:
             raise CheckFailed("Dreamship did not confirm an empty search for this reference.")
 
 
 def printway_check(ref, http):
-    # Inspect returned merchant references across complete pages; a search term
-    # alone cannot prove absence across differently prefixed order names.
     supplier = Printway(http)
-    key = ref.lstrip('#')
     detail_path = supplier.configured_path('PRINTWAY_DETAIL_PATH')
-    if '{id}' not in detail_path:
-        absent = True
-        for reference in dict.fromkeys((ref, key)):
-            response = http.request('GET', supplier.base + detail_path, headers=supplier.headers(),
-                                    json={'order_name': reference})
-            if response.status_code not in (200, 400, 404):
-                response.raise_for_status()
-            try:
-                body = response.json()
-            except ValueError:
-                body = {}
-            if not isinstance(body, dict):
-                body = {}
-            detail = supplier.order_data(body)
-            if detail.get('pw_order_id') and str(detail.get('order_name', '')).lstrip('#').casefold() == key.casefold():
-                raise CheckFailed("An order with this reference already exists at Printway.")
-            # An endpoint-level 404, empty data or unsuccessful generic response
-            # does not establish absence. Fall back to the paginated order list.
-            message = str(body.get('message') or '').strip().casefold().rstrip('.')
-            if body.get('success') is not False or message not in ('order not found', 'order does not exist'):
-                absent = False
-                break
-        if absent:
-            return
-    seen = set()
-    total = None
-    for page in range(1, 21):
-        result = supplier._request('GET', supplier.base + '/order/list', headers=supplier.headers(),
-                                   params={'page': page, 'limit': 100})
-        rows = result.get('data')
-        pages = result.get('totalPage')
-        if (result.get('success') is not True or not isinstance(rows, list) or
-                type(pages) is not int or pages < 0 or result.get('page') != page or
-                (total is not None and total != pages)):
-            break
-        total = pages
-        for row in rows:
-            if not isinstance(row, dict) or not row.get('order_name') or not row.get('pw_order_id'):
-                raise CheckFailed("Printway returned an incomplete order record.")
-            if str(row['order_name']).strip().lstrip('#').casefold() == key.casefold():
-                raise CheckFailed("An order with this reference already exists at Printway.")
-            if row['pw_order_id'] in seen:
-                raise CheckFailed("Printway pagination changed. Run the check again.")
-            seen.add(row['pw_order_id'])
-        if not rows and page < pages:
-            break
-        if page >= pages:
-            return
-    raise CheckFailed("Printway did not confirm a complete order search.")
+    if '{id}' in detail_path:
+        raise CheckFailed("Configure the Printway detail endpoint that searches by order name.")
+    key = ref.removeprefix('#')
+    for reference in dict.fromkeys((ref, key)):
+        response = http.request('GET', supplier.base + detail_path, headers=supplier.headers(),
+                                json={'order_name': reference})
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict) or body.get('success') is not True:
+            raise CheckFailed("Printway did not confirm the order-name search.")
+        rows = body.get('data')
+        if isinstance(rows, dict):
+            rows = [rows]
+        if not isinstance(rows, list):
+            raise CheckFailed("Printway returned an unverified order detail response.")
+        if any(isinstance(row, dict) and row.get('pw_order_id') and
+               str(row.get('order_name', '')).removeprefix('#').casefold() == key.casefold()
+               for row in rows):
+            raise CheckFailed("An order with this reference already exists at Printway.")
+        if rows:
+            raise CheckFailed("Printway returned a different or incomplete order. Reconcile before sending.")
+
 
 
 def reconcile_sources(order, providers, http):
