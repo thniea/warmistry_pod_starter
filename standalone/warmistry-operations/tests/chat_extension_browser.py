@@ -34,10 +34,14 @@ def run():
     with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         browser = pw.chromium.launch_persistent_context(profile, channel='chromium', headless=True,
             args=[f'--disable-extensions-except={EXT}',f'--load-extension={EXT}'])
+        occupied = False
         def intercept(route):
             url = route.request.url
             if url == CHAT:
-                route.fulfill(content_type='text/html',body=chat_page())
+                html = chat_page()
+                if occupied:
+                    html = html.replace('contenteditable="true"></div>', 'contenteditable="true">Other draft</div>')
+                route.fulfill(content_type='text/html',body=html)
             elif url.startswith(OPS+'/orders/') and '/chat-reference/' in url:
                 route.fulfill(content_type='image/png',body=PNG)
             elif url in (OPS+'/orders/1',OPS+'/orders/2'):
@@ -58,12 +62,19 @@ def run():
         for number,source,target in launches:
             target.wait_for_url(CHAT)
             expect(source.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=20000)
-            expect(target.locator('#prompt-textarea')).to_have_text(f'WARMISTRY TEST {number} Pet sample {number}')
+            expect(target.locator('#prompt-textarea')).to_have_text(f'WARMISTRY TEST {number} Pet sample {number}', use_inner_text=True)
             expect(target.locator('#attached')).to_have_text('customer-1.png,teeinblue.png')
             assert target.locator('body').get_attribute('data-sent') is None
             target.reload()
             expect(target.locator('#prompt-textarea')).to_be_empty()
         expect(unrelated.locator('#prompt-textarea')).to_have_text('Existing draft')
+        occupied = True
+        with browser.expect_page() as opened:
+            source.locator('[data-chat-launch]').click()
+        opened.value.wait_for_url(CHAT)
+        expect(source.locator('[data-chat-status]')).to_contain_text('Chưa điền đủ',timeout=20000)
+        expect(opened.value.locator('#prompt-textarea')).to_have_text('Other draft')
+        expect(opened.value.locator('#attached')).to_be_empty()
         browser.close()
     print('Two isolated drafts prepared with both images; no send, no replay, existing chat preserved.')
 
