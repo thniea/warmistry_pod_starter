@@ -26,13 +26,15 @@ def api_key():
 
 def inputs(item):
     photos, text = {}, []
+    rendered = {file.get('url') for file in obj(item.designs_json, []) if isinstance(file, dict)}
+    rendered.add(item.preview_url)
     fields = customer_fields(obj(item.properties_json, []))
     for field in fields + observed_fields(item):
         name, value = field['key'], field['value']
         if re.search(r'preview|mockup|design link|e-?mail|shipping|address|phone|tracking', name, re.I):
             continue
         if re.search(r'upload|photo|image|picture|hình|ảnh', name, re.I):
-            if key := download_key(value):
+            if (key := download_key(value)) and value not in rendered and not re.search(r'/((?:designs|customizations)/)', value, re.I):
                 photos[key] = (name, value)
                 continue
         if '://' in value or value.startswith(('{', '[')):

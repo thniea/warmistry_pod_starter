@@ -51,7 +51,7 @@ def test_edit_uses_photos_and_reference_and_applies_mask_and_dpi(monkeypatch):
 
 
 def test_draft_select_restore_and_dispatch_guards(auth,monkeypatch):
-    client,csrf=auth
+    client,_=auth
     monkeypatch.setenv('OPENAI_API_KEY','fake')
     with SessionLocal.begin() as db:
         store_directory(db,directory([BASE]))
@@ -65,6 +65,7 @@ def test_draft_select_restore_and_dispatch_guards(auth,monkeypatch):
     path=f'/orders/{oid}'
     line=path+f'/items/{iid}'
     page=client.get(path).text
+    csrf=input_value(page,'csrf')
     form={'csrf':csrf,'area':'front','token':input_value(page,'token'),'source_hash':input_value(page,'source_hash'),
           'photos':download_key(PHOTO),'lettering':'Pet name: Milo','full_canvas':'yes','consent':'yes'}
     calls=[]

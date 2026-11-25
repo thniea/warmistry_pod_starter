@@ -11,6 +11,7 @@ from .ingestion import obj,signature
 from .providers import ProviderError,validated_artworks
 from .source_routing import get_routes, source_for, observed_providers
 from .config import settings
+from .ai_artwork import selected_are_current
 
 PROVIDERS=('printway','dreamship')
 
@@ -47,7 +48,6 @@ def check(order:Order, provider:str, db):
         row={'sku':item.sku,'item_id':item.id,'artwork_keys':[],'reviewed':item.reviewed}
         hint=(item.provider_hint or '').strip().lower()
         route=source_for(get_routes(db),item.sku)
-        from .ai_artwork import selected_are_current
         if not selected_are_current(db, item, route):
             errors.append('Bản AI đã chọn khác dữ liệu nguồn. Hãy tạo lại hoặc chọn bản Teeinblue.')
         if route and (route.get('changed') or route['provider']!=provider):
