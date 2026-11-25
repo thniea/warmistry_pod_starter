@@ -1,43 +1,43 @@
-{% extends 'base.html' %}{% block breadcrumb %}Xưởng & SKU{% endblock %}{% block title %}Xưởng sản xuất · Warmistry{% endblock %}
-{% block content %}<div class="pageheading"><div><div class="overline">PRODUCTION / PROVIDER MAPPING</div><h1>Xưởng sản xuất & Product Base</h1><p>Ánh xạ SKU sang xưởng và mã sản phẩm để chuyển file cá nhân hóa đúng nơi.</p></div></div>
-<p><a class="btn outline" href="/mappings/export.csv">Tải CSV mapping và SKU còn thiếu trong đơn hàng</a></p>
-{% if user.role=='admin' %}<section class="panel"><h2>Xưởng gốc từ Teeinblue</h2><form method="post" action="/mappings/teeinblue-sources" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><label>Danh mục Product Base đã đối chiếu (JSON)<input type="file" name="catalog" accept=".json,application/json" required></label><button class="btn outline">Đối chiếu xưởng cho đơn hàng</button></form>
-{% if source_report %}<p>{{source_report.bases}} Product Base · {{source_report.variants}} TIB Variant · {{source_report.lines}} dòng / {{source_report.orders}} đơn.</p><p>{% for provider,n in source_report.sources.items() %}{{provider|capitalize}} {{n}}{% if not loop.last %} · {% endif %}{% endfor %}</p><small>Thiếu nguồn {{source_report.results.get('missing',0)}} · Cần đối soát {{source_report.results.get('conflict',0)}} · Đã áp dụng mapping ở dòng đơn {{source_report.results.get('mapped',0)}}</small>{% endif %}</section>{% endif %}
+{% extends 'base.html' %}{% block breadcrumb %}Providers & SKUs{% endblock %}{% block title %}Providers · Warmistry{% endblock %}
+{% block content %}<div class="pageheading"><div><div class="overline">PRODUCTION / PROVIDER MAPPING</div><h1>Providers & Product Bases</h1><p>Map each Shopify SKU to its provider and product IDs so the correct provider receives its personalized artwork.</p></div></div>
+<p><a class="btn outline" href="/mappings/export.csv">Download mappings and missing order SKUs (CSV)</a></p>
+{% if user.role=='admin' %}<section class="panel"><h2>Original providers from Teeinblue</h2><form method="post" action="/mappings/teeinblue-sources" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><label>Verified Product Base catalog (JSON)<input type="file" name="catalog" accept=".json,application/json" required></label><button class="btn outline">Reconcile order providers</button></form>
+{% if source_report %}<p>{{source_report.bases}} Product Base · {{source_report.variants}} TIB Variant · {{source_report.lines}} line items / {{source_report.orders}} orders.</p><p>{% for provider,n in source_report.sources.items() %}{{provider|capitalize}} {{n}}{% if not loop.last %} · {% endif %}{% endfor %}</p><small>Missing source {{source_report.results.get('missing',0)}} · Needs reconciliation {{source_report.results.get('conflict',0)}} · Mappings applied to line items {{source_report.results.get('mapped',0)}}</small>{% endif %}</section>{% endif %}
 {% if crosswalk_evidence.get('mcp_validation',{}).get('status')=='linked_product_base_verified' %}
 <div class="notice subtle" style="margin-bottom:20px">
-<strong>Đã xác minh dữ liệu Teeinblue · Round Ceramic (2 mặt) — Chưa kích hoạt gửi xưởng</strong>
-<p>Shopify SKU <code>4nv_1020387_9340039</code> có <strong>{{crosswalk_evidence.shopify_sku_matches or 0}}</strong> dòng sản phẩm trùng chính xác trong đơn Airtable. MCP xác nhận Product Base <code>{{crosswalk_evidence.mcp_validation.product_base_id}}</code>, TIB Variant <code>9340039</code>, Fulfilled SKU <code>10017849</code> và hai printareas <code>artwork_front</code> / <code>artwork_back</code> (898 × 898 px).</p>
-<p>Catalog Printway <code>CRORUS</code> có biến thể <code>10017849</code> và SKU <code>PW-CRORUS-CIRCLE-TWO SIDES</code>. Mở trợ lý để kiểm tra lại catalog và vùng in trước khi duyệt.</p>
+<strong>Teeinblue verified · Round Ceramic (two-sided) · Dispatch inactive</strong>
+<p>Shopify SKU <code>4nv_1020387_9340039</code> has <strong>{{crosswalk_evidence.shopify_sku_matches or 0}}</strong> exact line-item matches in Airtable orders. MCP verified Product Base <code>{{crosswalk_evidence.mcp_validation.product_base_id}}</code>, TIB Variant <code>9340039</code>, Fulfilled SKU <code>10017849</code> and both print areas <code>artwork_front</code> / <code>artwork_back</code> (898 × 898 px).</p>
+<p>Printway catalog <code>CRORUS</code> includes variant <code>10017849</code> and SKU <code>PW-CRORUS-CIRCLE-TWO SIDES</code>. Check the catalog and print areas in the assistant before approving.</p>
 </div>
 {% endif %}
-<div class="notice subtle" style="margin:16px 0"><strong>Trợ lý Product Mapping mới:</strong> Chỉ cần bắt đầu từ Teeinblue Product Base ID, chọn nhà in và chọn đúng biến thể từ API. Mapping được lưu nháp và chờ xác minh, không tự gửi đơn. <a class="btn primary small" href="/mappings/assistant">Mở trợ lý Mapping →</a></div>
-<p style="margin:14px 0"><a class="btn outline" href="/mappings/catalog/printway">Tra cứu Catalog Printway V3 (GET)</a> <a class="btn outline" href="/mappings/catalog/dreamship">Tra cứu Catalog Dreamship (GET)</a></p>
+<div class="notice subtle" style="margin:16px 0"><strong>Product mapping assistant:</strong> Start with the Teeinblue Product Base ID, select the provider and choose a variant from its API. The mapping is saved as a draft for verification. <a class="btn primary small" href="/mappings/assistant">Open mapping assistant →</a></div>
+<p style="margin:14px 0"><a class="btn outline" href="/mappings/catalog/printway">Browse the Printway V3 catalog (GET)</a> <a class="btn outline" href="/mappings/catalog/dreamship">Browse the Dreamship catalog (GET)</a></p>
 <div class="provider-overview"><div class="provider-box"><div class="provider-icon">Pw</div><div><h2>Printway</h2><small>SKU · Variant · Location</small></div></div><div class="provider-box"><div class="provider-icon">D</div><div><h2>Dreamship</h2><small>Item Variant · Printarea</small></div></div></div>
 {% if user.role=='admin' %}
 <section class="panel" style="margin-top:20px">
-<div class="panel-heading"><div><h2>Mapping SKU trực tiếp đến Printway — có xác minh</h2><p>Lưu tách biệt <strong>Shopify SKU</strong>, <strong>TIB Variant ID</strong>, <strong>Fulfilled SKU</strong> và <strong>Printway API Variant ID</strong>. Không tự gửi xưởng.</p></div></div>
+<div class="panel-heading"><div><h2>Verify a direct Printway SKU mapping</h2><p>Store these identifiers separately: <strong>Shopify SKU</strong>, <strong>TIB Variant ID</strong>, <strong>Fulfilled SKU</strong> and <strong>Printway API Variant ID</strong>. Saving a mapping does not dispatch an order.</p></div></div>
 <form action="/mappings/direct-printway" method="post" class="padding24">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <div class="fields four">
 <label>Shopify SKU<input name="sku" required value="4nv_1020387_9340039"></label>
 <label>Teeinblue Product Base ID<input name="teeinblue_product_base_id" required value="377197"></label>
 <label>TIB Variant ID<input name="teeinblue_variant_id" required value="9340039"></label>
-<label>SKU của Printway<input name="fulfilled_sku" value="PW-CRORUS-CIRCLE-TWO SIDES"></label>
+<label>Printway SKU<input name="fulfilled_sku" value="PW-CRORUS-CIRCLE-TWO SIDES"></label>
 <label>Fulfillment Catalog ID<input name="fulfillment_catalog_id" value="CRORUS"></label>
-<label>Printway API Variant ID<input name="provider_variant_id" placeholder="Lấy từ Printway API catalog, không đoán"></label>
-<label>Printarea keys (cách nhau dấu phẩy)<input name="printarea_keys" value="front,back"></label>
-<label>Made in location<input name="maker_location" placeholder="Theo Printway"></label>
-<label>Product location<input name="product_location" placeholder="Theo Printway"></label>
+<label>Printway API Variant ID<input name="provider_variant_id" placeholder="Enter the ID from the Printway API catalog"></label>
+<label>Print area keys (comma-separated)<input name="printarea_keys" value="front,back"></label>
+<label>Made in location<input name="maker_location" placeholder="From Printway"></label>
+<label>Product location<input name="product_location" placeholder="From Printway"></label>
 </div>
-<p class="soft-note">Thông tin Product Base, Variant TIB và vùng in đã khớp qua MCP. <b>Không</b> dùng TIB Variant ID làm Printway Variant ID nếu chưa được Printway xác nhận. Bạn có thể lưu bản nháp không duyệt khi thiếu mã API Printway.</p>
-<label class="checkrow"><input type="checkbox" name="supplier_verified" value="yes"> Tôi đã đối chiếu Printway API catalog: SKU, Variant, Made in và Product location đều chính xác.</label>
-<label class="checkrow"><input type="checkbox" name="confirm_mapping" value="yes"> Xác nhận kích hoạt mapping này cho các lần đồng bộ đơn kế tiếp. Không gửi đơn đã có.</label>
-<div class="alignright"><button class="btn outline">Lưu bản nháp hoặc duyệt mapping</button></div>
+<p class="soft-note">MCP verified the Product Base, Teeinblue variant and print areas. <b>Only</b> use the Teeinblue variant ID as the Printway variant ID if Printway confirms the match. A draft can be saved while awaiting the Printway API ID.</p>
+<label class="checkrow"><input type="checkbox" name="supplier_verified" value="yes"> I verified the SKU, variant, Made In location and product location against the Printway API catalog.</label>
+<label class="checkrow"><input type="checkbox" name="confirm_mapping" value="yes"> Activate this mapping for future order syncs. Existing orders will not be dispatched.</label>
+<div class="alignright"><button class="btn outline">Save draft or approve mapping</button></div>
 </form></section>
 {% endif %}
 {% if user.role=='admin' %}
 <section class="panel" style="margin-top:20px">
-<div class="panel-heading"><div><h2>Mapping SKU trực tiếp đến Dreamship</h2><p>Phải đối chiếu từ catalog Dreamship: Item ID, Item Variant ID và từng Print Area, không dùng Teeinblue Variant ID làm mã xưởng.</p></div></div>
+<div class="panel-heading"><div><h2>Direct Dreamship SKU mapping</h2><p>Verify the item ID, item variant ID and each print area against the Dreamship catalog. Use Dreamship’s own variant ID.</p></div></div>
 <form action="/mappings/direct-dreamship" method="post" class="padding24">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <div class="fields four">
@@ -46,30 +46,30 @@
 <label>Teeinblue Variant ID<input name="teeinblue_variant_id" required></label>
 <label>Dreamship Item ID<input name="dreamship_item_id" required></label>
 <label>Dreamship Item Variant ID<input name="provider_variant_id" required></label>
-<label>Print Area keys (chính xác từ Dreamship)<input name="printarea_keys" value="front" required></label>
+<label>Print area keys (from Dreamship)<input name="printarea_keys" value="front" required></label>
 </div>
-<label class="checkrow"><input type="checkbox" name="supplier_verified" value="yes"> Tôi đã đối chiếu Item/Variant/Printareas trên Dreamship Catalog API.</label>
-<label class="checkrow"><input type="checkbox" name="confirm_mapping" value="yes"> Xác nhận áp dụng mapping này cho đơn mới (không gửi đơn ngay).</label>
-<div class="alignright"><button class="btn outline">Lưu nháp hoặc duyệt Dreamship mapping</button></div>
+<label class="checkrow"><input type="checkbox" name="supplier_verified" value="yes"> I verified the item, variant and print areas against the Dreamship Catalog API.</label>
+<label class="checkrow"><input type="checkbox" name="confirm_mapping" value="yes"> Apply this mapping to new orders. Saving does not trigger dispatch.</label>
+<div class="alignright"><button class="btn outline">Save draft or approve Dreamship mapping</button></div>
 </form>
 </section>
 {% endif %}
 <section class="panel" style="margin-top:20px">
-<div class="panel-heading"><div><h2>Mapping API xưởng trực tiếp</h2><p>Chỉ các dòng đã duyệt và đủ thông tin API mới có thể dùng để kiểm tra gửi xưởng.</p></div></div>
-<div class="table-wrap"><table><thead><tr><th>Shopify SKU</th><th>Xưởng</th><th>Fulfilled SKU</th><th>Supplier Variant</th><th>Printareas</th><th>Duyệt</th></tr></thead><tbody>
-{% for d in direct_mappings %}<tr><td>{{d.shopify_sku}}</td><td>{{d.provider}}</td><td>{{d.fulfilled_sku or '—'}}</td><td>{{d.provider_variant_id or '—'}}</td><td>{{obj(d.printarea_keys_json,[])|join(', ')}}</td><td>{% if d.confirmed %}<span class="pill success">✓ Đã duyệt</span>{% else %}
-<span class="pill amber">Chờ phê duyệt</span>
+<div class="panel-heading"><div><h2>Direct provider API mappings</h2><p>Only approved mappings with complete provider API details can be used in dispatch checks.</p></div></div>
+<div class="table-wrap"><table><thead><tr><th>Shopify SKU</th><th>Provider</th><th>Fulfilled SKU</th><th>Supplier Variant</th><th>Printareas</th><th>Approval</th></tr></thead><tbody>
+{% for d in direct_mappings %}<tr><td>{{d.shopify_sku}}</td><td>{{d.provider}}</td><td>{{d.fulfilled_sku or '—'}}</td><td>{{d.provider_variant_id or '—'}}</td><td>{{obj(d.printarea_keys_json,[])|join(', ')}}</td><td>{% if d.confirmed %}<span class="pill success">✓ Approved</span>{% else %}
+<span class="pill amber">Pending approval</span>
 {% if user.role=='admin' and d.provider in ('printway','dreamship') %}
 <form method="post" action="/mappings/assistant/approve" style="margin-top:8px;min-width:260px">
 <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="sku" value="{{d.shopify_sku}}">
-<label class="checkrow"><input name="source_verified" type="checkbox" value="yes" required> Đã kiểm tra nguồn Teeinblue Product Base</label>
-<label class="checkrow"><input name="product_verified" type="checkbox" value="yes" required> Cùng vật liệu, kích thước, shape</label>
-<label class="checkrow"><input name="variant_verified" type="checkbox" value="yes" required> Đúng biến thể nhà in</label>
-<label class="checkrow"><input name="areas_verified" type="checkbox" value="yes" required> Đúng print areas và file thiết kế</label>
-<button type="submit" class="btn outline small">Kiểm tra lại API &amp; phê duyệt</button>
+<label class="checkrow"><input name="source_verified" type="checkbox" value="yes" required> I verified the source Teeinblue Product Base</label>
+<label class="checkrow"><input name="product_verified" type="checkbox" value="yes" required> Material, size and shape match</label>
+<label class="checkrow"><input name="variant_verified" type="checkbox" value="yes" required> The provider variant is correct</label>
+<label class="checkrow"><input name="areas_verified" type="checkbox" value="yes" required> The print areas and design files match</label>
+<button type="submit" class="btn outline small">Recheck API and approve</button>
 </form>{% endif %}{% endif %}</td></tr>
-{% else %}<tr><td class="emptyrow" colspan="6">Chưa có mapping API xưởng trực tiếp được lưu.</td></tr>{% endfor %}
+{% else %}<tr><td class="emptyrow" colspan="6">No direct provider API mappings saved.</td></tr>{% endfor %}
 </tbody></table></div></section>
-{% if user.role=='admin' %}<section class="panel"><div class="panel-heading"><div><h2>Thêm / cập nhật quy tắc SKU</h2><p>Quy tắc tự gán cho đơn Shopify mới. Đơn đã nhận sẽ không bị ghi đè tùy tiện.</p></div></div><form action="/mappings" method="post" class="padding24"><input type="hidden" name="csrf" value="{{csrf}}"><div class="fields four"><label>SKU trên Shopify<input name="sku" placeholder="ORN-PET-01" required></label><label>Xưởng<select name="provider" required><option value="printway">Printway</option><option value="dreamship">Dreamship</option></select></label><label>Variant ID<input name="variant_id" placeholder="Variant tại xưởng"></label><label>Product / Catalog ID<input name="product_id" placeholder="Product ID"></label><label>Catalog ID<input name="catalog_id"></label><label>Printify Blueprint<input name="blueprint_id"></label><label>Printify Print Provider<input name="print_provider_id"></label><label>Printarea key<input name="printarea_key" value="front"></label><label>Printway Made in<input name="maker_location" placeholder="VN"></label><label>Printway Product Location<input name="product_location" placeholder="PW-2"></label></div><div class="alignright"><button class="btn primary">Lưu quy tắc SKU</button></div></form></section>{% endif %}
-<section class="panel" style="margin-top:22px"><div class="panel-heading"><div><h2>Quy tắc đã lưu</h2><p>Mỗi SKU chỉ gán một xưởng mặc định.</p></div></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>Nhà sản xuất</th><th>Variant ID</th><th>Product ID</th><th>Printarea</th><th>Location</th></tr></thead><tbody>{% for m in mappings %}<tr><td><strong>{{m.sku}}</strong></td><td><span class="provider-tag">{{m.provider|upper}}</span></td><td>{{m.variant_id or '—'}}</td><td>{{m.product_id or '—'}}</td><td>{{m.printarea_key}}</td><td>{{m.maker_location}} {{m.product_location}}</td></tr>{% else %}<tr><td class="emptyrow" colspan="6">Chưa có SKU. Thêm quy tắc hoặc phân công trong chi tiết đơn.</td></tr>{% endfor %}</tbody></table></div></section>
+{% if user.role=='admin' %}<section class="panel"><div class="panel-heading"><div><h2>Add or update a SKU rule</h2><p>Rules assign providers to new Shopify orders. Existing assignments are protected.</p></div></div><form action="/mappings" method="post" class="padding24"><input type="hidden" name="csrf" value="{{csrf}}"><div class="fields four"><label>Shopify SKU<input name="sku" placeholder="ORN-PET-01" required></label><label>Provider<select name="provider" required><option value="printway">Printway</option><option value="dreamship">Dreamship</option></select></label><label>Variant ID<input name="variant_id" placeholder="Provider variant"></label><label>Product / Catalog ID<input name="product_id" placeholder="Product ID"></label><label>Catalog ID<input name="catalog_id"></label><label>Printify Blueprint<input name="blueprint_id"></label><label>Printify Print Provider<input name="print_provider_id"></label><label>Printarea key<input name="printarea_key" value="front"></label><label>Printway Made in<input name="maker_location" placeholder="VN"></label><label>Printway Product Location<input name="product_location" placeholder="PW-2"></label></div><div class="alignright"><button class="btn primary">Save SKU rule</button></div></form></section>{% endif %}
+<section class="panel" style="margin-top:22px"><div class="panel-heading"><div><h2>Saved rules</h2><p>Each SKU has one default provider.</p></div></div><div class="table-wrap"><table><thead><tr><th>SKU</th><th>Provider</th><th>Variant ID</th><th>Product ID</th><th>Printarea</th><th>Location</th></tr></thead><tbody>{% for m in mappings %}<tr><td><strong>{{m.sku}}</strong></td><td><span class="provider-tag">{{m.provider|upper}}</span></td><td>{{m.variant_id or '—'}}</td><td>{{m.product_id or '—'}}</td><td>{{m.printarea_key}}</td><td>{{m.maker_location}} {{m.product_location}}</td></tr>{% else %}<tr><td class="emptyrow" colspan="6">No SKU rules yet. Add a rule here or assign a provider in the order details.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}

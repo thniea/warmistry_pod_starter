@@ -18,7 +18,7 @@ def test_preflight_printway_stops_unverified_supplier_sku():
     with SessionLocal() as db:
         report=check(db.get(Order,order.id),'printway',db)
     assert report['ok'] is False
-    assert any('Chưa duyệt SKU mapping' in e for e in report['errors'])
+    assert any('The direct Printway SKU mapping requires approval' in e for e in report['errors'])
     assert len(report['items'])==1
 
 def test_two_sided_teeinblue_artwork_keys_are_normalized():
@@ -108,7 +108,7 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
 
         monkeypatch.setenv('ENABLE_LIVE_DISPATCH','true')
         response=browser.post(f'/orders/{order.id}/release',data=form)
-        assert 'Mã đơn tại xưởng PW-MOCK-42' in response.text
+        assert 'Provider order ID PW-MOCK-42' in response.text
         browser.post(f'/orders/{order.id}/release',data=form)
         assert len(calls)==1
 
@@ -157,6 +157,6 @@ def test_release_requires_duplicate_check(auth):
     r=client.post(f'/orders/{order.id}/release',
         data={'csrf':csrf,'provider':'dreamship'})
     assert r.status_code==200
-    assert 'Hãy đánh dấu xác nhận đã kiểm tra đơn' in r.text
+    assert 'Confirm that you checked Teeinblue, Shopify, and the provider for previous submissions.' in r.text
     with SessionLocal() as db:
         assert db.scalar(select(Job)) is None

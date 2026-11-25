@@ -64,7 +64,7 @@ def test_wizard_renders_candidates_and_never_auto_confirms(auth):
         response=client.get("/mappings/assistant",params={
             "base_id":"377197","provider":"printway","code":"CRORUS"})
     assert response.status_code==200,response.text[:600]
-    assert "Trợ lý tìm Product Mapping" in response.text
+    assert "Product mapping assistant" in response.text
     assert "CRORUS" in response.text and "10017849" in response.text
     with SessionLocal() as db:
         assert db.query(DirectSku).count()==0

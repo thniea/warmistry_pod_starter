@@ -55,9 +55,9 @@ def test_dashboard_filter_units_multiple_currencies_and_order_values(auth):
         assert dashboard_sales(db, 'last_month', today)['products'][0]['units'] == 9
         assert dashboard_sales(db, 'today', today)['products'][0]['units'] == 3
     html = client.get('/?period=all').text
-    assert 'Top 10 sản phẩm bán chạy' in html and 'Hoạt động mới' not in html
+    assert 'Top 10 best sellers' in html and 'Recent activity' not in html
     assert 'https://warmistry.com/products/published' in html
-    assert html.count('Tổng giá trị') == 6
+    assert html.count('Total value') == 6
 
 
 def test_calendar_dst_boundaries_and_previous_year():

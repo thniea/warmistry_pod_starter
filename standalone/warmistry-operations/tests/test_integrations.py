@@ -56,5 +56,5 @@ def test_read_only_preflight_rejects_wrong_shop(auth):
         r = client.post('/integrations/check-shopify',data={'csrf':csrf},follow_redirects=False)
     assert r.status_code == 303
     from urllib.parse import unquote
-    assert 'chưa đạt' in unquote(r.headers['location'])
+    assert 'connection check failed' in unquote(r.headers['location'])
     assert fake.http.closed

@@ -51,8 +51,8 @@ def test_existing_order_renders_usps_for_both_sources_and_keeps_other_carrier_li
         assert f'href="https://tools.usps.com/tracking/{code}"' in html
         assert f'<code>{code}</code>' in html
     assert html.count('class="usps-tracking"') == 2
-    assert 'Trạng thái từ Teeinblue · Đã fulfill' in html
-    assert 'Trạng thái từ Dreamship · In transit' in html
+    assert 'Status from Teeinblue · Fulfilled' in html
+    assert 'Status from Dreamship · In transit' in html
     assert f'href="{other_url}"' in html
     assert 'https://www.usps.com/manage/' in html
     with SessionLocal.begin() as db:
@@ -63,7 +63,7 @@ def test_existing_order_renders_usps_for_both_sources_and_keeps_other_carrier_li
     assert drawer.text.count('class="drawer-parcel"') == 3
     assert drawer.text.count(f'href="https://tools.usps.com/tracking/{label}"') == 1
     assert 'Teeinblue · Dreamship' in drawer.text and 'In transit' in drawer.text
-    assert f'href="{other_url}"' in drawer.text and 'Sao chép mã vận đơn' in drawer.text
-    assert 'Chưa có mã vận đơn.' not in drawer.text
+    assert f'href="{other_url}"' in drawer.text and 'Copy tracking number' in drawer.text
+    assert 'No tracking number yet.' not in drawer.text
     with SessionLocal() as db:
         assert old_url in db.get(TeeinblueFulfillment, oid).lines_json

@@ -21,28 +21,28 @@ def live_dispatch_enabled():
 def check(order:Order, provider:str, db):
     errors=[];notices=[];rows=[]
     if provider not in PROVIDERS:
-        return {'ok':False,'errors':['Xưởng không hợp lệ'],'notices':[],'items':[],'live_enabled':False}
-    if not order.dispatch_reference:errors.append('Thiếu mã đơn Shopify để gửi xưởng.')
-    if order.cancelled:errors.append('Đơn đã hủy')
-    if order.payment!='PAID':errors.append('Đơn chưa được xác nhận thanh toán đầy đủ')
+        return {'ok':False,'errors':['Invalid provider'],'notices':[],'items':[],'live_enabled':False}
+    if not order.dispatch_reference:errors.append('A Shopify order number is required for dispatch.')
+    if order.cancelled:errors.append('The order was cancelled')
+    if order.payment!='PAID':errors.append('Full payment has not been confirmed')
     if order.fulfillment not in ('UNFULFILLED',''):
-        errors.append('Đơn có trạng thái fulfillment khác UNFULFILLED: phải kiểm tra nguy cơ gửi trùng')
+        errors.append('The fulfillment status is not UNFULFILLED. Check for a previous submission.')
     observation=order.teeinblue_fulfillment
     if observation and observation.blocks_dispatch:
-        errors.append('Teeinblue ghi nhận đơn đang gửi, đã được xử lý hoặc cần đối soát trước khi gửi')
+        errors.append('Teeinblue reports that dispatch is in progress, the order has been processed, or reconciliation is required.')
     shipping=obj(order.shipping_json,{})
     if not isinstance(shipping,dict):shipping={}
     for key in ('address1','city','zip'):
-        if not shipping.get(key):errors.append('Thiếu địa chỉ: '+key)
+        if not shipping.get(key):errors.append('Missing shipping address field: '+key)
     if not (shipping.get('countryCodeV2') or shipping.get('country_code') or shipping.get('country')):
-        errors.append('Thiếu mã quốc gia giao hàng')
+        errors.append('Missing shipping country code')
     lines=[i for i in order.items if i.provider==provider and i.remaining>0]
-    if not lines:errors.append('Không có dòng sản phẩm đã phân xưởng '+provider)
+    if not lines:errors.append('No line items are assigned to '+provider)
     jobs=db.scalars(select(Job).where(Job.order_id==order.id,Job.provider==provider)).all()
     if any(j.status!='ready' for j in jobs):
-        errors.append('Đã có lệnh gửi đến xưởng hoặc đang chờ đối soát: chặn gửi trùng')
+        errors.append('A dispatch already exists or is awaiting reconciliation. Duplicate submission blocked.')
     if any(j.needs_attention for j in jobs):
-        errors.append('Lệnh xưởng cần đối soát')
+        errors.append('The provider order requires reconciliation')
     observed = observed_providers(order)
     for item in lines:
         start = len(errors)
@@ -50,12 +50,12 @@ def check(order:Order, provider:str, db):
         hint=(item.provider_hint or '').strip().lower()
         route=source_for(get_routes(db),item.sku)
         if not selected_are_current(db, item, route):
-            errors.append('Bản AI đã chọn khác dữ liệu nguồn. Hãy tạo lại hoặc chọn bản Teeinblue.')
+            errors.append('The source data has changed since the AI design was selected. Generate a new draft or select the Teeinblue design.')
         if route and (route.get('changed') or route['provider']!=provider):
-            errors.append('SKU '+item.sku+': Product Base Teeinblue khác mapping, cần đối soát.')
+            errors.append('SKU '+item.sku+': The Teeinblue Product Base differs from the mapping. Reconciliation required.')
         if (hint and hint!=provider) or (observed.get(item.id) and observed[item.id]!=provider):
-            errors.append('SKU '+item.sku+': Xưởng từ nguồn đơn khác mapping đã chọn, cần đối soát.')
-        if item.remaining<1:errors.append('Sản phẩm không có số lượng cần gửi')
+            errors.append('SKU '+item.sku+': The source provider differs from the selected mapping. Reconciliation required.')
+        if item.remaining<1:errors.append('This item has no units left to send')
         try:arts=validated_artworks(item)
         except ProviderError as exc:
             errors.append('SKU '+item.sku+': '+str(exc));arts={}
@@ -63,59 +63,59 @@ def check(order:Order, provider:str, db):
         if provider=='printify':
             if not (item.blueprint_id.isdigit() and item.print_provider_id.isdigit()
                     and item.variant_id.isdigit()):
-                errors.append('SKU '+item.sku+': Thiếu Printify Blueprint, Print Provider hoặc Variant ID')
+                errors.append('SKU '+item.sku+': Missing Printify Blueprint, Print Provider, or Variant ID')
         elif provider=='dreamship':
             mapping=db.get(DirectSku,item.sku) if item.sku else None
             if not mapping or not mapping.confirmed or mapping.provider!='dreamship':
-                errors.append('SKU '+item.sku+': Chưa duyệt SKU mapping Dreamship trực tiếp')
+                errors.append('SKU '+item.sku+': The direct Dreamship SKU mapping requires approval')
             else:
                 if not item.variant_id.isdigit() or item.variant_id!=mapping.provider_variant_id:
-                    errors.append('SKU '+item.sku+': Dreamship Item Variant ID chưa khớp mapping xác minh')
+                    errors.append('SKU '+item.sku+': The Dreamship Item Variant ID differs from the verified mapping')
                 expected=obj(mapping.printarea_keys_json,[])
                 if not isinstance(expected,list) or not expected or set(expected)!=set(arts):
-                    errors.append('SKU '+item.sku+': Dreamship print areas chưa khớp mapping đã duyệt')
+                    errors.append('SKU '+item.sku+': The Dreamship print areas differ from the approved mapping')
         elif provider=='printway':
             mapping=db.get(DirectSku,item.sku) if item.sku else None
             if not mapping or not mapping.confirmed or mapping.provider!='printway':
-                errors.append('SKU '+item.sku+': Chưa duyệt SKU mapping Printway trực tiếp')
+                errors.append('SKU '+item.sku+': The direct Printway SKU mapping requires approval')
             else:
                 if not (mapping.fulfilled_sku and mapping.provider_variant_id and
                         mapping.maker_location):
-                    errors.append('SKU '+item.sku+': Thiếu Fulfilled SKU, Printway Variant ID hoặc vị trí sản xuất')
+                    errors.append('SKU '+item.sku+': Missing Fulfilled SKU, Printway Variant ID, or production location')
                 if item.variant_id!=mapping.provider_variant_id:
-                    errors.append('SKU '+item.sku+': Variant ID trên đơn khác mã Printway đã xác minh')
+                    errors.append('SKU '+item.sku+': The order variant ID differs from the verified Printway ID')
                 expected=obj(mapping.printarea_keys_json,[])
                 if not isinstance(expected,list) or not expected:
-                    errors.append('SKU '+item.sku+': Chưa cấu hình vùng in Printway')
+                    errors.append('SKU '+item.sku+': Printway print areas are not configured')
                 elif set(expected)!=set(arts):
-                    errors.append('SKU '+item.sku+': File in phải đúng các mặt '+', '.join(expected))
+                    errors.append('SKU '+item.sku+': Print files must match these sides: '+', '.join(expected))
         row['mapping_ok'] = len(errors) == start
         if not item.reviewed or item.review_signature!=signature(item):
-            errors.append('SKU '+item.sku+': Chưa duyệt file/mapping hiện tại')
+            errors.append('SKU '+item.sku+': The current print file and mapping require approval')
         rows.append(row)
     if provider=='printify':
-        notices.append('Printify shop có thể bật auto-approval: đơn mới có nguy cơ được sản xuất tự động.')
+        notices.append('If this Printify shop uses automatic approval, new orders may enter production automatically.')
         if not (settings.printify_token and settings.printify_shop_id):
-            errors.append('Chưa có Printify API token / Shop ID trên Web Service')
+            errors.append('The Printify API token or Shop ID is missing from the web service')
         if not settings.provider_test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
-            errors.append('Chưa xác nhận Printify Order Approval đã chuyển sang Manual')
+            errors.append('Confirm that Printify Order Approval is set to Manual')
     if provider=='printway':
-        notices.append('Printway: tạo đơn có thể kích hoạt auto-charge nếu cấu hình tài khoản cho phép.')
+        notices.append('Printway may charge for a new order automatically, depending on the account settings.')
         if not settings.printway_token:
-            errors.append('Chưa cấu hình Printway API token trực tiếp trên Web Service')
+            errors.append('The direct Printway API token is missing from the web service')
         from .providers import Printway
         try:Printway.configured_path('PRINTWAY_CREATE_PATH')
         except ProviderError:
-            errors.append('Chưa xác nhận chính xác Printway V3 Create Order path')
+            errors.append('The Printway V3 Create Order path needs verification')
     if provider=='dreamship':
         if not settings.dreamship_token:
-            errors.append('Chưa có Dreamship API token trực tiếp trên Web Service')
+            errors.append('The direct Dreamship API token is missing from the web service')
         if settings.provider_test_mode:
-            notices.append('Dreamship: chỉ tạo test_order=true, không tính phí hoặc sản xuất.')
+            notices.append('Dreamship creates test orders only (test_order=true). They incur no charge and do not enter production.')
     if not settings.provider_test_mode and not live_dispatch_enabled():
-        notices.append('Chưa mở khóa gửi đơn thật: ENABLE_LIVE_DISPATCH=false')
+        notices.append('Live dispatch is disabled (ENABLE_LIVE_DISPATCH=false).')
     if settings.provider_test_mode and provider!='dreamship':
-        notices.append('Chế độ thử nghiệm: Printway không tạo đơn.')
+        notices.append('Printway order creation is disabled in test mode.')
     return {'ok':not errors,'errors':errors,'notices':notices,'items':rows,
             'has_shipping_phone':bool(shipping_phone(shipping)),
             'live_enabled':live_dispatch_enabled(),

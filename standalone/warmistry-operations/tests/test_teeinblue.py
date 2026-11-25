@@ -182,9 +182,9 @@ def test_integrations_displays_cron_status_without_web_teeinblue_key(auth):
     client, _ = auth
     response=client.get('/integrations')
     assert response.status_code==200
-    assert 'Seller API hoạt động (Cron)' in response.text
-    assert '11 sản phẩm có file' in response.text
-    assert '8 địa chỉ được nhận' in response.text
+    assert 'Seller API connected (cron)' in response.text
+    assert '11 items with print files' in response.text
+    assert '8 addresses received' in response.text
 
 
 def test_tracking_from_seller_updates_each_line_and_blocks_duplicate_dispatch(auth):
@@ -226,10 +226,10 @@ def test_tracking_from_seller_updates_each_line_and_blocks_duplicate_dispatch(au
         assert lines['tib:12']['status'] == 'sent' and not lines['tib:12']['tracking']
         assert not db.scalars(select(Job)).all()
         assert len(db.scalars(select(Activity).where(Activity.event == 'fulfillment_sync')).all()) == 1
-    assert 'Fulfill một phần' in client.get('/orders?status=released').text
+    assert 'Partially fulfilled' in client.get('/orders?status=released').text
     assert 'SYNTHETIC-TRACK' in client.get(f'/orders/{oid}').text
     check = client.get(f'/orders/{oid}/preflight/printway').json()
-    assert not check['ok'] and any('Teeinblue ghi nhận' in e for e in check['errors'])
+    assert not check['ok'] and any('Teeinblue reports' in e for e in check['errors'])
 
 
 def test_unknown_order_cannot_receive_tracking_and_no_tracking_is_invented():
@@ -406,7 +406,7 @@ def test_unmatched_artwork_is_visible_on_its_order_and_never_attached_to_a_line(
         assert teeinblue.merge_order(doc,oid)['items'] == 0
     page = auth[0].get(f'/orders/{oid}')
     assert page.status_code == 200
-    assert 'File Teeinblue chờ ghép với sản phẩm' in page.text
+    assert 'Teeinblue files awaiting line item matching' in page.text
     assert all(f'src="{url}"' in page.text for url in files)
     with SessionLocal() as db:
         assert all(item.designs_json=='[]' and not item.reviewed for item in db.get(Order,oid).items)

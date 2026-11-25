@@ -68,7 +68,7 @@ def upload_artwork(*, db, order_id: int, item_id: int, area: str, data: bytes):
 
 def _signer():
     if not settings.secret_key:
-        raise ProviderError("Chưa cấu hình khóa ký cho liên kết file in.")
+        raise ProviderError("The signing key for print file links has not been configured.")
     return URLSafeTimedSerializer(settings.secret_key, salt="warmistry-supplier-artwork-v1")
 
 
@@ -105,7 +105,7 @@ def read_artwork(object_key: str, db) -> bytes:
     if object_key.startswith(DB_PREFIX):
         data = db.get(ArtworkFile, object_key)
         if not data:
-            raise ProviderError("Không tìm thấy file thay thế.")
+            raise ProviderError("The replacement file could not be found.")
         return data.content
     if not object_key.startswith("replacements/") or ".." in object_key:
         raise ProviderError("Invalid private artwork storage key.")

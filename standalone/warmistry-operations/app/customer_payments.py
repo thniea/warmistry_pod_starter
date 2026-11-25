@@ -9,7 +9,7 @@ def capture_payment(db, order, raw, source, previous):
     if order.payment == 'PAID' and previous != 'PAID':
         # Timestamp is when the payment was observed, not when the card was charged.
         db.add(Activity(order_id=order.id, actor=source, event='payment_observed',
-                        detail='Nguồn đơn ghi nhận trạng thái đã thanh toán.'))
+                        detail='The order source marked the order as paid.'))
     if source != 'shopify' or not ('netPaymentSet' in raw or 'test' in raw):
         return
     record = db.get(CustomerOrderPayment, order.id)

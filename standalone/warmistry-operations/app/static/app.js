@@ -10,15 +10,15 @@ document.querySelectorAll('.release-confirm').forEach(form => {
 
     const provider = form.dataset.provider;
     const message = form.dataset.test === 'true'
-      ? `Xác nhận gửi đơn thử đến ${provider}?`
-      : `Xác nhận gửi đơn sản xuất đến ${provider}? Xưởng có thể tính phí sản xuất.`;
+      ? `Send a test order to ${provider}?`
+      : `Send this order to ${provider} for production? Production charges may apply.`;
     if (!window.confirm(message)) {
       event.preventDefault();
       return;
     }
 
     button.disabled = true;
-    button.textContent = 'Đang gửi đến xưởng…';
+    button.textContent = 'Sending to provider…';
   });
 
   window.addEventListener('pageshow', event => {
@@ -36,7 +36,7 @@ function showArtworkSizes(container) {
       const loaded = image.naturalWidth > 0;
       card.querySelector('[data-artwork-size]').textContent = loaded
         ? image.naturalWidth + ' × ' + image.naturalHeight + ' px'
-        : 'Chưa đọc được kích thước';
+        : 'Dimensions unavailable';
       const summary = card.querySelector('[data-print-match]');
       if (summary) {
         const width = Number(summary.dataset.width), height = Number(summary.dataset.height);
@@ -44,9 +44,9 @@ function showArtworkSizes(container) {
         const matches = loaded && known && image.naturalWidth === width && image.naturalHeight === height;
         const dpi = Number(summary.dataset.dpi);
         const size = loaded ? image.naturalWidth + '×' + image.naturalHeight + ' px' : '';
-        const comparison = !loaded ? 'Chưa đọc được kích thước file' : !known ? 'Chưa có kích thước vùng in'
-          : matches ? 'Khớp kích thước file' : 'Kích thước khác vùng in';
-        summary.textContent = (matches ? '✓ ' : '') + [size, dpi > 0 ? dpi + ' DPI theo mẫu' : '', comparison].filter(Boolean).join(' · ');
+        const comparison = !loaded ? 'File dimensions unavailable' : !known ? 'Print area dimensions unavailable'
+          : matches ? 'File matches print area' : 'File dimensions differ from print area';
+        summary.textContent = (matches ? '✓ ' : '') + [size, dpi > 0 ? dpi + ' DPI in template' : '', comparison].filter(Boolean).join(' · ');
         summary.classList.toggle('matches', matches);
         summary.classList.toggle('mismatch', loaded && known && !matches);
       }
@@ -75,19 +75,19 @@ document.querySelectorAll('.artwork-picker').forEach(form => {
     const invalid = file.size > 12 * 1024 * 1024;
     image.hidden = invalid;
     if (invalid) {
-      message.textContent = 'File vượt quá 12 MB.';
+      message.textContent = 'The file exceeds 12 MB.';
       input.setCustomValidity(message.textContent);
       return;
     }
-    message.textContent = 'Đang đọc file mới…';
+    message.textContent = 'Reading new file…';
     objectUrl = URL.createObjectURL(file);
     image.src = objectUrl;
   });
   image.addEventListener('load', () => {
-    message.textContent = 'File vừa chọn · ' + image.naturalWidth + ' × ' + image.naturalHeight + ' px';
+    message.textContent = 'Selected file · ' + image.naturalWidth + ' × ' + image.naturalHeight + ' px';
   });
   image.addEventListener('error', () => {
-    message.textContent = 'Không đọc được ảnh. Vui lòng chọn PNG hoặc JPG.';
+    message.textContent = 'Could not read the image. Choose a PNG or JPG file.';
     input.setCustomValidity(message.textContent);
   });
 });
@@ -100,14 +100,14 @@ document.querySelectorAll('[data-copy-tracking]').forEach(button => {
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(number.textContent);
-      result.textContent = 'Đã sao chép mã';
+      result.textContent = 'Tracking number copied';
     } catch {
       const range = document.createRange();
       range.selectNodeContents(number);
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      result.textContent = 'Hãy sao chép mã đã chọn.';
+      result.textContent = 'Press Ctrl+C or ⌘C to copy the selected tracking number.';
     }
   });
 });
@@ -131,7 +131,7 @@ if (orderBoard) {
       const seconds = Math.max(0, now - Number(clock.dataset.waitStart));
       const minutes = Math.floor(seconds / 60);
       const hours = Math.floor(minutes / 60);
-      const label = 'Đã chờ ' + (hours ? hours + 'h ' : '') + (minutes % 60) + 'p';
+      const label = 'Waited ' + (hours ? hours + 'h ' : '') + (minutes % 60) + 'm';
       if (clock.textContent !== label) clock.textContent = label;
       const style = 'wait-badge wait-' + (seconds < 900 ? 'green' : seconds <= 1800 ? 'yellow' : 'red');
       if (clock !== headerClock && clock.className !== style) clock.className = style;
@@ -150,7 +150,7 @@ if (orderBoard) {
     copyStatus.textContent = '';
     dialog.querySelector('#drawer-title').textContent = link.textContent;
     dialog.querySelector('[data-full-order]').href = link.href;
-    body.textContent = 'Đang tải chi tiết…';
+    body.textContent = 'Loading order details…';
     body.setAttribute('aria-busy', 'true');
     body.scrollTop = 0;
     if (!dialog.open) dialog.showModal();
@@ -171,7 +171,7 @@ if (orderBoard) {
       showArtworkSizes(body);
     } catch (error) {
       if (request === current && !current.signal.aborted) {
-        body.textContent = 'Chưa tải được đơn. Mở trang chi tiết để thử lại.';
+        body.textContent = 'Could not load this order. Open the order details page to try again.';
       }
     } finally {
       if (request === current) body.removeAttribute('aria-busy');
@@ -183,7 +183,7 @@ if (orderBoard) {
     if (!row || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
         event.shiftKey || event.altKey || window.getSelection()?.toString() || !dialog.showModal) return;
     event.preventDefault();
-    openOrder(row.querySelector('[data-order-link]'));
+    openOrder(row.closest('tbody').querySelector('[data-order-link]'));
   });
   close.addEventListener('click', () => dialog.close());
   const grip = dialog.querySelector('.drawer-grip');
@@ -301,7 +301,7 @@ if (lightbox) {
     if (!value || !copyStatus) return;
     try {
       await navigator.clipboard.writeText(value.textContent);
-      if (value.isConnected) copyStatus.textContent = button.getAttribute('aria-label').replace('Sao chép', 'Đã sao chép');
+      if (value.isConnected) copyStatus.textContent = button.getAttribute('aria-label').replace(/^Copy\b/i, 'Copied');
     } catch {
       if (!value.isConnected) return;
       const range = document.createRange();
@@ -309,7 +309,7 @@ if (lightbox) {
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      copyStatus.textContent = 'Đã chọn nội dung. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
+      copyStatus.textContent = 'Text selected. Press Ctrl+C or ⌘C to copy.';
     }
   });
 
@@ -334,7 +334,7 @@ if (orderWork) {
     const refresh = () => {
       const minutes = Math.max(0, Math.floor((Date.now()/1000 - Number(clock.dataset.pageClock))/60));
       const hours = Math.floor(minutes/60);
-      clock.textContent = 'Đã chờ ' + (hours ? hours + 'h ' : '') + minutes%60 + 'p';
+      clock.textContent = 'Waited ' + (hours ? hours + 'h ' : '') + minutes%60 + 'm';
     };
     refresh();
     window.setInterval(refresh, 15000);
@@ -349,12 +349,12 @@ document.addEventListener('click', async (event) => {
   const status = panel.querySelector('[data-chat-status]');
   try {
     await navigator.clipboard.writeText(prompt.value);
-    status.textContent = 'Đã sao chép. Mở ChatGPT, dán nội dung và đính kèm các ảnh đã chọn.';
+    status.textContent = 'Prompt copied. Open ChatGPT, paste the prompt and attach the selected images.';
   } catch {
     prompt.closest('details').open = true;
     prompt.focus();
     prompt.select();
-    status.textContent = 'Nội dung đã được chọn. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
+    status.textContent = 'Prompt selected. Press Ctrl+C or ⌘C to copy.';
   }
 });
 
@@ -376,11 +376,11 @@ document.addEventListener('click', async event => {
         return blob;
       });
     await navigator.clipboard.write([new ClipboardItem({'image/png':image})]);
-    status.textContent = 'Đã sao chép ảnh mẫu. Bấm vào khung ChatGPT rồi nhấn Ctrl+V hoặc ⌘V. Chờ ảnh hiện trước khi gửi.';
+    status.textContent = 'Template image copied. Click the ChatGPT message box and press Ctrl+V or ⌘V. Wait for the image to appear before sending.';
   } catch {
     layout.closest('details').open = true;
     layout.focus();
-    status.textContent = 'Chưa sao chép được ảnh. Bấm Tải mẫu Teeinblue rồi kéo file PNG vào khung ChatGPT.';
+    status.textContent = 'Could not copy the image. Download the Teeinblue template and drag the PNG into the ChatGPT message box.';
   } finally {
     button.disabled = false;
   }

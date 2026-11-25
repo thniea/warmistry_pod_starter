@@ -20,6 +20,7 @@ from .workflows import review_item,update_item_mapping,release_order,reconcile,p
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
+from .ui_text import activity_detail, customer_display_name, personalization_label, system_error
 from .tracking import drawer_shipments, usps_label
 from . import ai_artwork, customer_workspace, order_detail
 from .order_list import drawer_context, listing, variant_chips
@@ -42,19 +43,23 @@ root=Path(__file__).resolve().parent
 app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
 templates.env.globals['usps_label'] = usps_label
+templates.env.filters['activity_detail'] = activity_detail
+templates.env.filters['customer_display_name'] = customer_display_name
+templates.env.filters['personalization_label'] = personalization_label
+templates.env.filters['system_error'] = system_error
 templates.env.filters['download_key'] = download_key
 templates.env.filters['variant_chips'] = variant_chips
 templates.env.globals['tib_status_labels'] = {
-    'unknown': 'Chưa rõ', 'pending': 'Chờ xử lý', 'ready': 'Sẵn sàng',
-    'sent': 'Đã gửi xưởng', 'partial': 'Fulfill một phần',
-    'fulfilled': 'Đã fulfill', 'cancelled': 'Đã hủy',
-    'generating': 'Đang tạo file', 'partially_generating': 'Đang tạo một phần file',
-    'paused': 'Tạm dừng', 'partially_paused': 'Tạm dừng một phần',
-    'partially_ready': 'Sẵn sàng một phần', 'sending': 'Đang gửi xưởng',
-    'partially_sending': 'Đang gửi xưởng một phần', 'partially_sent': 'Đã gửi xưởng một phần',
-    'error': 'Lỗi xử lý', 'partially_error': 'Một phần gặp lỗi',
-    'missing': 'Thiếu tùy chỉnh', 'customized': 'Đã tùy chỉnh',
-    'not_eligible': 'Không đủ điều kiện fulfill', 'restocked': 'Đã nhập lại kho',
+    'unknown': 'Unknown', 'pending': 'Pending', 'ready': 'Ready',
+    'sent': 'Sent to provider', 'partial': 'Partially fulfilled',
+    'fulfilled': 'Fulfilled', 'cancelled': 'Cancelled',
+    'generating': 'Generating files', 'partially_generating': 'Generating some files',
+    'paused': 'Paused', 'partially_paused': 'Partially paused',
+    'partially_ready': 'Partially ready', 'sending': 'Sending to provider',
+    'partially_sending': 'Partially sending', 'partially_sent': 'Partially sent to provider',
+    'error': 'Processing error', 'partially_error': 'Some items have errors',
+    'missing': 'Missing personalization', 'customized': 'Personalized',
+    'not_eligible': 'Ineligible for fulfillment', 'restocked': 'Restocked',
 }
 ph=PasswordHasher()
 tracking_stop=threading.Event()
@@ -162,7 +167,7 @@ def login_post(request:Request,email:str=Form(''),password:str=Form(''),csrf:str
     try:record=json.loads(attempt.value) if attempt else {'count':0,'start':now}
     except ValueError:record={'count':0,'start':now}
     if now-record.get('start',now)>900:record={'count':0,'start':now}
-    if record.get('count',0)>=5:return render(request,'login.html',{'error':'Tạm khóa đăng nhập trong 15 phút do nhập sai nhiều lần.'},status_code=429)
+    if record.get('count',0)>=5:return render(request,'login.html',{'error':'Too many failed sign-in attempts. Try again in 15 minutes.'},status_code=429)
     user=db.scalar(select(User).where(User.email==normalized_email,User.active.is_(True)))
     success=False
     if user:
@@ -172,7 +177,7 @@ def login_post(request:Request,email:str=Form(''),password:str=Form(''),csrf:str
         if not attempt:db.add(State(key=limiter_key,value=json.dumps({'count':record['count']+1,'start':record['start']})))
         else:attempt.value=json.dumps({'count':record['count']+1,'start':record['start']})
         db.commit()
-        return render(request,'login.html',{'error':'Email hoặc mật khẩu không đúng.'},status_code=401)
+        return render(request,'login.html',{'error':'Incorrect email or password.'},status_code=401)
     if attempt:db.delete(attempt);db.commit()
     request.session.clear();request.session['uid']=user.id;csrf_token(request)
     return redirect('/')
@@ -225,10 +230,10 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
     if not it or it.order_id!=order_id:raise HTTPException(status_code=404)
     fields=dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location)
     if design_urls.strip():
-        return redirect(f'/orders/{order_id}','Không ghi đè file Teeinblue gốc bằng URL. Vui lòng dùng Upload file thay thế.')
+        return redirect(f'/orders/{order_id}','Use Upload replacement file to replace the original Teeinblue file.')
     try:
         update_item_mapping(db,item_id,fields,u.id);db.commit()
-        return redirect(f'/orders/{order_id}', 'Đã lưu phân công; cần duyệt lại file.')
+        return redirect(f'/orders/{order_id}', 'Assignment saved. Review the print file again.')
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/ai-sources')
@@ -236,9 +241,9 @@ def read_ai_sources(order_id:int, draft:bool=False, _=Depends(guard), u:User=Dep
     from .teeinblue import refresh_customization, TeeinblueSellerError
     try:
         photos, fields = refresh_customization(order_id)
-        notice = f'Đã đọc cá nhân hóa từ Teeinblue · {photos} ảnh gốc · {fields} trường tùy chỉnh.'
+        notice = f'Teeinblue personalization retrieved · {photos} original photos · {fields} personalization fields.'
         if not photos and not fields:
-            notice += ' API chưa trả về ảnh hoặc nội dung ghép được với mặt in.'
+            notice += ' The API returned no photos or personalization that could be linked to this print area.'
     except TeeinblueSellerError as exc:
         if draft:
             raise HTTPException(422,str(exc)) from exc
@@ -267,7 +272,7 @@ def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str, fr
     try:
         _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
         if ctx['snapshot'] != version:
-            raise HTTPException(409, 'Nguồn thiết kế đã thay đổi. Tải lại đơn.')
+            raise HTTPException(409, 'The design source has changed. Reload the order.')
         guide = bool(ctx['guide_key'] and key == ctx['guide_key'])
         url = ctx['layout'] if key == 'layout' or guide else ctx['photos'].get(key, ('',''))[1]
         if not url:
@@ -297,18 +302,18 @@ def register_photo_window(order_id:int, item_id:int, area:str=Form(...), version
     try:
         _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
         if ctx['snapshot'] != version or ctx['guide_key'] or ctx['size_conflict'] or confirm != 'yes':
-            raise ai_image.DesignError('Hãy tải lại đơn và đối chiếu khuôn với đúng vùng đặt ảnh của mặt này.')
+            raise ai_image.DesignError('Reload the order and compare the mask with the photo area on this side.')
         alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1),ctx['size'][:2])
         db.add(ArtworkFile(object_key=ctx['mask_id'], content=ai_image.png(alpha)))
         db.add(Activity(order_id=order_id, actor=str(u.id), event='photo_window_registered',
-                        detail=f'Dòng {item_id} · {area}'))
+                        detail=f'Line item {item_id} · {area}'))
         db.commit()
-        notice = 'Đã lưu khuôn vùng ảnh. Nút tạo ảnh sẽ dùng khuôn này.'
+        notice = 'Photo area mask saved. Image generation will use this mask.'
     except IntegrityError:
         db.rollback()
         if not db.get(ArtworkFile,ctx['mask_id']):
             raise
-        notice = 'Khuôn đã được lưu. Hãy tải lại mặt in để đối chiếu.'
+        notice = 'Mask saved. Reload this side to check it.'
     except ai_image.DesignError as exc:
         db.rollback()
         notice = str(exc)
@@ -325,14 +330,14 @@ def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str
     try:
         item, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
         if ctx['size_conflict']:
-            raise ai_image.DesignError('Kích thước file Teeinblue khác mặt in. Cần đối chiếu trước khi nhập ảnh.')
+            raise ai_image.DesignError('The Teeinblue file dimensions differ from this print area. Check the dimensions before importing the image.')
         if version != ctx['snapshot'] or not re.fullmatch('[0-9a-f]{32}',token):
-            raise ai_image.DesignError('Nguồn đã thay đổi. Vui lòng mở lại mặt in.')
+            raise ai_image.DesignError('The source has changed. Reopen this print area.')
         existing = db.scalar(select(AiArtwork).where(AiArtwork.request_key==token))
         if existing:
             if existing.item_id != item_id or existing.area != area or existing.source_hash != version:
                 raise HTTPException(409)
-            return redirect(f'/orders/{order_id}', 'Yêu cầu này đã được ghi nhận.')
+            return redirect(f'/orders/{order_id}', 'This request has already been recorded.')
         has_mask = bool(template and template.filename)
         size = ctx['size']
         upload = result.file.read(ai_image.MAX_BYTES+1)
@@ -342,16 +347,16 @@ def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str
             data = compose(upload, ai_image.fetch_reference(ctx['layout']), ctx['region'], size, reframe=reframe=='yes')
             item, current = ai_artwork.bound_face(db, order_id, item_id, area)
             if current['snapshot'] != version:
-                raise ai_image.DesignError('Nguồn đã thay đổi trong lúc chuẩn bị ảnh. Mở lại mặt in.')
+                raise ai_image.DesignError('The source changed while the image was being prepared. Reopen this print area.')
             existing = db.scalar(select(AiArtwork).where(AiArtwork.request_key==token))
             if existing:
                 if existing.item_id != item_id or existing.area != area or existing.source_hash != version:
                     raise HTTPException(409)
-                return redirect(f'/orders/{order_id}', 'Yêu cầu này đã được ghi nhận.')
+                return redirect(f'/orders/{order_id}', 'This request has already been recorded.')
             geometry = 'photo-layer'
         else:
             if has_mask == (full_canvas == 'yes'):
-                raise ai_image.DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
+                raise ai_image.DesignError('Select a PNG mask or confirm that the provider uses the entire canvas.')
             alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1), size[:2]) if has_mask else None
             data = ai_image.print_png(upload, size, alpha)
             geometry = 'mask' if has_mask else 'canvas'
@@ -359,7 +364,7 @@ def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str
                          source_hash=version, status='ready', width=size[0], height=size[1], dpi=size[2],
                          geometry=geometry, content=data, sha256=hashlib.sha256(data).hexdigest()))
         db.commit()
-        notice = 'Đã lưu bản nháp từ ChatGPT. So sánh với Teeinblue trước khi chọn.'
+        notice = 'ChatGPT draft saved. Compare it with the Teeinblue design before selecting a file.'
     except ai_image.DesignError as exc:
         db.rollback()
         notice = str(exc)
@@ -376,12 +381,12 @@ def generate_ai_draft(order_id:int, item_id:int, tasks:BackgroundTasks, area:str
     uploads = [f for f in originals if f.filename]
     try:
         if len(uploads) + len(photos) > 4:
-            raise ai_artwork.DesignError('Chọn tối đa 4 ảnh gốc.')
+            raise ai_artwork.DesignError('Select up to four original photos.')
         data = [f.file.read(MAX_BYTES+1) for f in uploads]
         mask = template.file.read(MAX_BYTES+1) if template and template.filename else None
         ai_artwork.start(db,tasks,order_id,item_id,area,token,source_hash,u.id,photos,data,
                          lettering,no_text,mask,full_canvas,consent)
-        notice = 'Đã ghi nhận yêu cầu tạo bản AI. Tải lại đơn để xem kết quả.'
+        notice = 'AI design request recorded. Reload the order to see the result.'
     except ai_artwork.DesignError as exc:
         db.rollback()
         notice = str(exc)
@@ -403,7 +408,7 @@ def select_ai_draft(order_id:int, item_id:int, area:str=Form(...), draft_id:str=
     version:str=Form(...), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
     try:
         ai_artwork.choose(db,order_id,item_id,area,draft_id,version,u.id)
-        notice = 'Đã chọn bản AI cho mặt in. Hãy kiểm tra và duyệt file trước khi gửi xưởng.'
+        notice = 'AI design selected for this side. Review and approve the file before dispatch.'
     except ai_artwork.DesignError as exc:
         db.rollback()
         notice = str(exc)
@@ -418,7 +423,7 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
     from .artwork_storage import upload_artwork,MAX_UPLOAD_BYTES,delete_artwork
     area=area.strip().lower()
     if not re.fullmatch(r'[a-z0-9_\\-]{1,40}',area):
-        return redirect(f'/orders/{order_id}','Vùng in không hợp lệ.')
+        return redirect(f'/orders/{order_id}','Invalid print area.')
     order=db.get(Order,order_id,with_for_update=True)
     item=db.get(Item,item_id)
     if not order or not item or item.order_id!=order_id:raise HTTPException(status_code=404)
@@ -427,17 +432,17 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
     route=source_for(get_routes(db),item.sku)
     cards=design_cards(item,route,db.get(DirectSku,item.sku) if item.sku else None)
     if area not in {c['area'] for c in cards if c['can_upload']}:
-        return redirect(f'/orders/{order_id}','Vùng in không khớp file Teeinblue/mapping.')
+        return redirect(f'/orders/{order_id}','The print area does not match the Teeinblue file or mapping.')
     data=await artwork.read(MAX_UPLOAD_BYTES+1)
     if len(data)>MAX_UPLOAD_BYTES:
-        return redirect(f'/orders/{order_id}','File lớn hơn 12 MB; chưa tải lên.')
+        return redirect(f'/orders/{order_id}','The file exceeds the 12 MB upload limit.')
     try:
         info=upload_artwork(db=db,order_id=order_id,item_id=item_id,area=area,data=data)
     except ProviderError as exc:
         return redirect(f'/orders/{order_id}',str(exc)[:150])
     except Exception:
         log.exception('Artwork replacement storage failure (no file content logged)')
-        return redirect(f'/orders/{order_id}','Không lưu được file thay thế. Vui lòng thử lại.')
+        return redirect(f'/orders/{order_id}','Could not save the replacement file. Try again.')
     old=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
     old_key=old.object_key if old else None
     try:
@@ -461,7 +466,7 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
     if old_key and not old_key.startswith('database/'):
         try:delete_artwork(old_key,db)
         except Exception:log.warning('Old replacement object cleanup failed: item=%s',item_id)
-    return redirect(f'/orders/{order_id}','Đã thay file thiết kế. File Teeinblue gốc được giữ nguyên; cần duyệt lại trước khi gửi.')
+    return redirect(f'/orders/{order_id}','Print file replaced. The original Teeinblue file is available. Review the replacement before dispatch.')
 
 @app.get('/orders/{order_id}/artwork-download/{key}')
 async def download_original(order_id:int,key:str,u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -510,9 +515,9 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
     locked=edit_lock(item,order)
     if locked:return redirect(f'/orders/{order_id}',locked)
     if version and version != review_form_signature(item):
-        return redirect(f'/orders/{order_id}','File đã thay đổi. Hãy tải lại để chọn bản Teeinblue.')
+        return redirect(f'/orders/{order_id}','The file has changed. Reload the order to select the Teeinblue design.')
     row=db.scalar(select(ArtworkOverride).where(ArtworkOverride.item_id==item_id,ArtworkOverride.area==area))
-    if not row:return redirect(f'/orders/{order_id}','Không có file thay thế cho vùng in này.')
+    if not row:return redirect(f'/orders/{order_id}','There is no replacement file for this print area.')
     from .artwork_storage import delete_artwork
     key=row.object_key
     db.delete(row)
@@ -525,7 +530,7 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
     if not key.startswith('database/'):
         try:delete_artwork(key,db)
         except Exception:log.warning('Restored artwork object cleanup failed: item=%s',item_id)
-    return redirect(f'/orders/{order_id}','Đã quay lại file Teeinblue gốc; cần duyệt lại.')
+    return redirect(f'/orders/{order_id}','Original Teeinblue file restored. Review it again before dispatch.')
 
 @app.post('/orders/{order_id}/items/{item_id}/design-check')
 def check_design(order_id:int, item_id:int, request:Request, design_key:str=Form(''), confirm:str=Form(''),
@@ -538,29 +543,29 @@ def check_design(order_id:int, item_id:int, request:Request, design_key:str=Form
     cards = design_cards(item, source_for(get_routes(db),item.sku), db.get(DirectSku,item.sku) if item.sku else None)
     state = order_detail.item_work(item, order_detail.checked_keys(db,order_id), False, cards)
     if state['locked'] or not state['files'] or design_key != state['key'] or confirm != 'yes':
-        return redirect(f'/orders/{order_id}',state['locked'] or 'Kiểm tra lại file và tùy chỉnh hiện tại rồi xác nhận.')
+        return redirect(f'/orders/{order_id}',state['locked'] or 'Check the current file and personalization before confirming.')
     if not state['checked']:
         db.add(Activity(order_id=order_id, actor=u.email, event='design_checked', detail=state['key']))
         db.commit()
-    return redirect(f'/orders/{order_id}','Đã ghi nhận kiểm tra thiết kế.')
+    return redirect(f'/orders/{order_id}','Design check recorded.')
 
 
 @app.post('/orders/{order_id}/items/{item_id}/review')
 def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),viewed_signature:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
-    if confirm!='yes':return redirect(f'/orders/{order_id}','Phải xác nhận đã kiểm tra file in.')
+    if confirm!='yes':return redirect(f'/orders/{order_id}','Confirm that you checked the print file.')
     order=db.get(Order,order_id,with_for_update=True)
     it=db.get(Item,item_id)
     if not order or not it or it.order_id!=order_id:raise HTTPException(status_code=404)
     if viewed_signature!=review_form_signature(it):
-        return redirect(f'/orders/{order_id}','Bản in đã thay đổi hoặc trang đã cũ. Vui lòng kiểm tra file hiện tại rồi duyệt lại.')
+        return redirect(f'/orders/{order_id}','The print file or page has changed. Check the current file and approve it again.')
     report = direct_preflight(order, it.provider, db)
     mapped = any(row['item_id']==it.id and row['mapping_ok'] for row in report['items'])
     cards = design_cards(it, source_for(get_routes(db),it.sku), db.get(DirectSku,it.sku) if it.sku else None)
     state = order_detail.item_work(it, order_detail.checked_keys(db,order_id), mapped, cards)
     if state['locked'] or not state['checked'] or not mapped:
-        return redirect(f'/orders/{order_id}',state['locked'] or 'Cần kiểm tra thiết kế và xác nhận mapping xưởng trước khi duyệt.')
-    try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Đã duyệt bản in.')
+        return redirect(f'/orders/{order_id}',state['locked'] or 'Check the design and confirm the provider mapping before approval.')
+    try:review_item(db,item_id,u.id);db.commit();return redirect(f'/orders/{order_id}','Print file approved.')
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/release')
@@ -568,12 +573,12 @@ def release(order_id:int,request:Request,provider:str=Form(...),source_checked:s
     guard(request,csrf)
     if u.role not in ('admin','staff'):raise HTTPException(403)
     if source_checked!='yes':
-        return redirect(f'/orders/{order_id}','Hãy đánh dấu xác nhận đã kiểm tra đơn chưa được gửi trong Teeinblue, Shopify và tại xưởng.')
+        return redirect(f'/orders/{order_id}','Confirm that you checked Teeinblue, Shopify, and the provider for previous submissions.')
     try:
         job_id=release_order(order_id,provider,u.id)
         job=db.get(Job,job_id)
-        kind=' đơn thử' if settings.provider_test_mode else ' đơn'
-        return redirect(f'/orders/{order_id}',f'{provider.capitalize()} đã nhận{kind} {job.remote_id}.')
+        kind=' test order' if settings.provider_test_mode else ' order'
+        return redirect(f'/orders/{order_id}',f'{provider.capitalize()} accepted{kind} {job.remote_id}.')
     except (WorkflowError,ProviderError) as e:return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/note')
@@ -583,17 +588,17 @@ def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User
     if not o:raise HTTPException(status_code=404)
     clean = note.strip()
     if not clean or len(clean)>2000:
-        return redirect(f'/orders/{order_id}','Nhập ghi chú từ 1 đến 2000 ký tự.')
+        return redirect(f'/orders/{order_id}','Enter a note of 1 to 2,000 characters.')
     db.add(Activity(order_id=order_id,actor=(u.name or u.email)[:100],event='order_note',detail=clean))
     db.commit()
-    return redirect(f'/orders/{order_id}','Đã lưu ghi chú nội bộ.')
+    return redirect(f'/orders/{order_id}','Internal note saved.')
 
 @app.post('/jobs/{job_id}/reconcile')
 def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
     guard(request,csrf)
     job=db.get(Job,job_id)
     if not job:raise HTTPException(status_code=404)
-    try:reconcile(job_id,remote_id,u.id);return redirect(f'/orders/{job.order_id}','Đã đối soát với xưởng.')
+    try:reconcile(job_id,remote_id,u.id);return redirect(f'/orders/{job.order_id}','Provider order reconciled.')
     except Exception as e:return redirect(f'/orders/{job.order_id}',str(e)[:180])
 
 @app.get('/customers',response_class=HTMLResponse)
@@ -618,7 +623,7 @@ def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=F
                    csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
     customer_workspace.save_entry(db,customer_id,u,kind,body,order_id,resolves_id,request_id)
-    return redirect(f'/customers/{customer_id}','Đã lưu vào hồ sơ khách hàng.')
+    return redirect(f'/customers/{customer_id}','Saved to the customer profile.')
 
 
 @app.get('/mappings',response_class=HTMLResponse)
@@ -638,16 +643,16 @@ def import_source_catalog(request:Request,catalog:UploadFile=File(...),csrf:str=
     guard(request,csrf)
     raw=catalog.file.read(2_000_001)
     if len(raw)>2_000_000:
-        raise HTTPException(400,detail='Danh mục vượt quá 2 MB.')
+        raise HTTPException(400,detail='The catalog exceeds the 2 MB limit.')
     try:
         routes=directory(json.loads(raw))
     except (ValueError,KeyError,IndexError,TypeError,AttributeError) as exc:
-        raise HTTPException(400,detail='Danh mục Product Base không hợp lệ.') from exc
+        raise HTTPException(400,detail='Invalid Product Base catalog.') from exc
     store_directory(db,routes)
     db.commit()
     report=reconcile_orders(db,u)
     db.commit()
-    return redirect('/mappings',f"Đã đối chiếu xưởng gốc cho {report['lines']} dòng trong {report['orders']} đơn.")
+    return redirect('/mappings',f"Reconciled the source provider for {report['lines']} line items across {report['orders']} orders.")
 
 
 @app.get('/mappings/export.csv')
@@ -667,13 +672,13 @@ def export_mappings(u:User=Depends(require_user),db:Session=Depends(get_db)):
             route=source_for(get_routes(db),sku) or {}
             parsed=parse_shopify_campaign_sku(sku) or {}
             fields=[sku,route.get('base',''),parsed.get('tib_variant_id','') if route else '',route.get('provider',''),
-                    route.get('catalog','')]+['']*5+['NEEDS REVIEW','Chưa có mapping trực tiếp cho SKU trong đơn hàng.']
+                    route.get('catalog','')]+['']*5+['NEEDS REVIEW','No direct mapping exists for this order SKU.']
         else:
             fields=[sku,row.teeinblue_product_base_id,row.teeinblue_variant_id,row.provider,
                     row.fulfillment_catalog_id,row.provider_variant_id,row.fulfilled_sku,
                     ', '.join(obj(row.printarea_keys_json,[])),row.maker_location,row.product_location,
                     'VERIFIED' if row.confirmed else 'NEEDS REVIEW',
-                    'Đã được duyệt.' if row.confirmed else 'Bản nháp đang chờ xác minh và phê duyệt.']
+                    'Approved.' if row.confirmed else 'Draft awaiting verification and approval.']
         writer.writerow(["'"+v if v and v.lstrip().startswith(('=','+','-','@')) else v for v in fields])
     return Response('\ufeff'+output.getvalue(),media_type='text/csv; charset=utf-8',
                     headers={'Content-Disposition':'attachment; filename="warmistry-product-mapping.csv"',
@@ -711,39 +716,39 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
     guard(request,csrf)
     sku=sku.strip()
     if any(flag!='yes' for flag in (source_verified,product_verified,variant_verified,areas_verified)):
-        return redirect('/mappings','Admin cần xác nhận đủ nguồn, vật liệu/size, variant và print areas.')
+        return redirect('/mappings','An admin must verify the sources, material, size, variant, and print areas.')
     row=db.get(DirectSku,sku,with_for_update=True)
     if not row or row.confirmed or row.provider not in ('printway','dreamship'):
-        return redirect('/mappings','Mapping nháp không tồn tại, đã duyệt hoặc chọn sai nhà in.')
+        return redirect('/mappings','The draft mapping is missing, already approved, or assigned to a different provider.')
     from .assisted_mapping import source_product,printway_detail,MatchingError
     from .provider_catalog_browser import browse,CatalogError
     try:
         source=source_product(row.teeinblue_product_base_id)
         if source['status']=='verified' and not any(
             v['id']==row.teeinblue_variant_id for v in source['variants']):
-            raise MatchingError('Teeinblue Variant không còn thuộc Product Base.')
+            raise MatchingError('The Teeinblue variant no longer belongs to this Product Base.')
         if row.provider=='printway':
             vendor=printway_detail(row.fulfillment_catalog_id)
         else:
             result=browse('dreamship',item_id=row.fulfillment_catalog_id)
             if len(result['items'])!=1 or result['items'][0]['id']!=row.fulfillment_catalog_id:
-                raise MatchingError('Dreamship Item ID không khớp mapping.')
+                raise MatchingError('The Dreamship Item ID does not match the mapping.')
             vendor=result['items'][0]
         variant=next((v for v in vendor['variants'] if v['id']==row.provider_variant_id and v['id']),None)
-        if not variant:raise MatchingError('Nhà in không còn trả Variant đã chọn.')
+        if not variant:raise MatchingError('The provider no longer lists the selected variant.')
         expected=json.loads(row.printarea_keys_json or '[]')
         if not isinstance(expected,list) or not expected:
-            raise MatchingError('Mapping thiếu vùng in.')
+            raise MatchingError('The mapping is missing print areas.')
         available={a['key'] for a in vendor['print_areas'] if a['key']}
         if not available or not set(expected).issubset(available):
-            raise MatchingError('Chưa xác minh được vùng in trong catalog nhà in.')
+            raise MatchingError('The provider catalog does not verify these print areas.')
         if row.provider=='printway':
             if not all((row.fulfilled_sku,row.maker_location)):
-                raise MatchingError('Printway thiếu Fulfilled SKU hoặc production location.')
+                raise MatchingError('The Printway Fulfilled SKU or production location is missing.')
             if variant['sku']!=row.fulfilled_sku:
-                raise MatchingError('Không xác minh được SKU biến thể Printway.')
+                raise MatchingError('Could not verify the Printway variant SKU.')
     except (MatchingError,CatalogError,ValueError,TypeError) as exc:
-        return redirect('/mappings','Chưa duyệt: '+str(exc)[:180])
+        return redirect('/mappings','Approval blocked: '+str(exc)[:180])
     fields={
         'provider':row.provider,
         'catalog_id':row.fulfillment_catalog_id,
@@ -755,12 +760,12 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
     }
     existing=db.get(Mapping,sku,with_for_update=True)
     if existing and any(getattr(existing,key)!=value for key,value in fields.items()):
-        return redirect('/mappings','SKU đã có mapping khác; cần đối soát trước khi thay đổi.')
+        return redirect('/mappings','This SKU already has a different mapping. Reconcile it before making changes.')
     if not existing:
         db.add(Mapping(sku=sku,**fields))
     row.confirmed=True;row.confirmed_by=u.id
     db.commit()
-    return redirect('/mappings','Đã phê duyệt mapping sau khi xác minh lại API. Chưa gửi đơn sản xuất.')
+    return redirect('/mappings','Mapping approved after API verification. No production order was sent.')
 
 @app.post('/mappings/assistant/draft')
 def guided_mapping_draft(request:Request,
@@ -775,52 +780,52 @@ def guided_mapping_draft(request:Request,
     from .assisted_mapping import printway_detail,MatchingError,source_product
     from .provider_catalog_browser import browse,CatalogError
     if provider not in ('printway','dreamship'):
-        return redirect('/mappings/assistant','Chỉ hỗ trợ Printway và Dreamship.')
+        return redirect('/mappings/assistant','Only Printway and Dreamship are supported.')
     if not re.fullmatch(r'[1-9][0-9]{0,10}',base_id):
-        return redirect('/mappings/assistant','Teeinblue Product Base ID không hợp lệ.')
+        return redirect('/mappings/assistant','Invalid Teeinblue Product Base ID.')
     sku=sku.strip();tib_variant_id=tib_variant_id.strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]{4,250}',sku) or not re.fullmatch(r'[1-9][0-9]{0,17}',tib_variant_id):
-        return redirect('/mappings/assistant','SKU hoặc Teeinblue Variant ID không hợp lệ.')
+        return redirect('/mappings/assistant','Invalid SKU or Teeinblue Variant ID.')
     parsed=parse_shopify_campaign_sku(sku)
     if parsed and parsed['tib_variant_id']!=tib_variant_id:
-        return redirect('/mappings/assistant','SKU không khớp Teeinblue Variant ID.')
+        return redirect('/mappings/assistant','The SKU does not match the Teeinblue Variant ID.')
     source=source_product(base_id)
     if source['status']=='verified' and not any(v['id']==tib_variant_id for v in source['variants']):
-        return redirect('/mappings/assistant','TIB Variant ID không tồn tại trên Product Base được đọc.')
+        return redirect('/mappings/assistant','This Product Base does not contain the Teeinblue Variant ID.')
     try:
         if provider=='printway':
             product=printway_detail(provider_product)
         else:
             if not re.fullmatch(r'[1-9][0-9]{0,17}',provider_product):
-                raise MatchingError('Dreamship Item ID không hợp lệ.')
+                raise MatchingError('Invalid Dreamship Item ID.')
             result=browse('dreamship',item_id=provider_product)
             if len(result['items'])!=1 or result['items'][0]['id']!=provider_product:
-                raise MatchingError('Không xác minh được Dreamship Item ID.')
+                raise MatchingError('Could not verify the Dreamship Item ID.')
             product=result['items'][0]
         variants=product['variants']
         selected=next((v for v in variants if v['id']==provider_variant_id and v['id']),None)
         if not selected:
-            raise MatchingError('Variant ID chưa được xác minh trong API chi tiết sản phẩm.')
+            raise MatchingError('The product detail API has not verified the Variant ID.')
         areas=[a.strip().lower() for a in printarea_keys.split(',') if a.strip()]
         if (not areas or len(areas)>10 or len(areas)!=len(set(areas))
             or any(not re.fullmatch(r'[a-z0-9_-]{1,40}',a) for a in areas)):
-            raise MatchingError('Print Area không hợp lệ.')
+            raise MatchingError('Invalid print area.')
         supplier_areas={a['key'] for a in product['print_areas'] if a['key']}
         if supplier_areas and not set(areas).issubset(supplier_areas):
-            raise MatchingError('Print Area chưa khớp với catalog nhà in.')
+            raise MatchingError('The print area differs from the provider catalog.')
         # Printway item_sku is supplier-side evidence, not Teeinblue's sku.
         if provider=='printway' and selected['sku'] and fulfilled_sku.strip()!=selected['sku']:
-            raise MatchingError('Fulfilled SKU phải khớp đúng SKU biến thể Printway trả về.')
+            raise MatchingError('The Fulfilled SKU must match the variant SKU returned by Printway.')
         if provider=='printway' and (not fulfilled_sku.strip()
              or not maker_location.strip()):
-            raise MatchingError('Printway cần Fulfilled SKU và Made In / Product Location đã xác minh.')
+            raise MatchingError('Printway requires a verified Fulfilled SKU, Made In Location, and Product Location.')
     except (MatchingError,CatalogError) as exc:
         return redirect('/mappings/assistant',str(exc)[:200])
     existing=db.get(DirectSku,sku,with_for_update=True)
     if existing and existing.confirmed:
-        return redirect('/mappings','Mapping đã duyệt không thể ghi đè bằng trợ lý.')
+        return redirect('/mappings','The assistant cannot overwrite an approved mapping.')
     if existing and existing.provider not in ('',provider):
-        return redirect('/mappings','SKU đã có mapping nháp cho xưởng khác; cần đối soát trước.')
+        return redirect('/mappings','This SKU has a draft mapping for another provider. Reconcile it first.')
     row=existing or DirectSku(shopify_sku=sku)
     db.add(row)
     row.provider=provider
@@ -834,7 +839,7 @@ def guided_mapping_draft(request:Request,
     row.product_location=product_location.strip()[:80] if provider=='printway' else ''
     row.confirmed=False;row.confirmed_by=None
     db.commit()
-    return redirect('/mappings','Đã lưu mapping NHÁP từ API nhà in. Admin cần kiểm tra vật liệu, kích thước, vị trí in và phê duyệt riêng trước khi gửi xưởng.')
+    return redirect('/mappings','Draft mapping saved from the provider API. An admin must verify the material, size, and print areas and approve the mapping before dispatch.')
 
 @app.get('/mappings/catalog/{provider}',response_class=HTMLResponse)
 def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str='',
@@ -857,12 +862,12 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     if not sku:raise HTTPException(400,detail='SKU is required')
     direct = db.get(DirectSku, sku, with_for_update=True)
     if direct and direct.confirmed:
-        return redirect('/mappings','SKU đã có mapping được duyệt. Cần đối soát trước khi thay đổi.')
+        return redirect('/mappings','This SKU already has an approved mapping. Reconcile it before making changes.')
     m=db.get(Mapping,sku,with_for_update=True)
     if not m:m=Mapping(sku=sku);db.add(m)
     for key,val in dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location).items():setattr(m,key,val[:250])
     db.commit()
-    return redirect('/mappings','Đã lưu SKU. Áp dụng cho đơn mới; đơn hiện có cần xác nhận riêng.')
+    return redirect('/mappings','SKU saved for new orders. Confirm existing orders individually.')
 
 @app.post('/mappings/direct-dreamship')
 def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_base_id:str=Form(''),
@@ -873,21 +878,21 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
     guard(request,csrf)
     sku=sku.strip()
     if not re.fullmatch(r'[A-Za-z0-9_\\-]{4,250}',sku):
-        return redirect('/mappings','SKU Shopify không hợp lệ.')
+        return redirect('/mappings','Invalid Shopify SKU.')
     if any(not re.fullmatch(r'[1-9][0-9]{0,17}',v.strip()) for v in
            (teeinblue_product_base_id,teeinblue_variant_id,dreamship_item_id,provider_variant_id)):
-        return redirect('/mappings','Teeinblue Product Base, Variant, Dreamship Item và Item Variant phải là mã số thật.')
+        return redirect('/mappings','Enter numeric IDs for the Teeinblue Product Base, Teeinblue Variant, Dreamship Item, and Dreamship Item Variant.')
     parsed=parse_shopify_campaign_sku(sku)
     if parsed and parsed['tib_variant_id'] != teeinblue_variant_id:
-        return redirect('/mappings','SKU Shopify không khớp TIB Variant ID.')
+        return redirect('/mappings','The Shopify SKU does not match the Teeinblue Variant ID.')
     areas=[x.strip().lower() for x in printarea_keys.split(',') if x.strip()]
     if not areas or len(areas)>10 or len(set(areas))!=len(areas) or any(
         not re.fullmatch(r'[a-z0-9_\\-]{1,40}',a) for a in areas):
-        return redirect('/mappings','Dreamship Print Area keys không hợp lệ.')
+        return redirect('/mappings','Invalid Dreamship print area keys.')
     approved=confirm_mapping=='yes' and supplier_verified=='yes'
     row=db.get(DirectSku,sku,with_for_update=True)
     if row and row.confirmed:
-        return redirect('/mappings','Mapping đã duyệt; không được ghi đè bằng form này.')
+        return redirect('/mappings','This mapping has been approved and cannot be overwritten here.')
     if not row:row=DirectSku(shopify_sku=sku);db.add(row)
     row.provider='dreamship';row.teeinblue_product_base_id=teeinblue_product_base_id.strip()
     row.teeinblue_variant_id=teeinblue_variant_id.strip()
@@ -900,7 +905,7 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
         existing=db.get(Mapping,sku,with_for_update=True)
         if existing and existing.provider not in ('','dreamship'):
             db.rollback()
-            return redirect('/mappings','SKU đã được gán xưởng khác; không thể ghi đè.')
+            return redirect('/mappings','This SKU is already assigned to another provider and cannot be overwritten.')
         if not existing:existing=Mapping(sku=sku);db.add(existing)
         existing.provider='dreamship'
         existing.variant_id=provider_variant_id.strip()
@@ -908,7 +913,7 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
         existing.catalog_id=dreamship_item_id.strip()
         existing.printarea_key=areas[0]
     db.commit()
-    return redirect('/mappings','Đã duyệt mapping Dreamship (không gửi đơn).' if approved else 'Đã lưu mapping Dreamship dạng nháp.')
+    return redirect('/mappings','Dreamship mapping approved. No order was sent.' if approved else 'Dreamship mapping saved as a draft.')
 
 @app.post('/mappings/direct-printway')
 def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base_id:str=Form(''),
@@ -919,29 +924,29 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
     guard(request,csrf)
     sku=sku.strip()
     if not re.fullmatch(r'[A-Za-z0-9_\-]{4,250}',sku):
-        return redirect('/mappings','SKU Shopify không hợp lệ')
+        return redirect('/mappings','Invalid Shopify SKU')
     if not (re.fullmatch(r'\d+',teeinblue_product_base_id or '') and
             re.fullmatch(r'\d+',teeinblue_variant_id or '')):
-        return redirect('/mappings','Cần Teeinblue Product Base ID và TIB Variant ID hợp lệ')
+        return redirect('/mappings','Enter a valid Teeinblue Product Base ID and Variant ID')
     parsed=parse_shopify_campaign_sku(sku)
     if parsed and parsed['tib_variant_id']!=teeinblue_variant_id:
-        return redirect('/mappings','Shopify SKU không khớp TIB Variant ID')
+        return redirect('/mappings','The Shopify SKU does not match the Teeinblue Variant ID')
     areas=[x.strip().lower() for x in printarea_keys.split(',') if x.strip()]
     if not areas or len(areas)>10 or len(set(areas))!=len(areas) or any(
        not re.fullmatch(r'[a-z0-9_\-]{1,50}',a) for a in areas):
-        return redirect('/mappings','Danh sách printarea không hợp lệ, ví dụ front,back')
+        return redirect('/mappings','Enter a valid list of print areas, such as front,back')
     if any(len(v)>150 for v in (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,
                                   maker_location,product_location)):
-        return redirect('/mappings','Thông tin quá dài')
+        return redirect('/mappings','The input is too long')
     approval=confirm_mapping=='yes' and supplier_verified=='yes'
     if approval and not all(x.strip() for x in
          (fulfilled_sku,fulfillment_catalog_id,provider_variant_id,maker_location)):
-        return redirect('/mappings','Chưa đủ mã sản phẩm Printway và vị trí sản xuất để duyệt')
+        return redirect('/mappings','The Printway product identifiers and production location are required for approval')
     row=db.get(DirectSku,sku,with_for_update=True)
     if not row:
         row=DirectSku(shopify_sku=sku);db.add(row)
     if row.confirmed:
-        return redirect('/mappings','Mapping đã duyệt: cần quy trình đối soát riêng trước khi thay đổi')
+        return redirect('/mappings','Reconcile this approved mapping before changing it')
     row.provider='printway'
     row.teeinblue_product_base_id=teeinblue_product_base_id.strip()
     row.teeinblue_variant_id=teeinblue_variant_id.strip()
@@ -959,7 +964,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
         existing=db.get(Mapping,sku,with_for_update=True)
         if existing and existing.provider not in ('','printway'):
             db.rollback()
-            return redirect('/mappings','SKU đã được gán xưởng khác; không thể ghi đè')
+            return redirect('/mappings','This SKU is already assigned to another provider and cannot be overwritten')
         if not existing:
             existing=Mapping(sku=sku);db.add(existing)
         existing.provider='printway'
@@ -970,7 +975,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
         existing.maker_location=maker_location.strip()
         existing.product_location=product_location.strip()
     db.commit()
-    return redirect('/mappings','Đã duyệt mapping trực tiếp Printway' if approval else 'Đã lưu bản nháp mapping; chưa áp dụng cho đơn')
+    return redirect('/mappings','Direct Printway mapping approved' if approval else 'Draft mapping saved. It has not been applied to orders.')
 
 
 @app.get('/orders/{order_id}/preflight/{provider}')
@@ -1013,14 +1018,14 @@ def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(re
     try:
         store=(s.graph('query { shop { name myshopifyDomain } }').get('shop') or {})
         if str(store.get('myshopifyDomain') or '').lower()!=settings.shop_domain.lower():
-            raise ShopifyError('Shopify trả về store không trùng domain đã cấu hình.')
+            raise ShopifyError('Shopify returned a store that differs from the configured domain.')
         s.graph('query { orders(first:1,query:"status:any") { nodes { id } } }')
         s.graph('query { customers(first:1) { nodes { id } } }')
-        return redirect('/integrations','Đã kiểm tra kết nối Shopify và quyền đọc đơn, khách hàng. Chưa nhập đơn nào.')
+        return redirect('/integrations','Verified the Shopify connection and read access to orders and customers. No orders were imported.')
     except Exception as e:
         log.warning('Shopify read-only preflight failed: %s',type(e).__name__)
-        message=str(e)[:180] if isinstance(e,ShopifyError) else 'Không thể xác minh kết nối; kiểm tra Render Logs.'
-        return redirect('/integrations','Kết nối Shopify chưa đạt: '+message)
+        message=str(e)[:180] if isinstance(e,ShopifyError) else 'Could not verify the connection. Check the Render logs.'
+        return redirect('/integrations','Shopify connection check failed: '+message)
     finally:
         s.http.close()
 
@@ -1029,13 +1034,13 @@ def check_airtable_connection(request:Request,csrf:str=Form(''),u:User=Depends(r
     guard(request,csrf)
     try:
         info=describe()
-        if not info['configured']:return redirect('/integrations','Airtable chưa có Base ID và PAT.')
+        if not info['configured']:return redirect('/integrations','The Airtable Base ID or personal access token is missing.')
         issues=info.get('issues') or []
-        if issues:return redirect('/integrations','Airtable đọc được schema nhưng cần đối chiếu: '+', '.join(issues)[:130])
-        return redirect('/integrations','Đã đọc schema Airtable và xác nhận bảng Orders / Order items. Chưa nhập dữ liệu.')
+        if issues:return redirect('/integrations','Airtable schema retrieved. Check these fields: '+', '.join(issues)[:130])
+        return redirect('/integrations','Verified the Airtable schema and the Orders and Order items tables. No records were imported.')
     except Exception as e:
         log.warning('Airtable schema check failed: %s',type(e).__name__)
-        return redirect('/integrations','Kiểm tra Airtable chưa thành công: '+str(e)[:150])
+        return redirect('/integrations','Airtable check failed: '+str(e)[:150])
 
 @app.get('/integrations/airtable-schema')
 def airtable_schema(u:User=Depends(require_admin)):
@@ -1049,14 +1054,14 @@ def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
     if settings.order_source == 'airtable':
         try:
             result=sync_airtable(max_pages=100,force=True)
-            return redirect('/integrations',f"Airtable: nhập/cập nhật {result.get('orders',0)} đơn; bỏ qua {result.get('skipped',0)} đơn chưa có item.")
+            return redirect('/integrations',f"Airtable imported or updated {result.get('orders',0)} orders and skipped {result.get('skipped',0)} orders without items.")
         except Exception as e:
             log.warning('Airtable sync failed: %s',type(e).__name__)
-            return redirect('/integrations','Airtable chưa đồng bộ: '+str(e)[:150])
-    try:n=sync_orders(max_pages=4);return redirect('/integrations',f'Đã tải hoặc cập nhật {n} đơn trong đợt này.')
+            return redirect('/integrations','Airtable sync failed: '+str(e)[:150])
+    try:n=sync_orders(max_pages=4);return redirect('/integrations',f'Imported or updated {n} orders in this batch.')
     except Exception as e:
         log.warning('Shopify sync failed: %s',type(e).__name__)
-        return redirect('/integrations',f'Đồng bộ lỗi: {str(e)[:200]}')
+        return redirect('/integrations',f'Sync failed: {str(e)[:200]}')
 
 @app.get('/activity',response_class=HTMLResponse)
 def activity(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -1073,17 +1078,17 @@ def create_staff(request:Request,email:str=Form(...),name:str=Form(''),password:
     guard(request,csrf)
     email=email.strip().lower()
     if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email) or len(password)<12:
-        return redirect('/staff','Email không hợp lệ hoặc mật khẩu phải ít nhất 12 ký tự.')
-    if db.scalar(select(User).where(User.email==email)):return redirect('/staff','Email đã có tài khoản.')
+        return redirect('/staff','Enter a valid email and a password with at least 12 characters.')
+    if db.scalar(select(User).where(User.email==email)):return redirect('/staff','An account already exists for this email.')
     db.add(User(email=email,name=name[:150],password_hash=ph.hash(password),role='staff'))
-    db.commit();return redirect('/staff','Đã tạo nhân viên. Hãy chuyển mật khẩu qua kênh bảo mật.')
+    db.commit();return redirect('/staff','Staff account created. Share the password through a secure channel.')
 
 @app.post('/staff/{user_id}/deactivate')
 def deactivate_staff(user_id:int,request:Request,csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
     guard(request,csrf)
     who=db.get(User,user_id)
     if not who or who.id==u.id or who.role=='admin':raise HTTPException(400,detail='Cannot disable the admin account')
-    who.active=False;db.commit();return redirect('/staff','Đã thu hồi quyền nhân viên.')
+    who.active=False;db.commit();return redirect('/staff','Staff access revoked.')
 
 # Public webhooks: auth is HMAC over raw body, not cookie or CSRF.
 @app.post('/webhooks/shopify')
@@ -1138,7 +1143,7 @@ async def dreamship_webhook(request:Request):
         if not job and remote:job=db.scalar(select(Job).where(Job.provider=='dreamship',Job.remote_id==remote))
         if not job:raise HTTPException(404,detail='Unrecognized Dreamship order')
         if reference and reference != job.supplier_reference:
-            raise HTTPException(409,detail='Mã đối soát Dreamship không khớp lệnh gửi.')
+            raise HTTPException(409,detail='The Dreamship reference does not match the dispatch record.')
         job_id=job.id
     from .workflows import apply_provider_status
     key='ds:'+hashlib.sha256(body).hexdigest()

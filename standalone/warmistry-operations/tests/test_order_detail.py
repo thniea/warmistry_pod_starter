@@ -25,24 +25,24 @@ def test_workbench_requires_current_design_then_verified_mapping(auth):
     csrf = input_value(page,'csrf')
     confirm = {'csrf':csrf,'confirm':'yes'}
     qa = {**confirm,'viewed_signature':input_value(page,'viewed_signature')}
-    assert 'Cần kiểm tra thiết kế' in client.post(line+'/review',data=qa).text
+    assert 'Check the design and confirm the provider mapping before approval.' in client.post(line+'/review',data=qa).text
     data = {**confirm,'design_key':input_value(page,'design_key')}
-    assert 'Đã ghi nhận kiểm tra' in client.post(line+'/design-check',data=data).text
+    assert 'Design check recorded.' in client.post(line+'/design-check',data=data).text
     client.post(line+'/design-check',data=data)
-    assert 'Cần kiểm tra thiết kế' in client.post(line+'/review',data=qa).text
+    assert 'Check the design and confirm the provider mapping before approval.' in client.post(line+'/review',data=qa).text
     with SessionLocal.begin() as db:
         assert len(db.scalars(select(Activity).where(Activity.event=='design_checked')).all()) == 1
         db.add(DirectSku(shopify_sku='ORN-PET-01',provider='dreamship',provider_variant_id='12345',
                          printarea_keys_json='["front"]',confirmed=True))
-    assert 'Đã duyệt bản in.' in client.post(line+'/review',data=qa).text
+    assert 'Print file approved.' in client.post(line+'/review',data=qa).text
     with SessionLocal.begin() as db:
         item = db.get(Item,iid)
         item.designs_json = j([{'key':'front','url':'https://cdn.example.test/revised.png'}])
-    assert 'trang đã cũ' in client.post(line+'/review',data=qa).text
-    assert 'Kiểm tra lại file' in client.post(line+'/design-check',data=data).text
+    assert 'The print file or page has changed' in client.post(line+'/review',data=qa).text
+    assert 'Check the current file and personalization before confirming.' in client.post(line+'/design-check',data=data).text
     with SessionLocal.begin() as db:
         db.add(TeeinblueFulfillment(order_id=oid,status='partially_sent',blocks_dispatch=True))
-    assert 'Đối soát các dòng đã gửi' in client.get(path).text
+    assert 'Reconcile the dispatched items with the source status.' in client.get(path).text
 
 
 def test_profile_notes_and_personalization_remain_attributed_to_order(auth):
@@ -57,7 +57,7 @@ def test_profile_notes_and_personalization_remain_attributed_to_order(auth):
     path = f'/orders/{oid}'
     page = client.get(path).text
     assert all(x in page for x in ('4×3 in','Two sides','Horizontal','O&#39;Fallon','•••-•••-4321','Milo'))
-    assert 'Chưa xác minh khả năng giao hàng' in page
+    assert 'Deliverability unverified.' in page
     csrf = input_value(page,'csrf')
     for note in ('First note','Second note'):
         page = client.post(path+'/note',data={'csrf':csrf,'note':note}).text

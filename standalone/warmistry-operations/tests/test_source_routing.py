@@ -64,6 +64,6 @@ def test_admin_catalog_import_renders_original_provider_and_csv(auth):
     assert response.status_code==200 and 'Printify 1' in response.text
     assert 'PRINTIFY' in client.get('/orders').text
     detail=client.get('/orders/1').text
-    assert 'Xưởng gốc từ Teeinblue' in detail and '331' in detail
+    assert 'Original provider in Teeinblue' in detail and '331' in detail
     export=client.get('/mappings/export.csv').text
     assert '4nv_100_46,331,46,printify,TEST' in export and 'NEEDS REVIEW' in export

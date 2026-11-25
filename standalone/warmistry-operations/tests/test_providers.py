@@ -99,7 +99,7 @@ def test_render_full_order_page_after_login(auth):
     r=client.get(f'/orders/{order.id}')
     assert r.status_code==200,r.text[:500]
     assert 'https://cdn.teeinblue.com/print/milo.png' in r.text
-    assert 'Duyệt file in' in r.text
+    assert 'Approve print file' in r.text
     assert 'Warmistry' in r.text
 
 def test_different_design_faces_require_explicit_mapping():

@@ -92,14 +92,14 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
         if job and job.status!='ready':raise WorkflowError('Job already sent or awaiting reconciliation. Never send twice.')
         ref = order.dispatch_reference
         if not ref:
-            raise WorkflowError('Thiếu mã đơn Shopify để gửi xưởng.')
+            raise WorkflowError('A Shopify order number is required for dispatch.')
         job = job or Job(order_id=order_id,provider=provider,status='ready')
         job.external_ref = Job.reference_key(provider,ref)
         db.add(job)
         try:
             db.flush()
         except IntegrityError as exc:
-            raise WorkflowError(f'Mã đơn {ref} đã có lệnh gửi tại {provider}. Hãy đối soát trước khi gửi.') from exc
+            raise WorkflowError(f'A dispatch already exists for {ref} at {provider}. Reconcile it before sending.') from exc
         # Never ship when already fully fulfilled (even if stale local QA)
         if order.fulfillment=='FULFILLED':raise WorkflowError('Order marked fulfilled in Shopify; investigate before dispatch')
         # Freeze the reviewed payload before committing the claim. Never reload mutable
@@ -122,14 +122,14 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
     try:
         remote=supplier.send_create(*prepared)
         if not remote or not str(remote).strip() or len(str(remote))>200:
-            raise AmbiguousSend('Xưởng chưa trả về mã đơn hợp lệ.')
+            raise AmbiguousSend('The provider did not return a valid order ID.')
     except Exception as ex:
         # A failed or incomplete response may follow real upstream creation.
         with SessionLocal.begin() as db:
             job=db.get(Job,job_id)
             job.status='uncertain';job.last_error=str(ex)[:500];job.needs_attention=True
             db.add(Activity(order_id=order_id,actor='system',event='uncertain',detail=f'{provider}: reconcile external ref {ref}'))
-        raise WorkflowError(f'Chưa nhận xác nhận từ xưởng. Đối soát mã {ref} trước khi xử lý tiếp.') from ex
+        raise WorkflowError(f'The provider has not confirmed dispatch. Reconcile reference {ref} before continuing.') from ex
     with SessionLocal.begin() as db:
         j2=db.get(Job,job_id)
         if j2.status!='creating':raise WorkflowError('Job changed while provider call was running; reconcile')
@@ -187,7 +187,7 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
         result=adapter(job.provider).get(job)
         if str(result.get('remote_id'))!=remote_id:raise WorkflowError('Provider returned mismatching remote ID')
         if result.get('external_ref')!=job.supplier_reference:
-            raise WorkflowError('Mã đối soát của xưởng không khớp lệnh gửi Warmistry.')
+            raise WorkflowError('The provider reference does not match the Warmistry dispatch record.')
         db.rollback()
     with SessionLocal.begin() as db:
         job=db.get(Job,job_id,with_for_update=True)
@@ -205,7 +205,7 @@ def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dream
         for job in stale:
             job.status='uncertain'
             job.needs_attention=True
-            job.last_error='Lệnh gửi gián đoạn. Đối soát mã Warmistry với xưởng.'
+            job.last_error='Dispatch was interrupted. Reconcile the Warmistry reference with the provider.'
             db.add(Activity(order_id=job.order_id,actor='system',event='uncertain',detail=job.supplier_reference))
         ids=db.scalars(select(Job.id).where(Job.provider.in_(providers),Job.status.in_(['submitted','accepted','production','partial','shipped','attention']),Job.remote_id!='').order_by(Job.updated_at,Job.id).limit(max_jobs)).all()
     checked=0;errors=[]

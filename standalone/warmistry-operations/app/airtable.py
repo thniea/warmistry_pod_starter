@@ -358,7 +358,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         normalized.append({'id':oid,'name':_str(f,om,'number') or source_id or row['id'],
             'createdAt':_str(f,om,'date'), 'source_created_at':_str(f,om,'created'), 'updatedAt':date,
             'phone':_str(f,om,'phone'), 'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
-            'customer':{'id':cid,'displayName':name or 'Khách hàng',
+            'customer':{'id':cid,'displayName':name or 'Customer',
               'defaultEmailAddress':{'emailAddress':email},'defaultPhoneNumber':{'phoneNumber':phone}},
             'shippingAddress':address,'displayFinancialStatus':_paid(_str(f,om,'payment')),
             'displayFulfillmentStatus':_str(f,om,'fulfillment') or 'UNFULFILLED',

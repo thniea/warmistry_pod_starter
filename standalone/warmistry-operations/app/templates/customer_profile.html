@@ -1,49 +1,49 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<a href="/customers">Khách hàng</a> / Hồ sơ{% endblock %}
-{% block title %}{{customer.name or 'Hồ sơ khách'}} · Warmistry{% endblock %}
+{% block breadcrumb %}<a href="/customers">Customers</a> / Profile{% endblock %}
+{% block title %}{{customer.name|customer_display_name or 'Customer profile'}} · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading crm-heading"><div class="withavatar"><span class="avatar light">{{(customer.name or '·')[:1]|upper}}</span><div><h1>{{customer.name or 'Hồ sơ khách hàng'}}</h1><p>{{source}} · Tạo hồ sơ {{when(customer.created_at)}}</p></div></div><a class="btn outline small" href="/customers">← Danh sách khách hàng</a></div>
+<div class="pageheading crm-heading"><div class="withavatar"><span class="avatar light">{{(customer.name|customer_display_name or '·')[:1]|upper}}</span><div><h1>{{customer.name|customer_display_name or 'Customer profile'}}</h1><p>{{source}} · Profile created {{when(customer.created_at)}}</p></div></div><a class="btn outline small" href="/customers">← All customers</a></div>
 {% if flags %}<div class="crm-flags">{% for flag in flags %}<span class="pill amber">{{flag}}</span>{% endfor %}</div>{% endif %}
 <div class="crm-stats">
-{% for label,value in [('Tổng đơn',count),('Tổng chi tiêu',spent),('Giá trị đơn trung bình',average),('Đơn custom',custom),('Đơn đã hủy',cancelled),('Đơn có khiếu nại',complaint_orders)] %}
+{% for label,value in [('Total orders',count),('Total spend',spent),('Average order value',average),('Custom orders',custom),('Canceled orders',cancelled),('Orders with complaints',complaint_orders)] %}
 <div><span>{{label}}</span><strong>{{value}}</strong></div>{% endfor %}
 </div>
-<details class="crm-method"><summary>Cách tính số liệu</summary><p>Chi tiêu ưu tiên số thực thu sau hoàn tiền. Khi thiếu số thực thu, dùng giá trị đơn đã thanh toán đủ có dữ liệu bán hàng hợp lệ. Giá trị trung bình tính trên các đơn có số tiền được ghi nhận, riêng từng loại tiền. Đơn thử nghiệm có dấu nhận diện được loại khỏi chi tiêu.</p>
-<p>Đơn custom được đếm một lần khi có mã cá nhân hóa hoặc file thiết kế đã kết xuất từ Teeinblue. Số đơn khiếu nại gồm cả những đơn có vụ việc đã giải quyết.</p></details>
-{% if unknown %}<p class="notice">{{unknown}} đơn chưa có đủ số tiền thực thu để tính vào chi tiêu và giá trị trung bình.</p>{% endif %}
-<nav class="crm-sections" aria-label="Nội dung hồ sơ"><a href="#customer-contact">Liên hệ</a><a href="#customer-orders">Đơn hàng</a><a href="#customer-artwork">Thiết kế</a><a href="#customer-notes">Ghi chú</a><a href="#customer-timeline">Hoạt động</a></nav>
+<details class="crm-method"><summary>How these metrics are calculated</summary><p>Spend uses the amount collected after refunds. If that amount is unavailable, it uses the order total for fully paid orders with valid sales data. Averages are calculated separately for each currency using orders with a recorded amount. Identified test orders are excluded from spend.</p>
+<p>An order counts as custom once if it has a Teeinblue personalization ID or a rendered design file. Complaint counts include orders with resolved complaints.</p></details>
+{% if unknown %}<p class="notice">{{unknown}} orders have insufficient payment data and are excluded from spend and average order value.</p>{% endif %}
+<nav class="crm-sections" aria-label="Customer profile sections"><a href="#customer-contact">Contact</a><a href="#customer-orders">Orders</a><a href="#customer-artwork">Designs</a><a href="#customer-notes">Notes</a><a href="#customer-timeline">Activity</a></nav>
 <div class="crm-layout">
   <div class="crm-stack">
-    <section class="panel" id="customer-orders"><div class="panel-heading"><h2>Lịch sử đơn hàng</h2></div><div class="table-wrap"><table><thead><tr><th>Đơn hàng</th><th>Trạng thái</th><th>Xưởng</th><th>Tracking</th></tr></thead><tbody>
-    {% for h in orders %}{% set o=h.order %}<tr><td><a class="row-link" href="/orders/{{o.id}}">{{o.name}}</a><small>{{h.date or 'Chưa có ngày đặt'}}</small><small>{{o.amount}} {{o.currency}}</small></td><td>{% include 'order_status.html' %}</td><td>{{h.providers|join(' · ') or 'Chưa gán'}}</td><td>
-      {% for parcel in h.shipments %}<div class="crm-shipment"><small>{{parcel.carrier}}{% if parcel.test %} · Đơn thử{% endif %}</small>{% set label=usps_label(parcel) %}
+    <section class="panel" id="customer-orders"><div class="panel-heading"><h2>Order history</h2></div><div class="table-wrap"><table><thead><tr><th>Order</th><th>Status</th><th>Provider</th><th>Tracking</th></tr></thead><tbody>
+    {% for h in orders %}{% set o=h.order %}<tr><td><a class="row-link" href="/orders/{{o.id}}">{{o.name}}</a><small>{{h.date or 'Order date unavailable'}}</small><small>{{o.amount}} {{o.currency}}</small></td><td>{% include 'order_status.html' %}</td><td>{{h.providers|join(' · ') or 'Unassigned'}}</td><td>
+      {% for parcel in h.shipments %}<div class="crm-shipment"><small>{{parcel.carrier}}{% if parcel.test %} · Test order{% endif %}</small>{% set label=usps_label(parcel) %}
       {% if label %}<a class="quiet-link" href="https://tools.usps.com/tracking/{{label}}" target="_blank" rel="noopener noreferrer">{{label}} ↗</a>
-      {% elif parcel.url %}<a class="quiet-link" href="{{parcel.url}}" target="_blank" rel="noopener noreferrer">{{parcel.number or 'Theo dõi'}} ↗</a>{% else %}{{parcel.number or 'Chưa có mã'}}{% endif %}</div>{% else %}<small>Chưa có mã</small>{% endfor %}</td></tr>
-    {% else %}<tr><td colspan="4" class="emptyrow">Chưa có đơn hàng.</td></tr>{% endfor %}</tbody></table></div></section>
-    <section class="panel" id="customer-artwork"><div class="panel-heading"><h2>Thư viện thiết kế</h2></div>
-    {% if assets %}<div class="crm-gallery">{% for a in assets %}<figure><a href="{{a.url}}" target="_blank" rel="noopener noreferrer" aria-label="Mở {{a.kind}} {{a.face}} của {{a.order.name}}"><img src="{{a.url}}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="{{a.kind}} {{a.face}}"></a>
-      <figcaption><strong>{{a.kind}}</strong><span>{{a.title}}{% if a.face %} · {{a.face}}{% endif %}</span><a class="quiet-link" href="/orders/{{a.order.id}}">{{a.order.name}}</a> · <a class="quiet-link" href="{{a.url}}" target="_blank" rel="noopener noreferrer">Mở file ↗</a>
-      {% if a.kind in ('File thiết kế','File chờ ghép') and a.url|download_key %} · <a class="quiet-link" href="/orders/{{a.order.id}}/artwork-download/{{a.url|download_key}}">Tải file</a>
-      {% elif a.kind=='File nhân viên thay' %} · <a class="quiet-link" href="{{a.url}}?download=true">Tải file</a>{% endif %}</figcaption></figure>{% endfor %}</div>
-    {% else %}<p class="crm-empty">Chưa có ảnh hoặc thiết kế đã lưu.</p>{% endif %}</section>
-    <section class="panel" id="customer-timeline"><div class="panel-heading"><h2>Dòng thời gian hoạt động</h2></div>
+      {% elif parcel.url %}<a class="quiet-link" href="{{parcel.url}}" target="_blank" rel="noopener noreferrer">{{parcel.number or 'Track shipment'}} ↗</a>{% else %}{{parcel.number or 'No tracking number'}}{% endif %}</div>{% else %}<small>No tracking number</small>{% endfor %}</td></tr>
+    {% else %}<tr><td colspan="4" class="emptyrow">No orders yet.</td></tr>{% endfor %}</tbody></table></div></section>
+    <section class="panel" id="customer-artwork"><div class="panel-heading"><h2>Design library</h2></div>
+    {% if assets %}<div class="crm-gallery">{% for a in assets %}<figure><a href="{{a.url}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{a.kind}} {{a.face}} for {{a.order.name}}"><img src="{{a.url}}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="{{a.kind}} {{a.face}}"></a>
+      <figcaption><strong>{{a.kind}}</strong><span>{{a.title}}{% if a.face %} · {{a.face}}{% endif %}</span><a class="quiet-link" href="/orders/{{a.order.id}}">{{a.order.name}}</a> · <a class="quiet-link" href="{{a.url}}" target="_blank" rel="noopener noreferrer">Open file ↗</a>
+      {% if a.kind in ('Design file','Unassigned file') and a.url|download_key %} · <a class="quiet-link" href="/orders/{{a.order.id}}/artwork-download/{{a.url|download_key}}">Download file</a>
+      {% elif a.kind=='Staff replacement file' %} · <a class="quiet-link" href="{{a.url}}?download=true">Download file</a>{% endif %}</figcaption></figure>{% endfor %}</div>
+    {% else %}<p class="crm-empty">No saved photos or designs.</p>{% endif %}</section>
+    <section class="panel" id="customer-timeline"><div class="panel-heading"><h2>Activity timeline</h2></div>
     <ol class="crm-timeline">{% for e in timeline %}<li><div><strong>{{e.title}}</strong>{% if e.order %} · <a class="quiet-link" href="/orders/{{e.order.id}}">{{e.order.name}}</a>{% endif %}</div>
-      <small>{{e.date}}{% if e.actor %} · {{e.actor}}{% endif %}</small>{% if e.detail %}<p>{{e.detail}}</p>{% endif %}</li>{% else %}<li>Chưa có hoạt động.</li>{% endfor %}</ol></section>
+      <small>{{e.date}}{% if e.actor %} · {{e.actor}}{% endif %}</small>{% if e.detail %}<p>{{e.detail}}</p>{% endif %}</li>{% else %}<li>No activity yet.</li>{% endfor %}</ol></section>
   </div>
   <aside class="crm-stack">
-    <section class="panel" id="customer-contact"><div class="panel-heading"><h2>Thông tin liên hệ</h2></div><dl class="crm-contact"><dt>Email</dt><dd>{{customer.email or 'Chưa có'}}</dd><dt>Điện thoại</dt><dd>{{phone or 'Chưa có'}}</dd><dt>Địa chỉ giao hàng</dt><dd>{% for addr in addresses %}<address>{{addr.lines|join('\n')}}</address>{% else %}Chưa có địa chỉ{% endfor %}</dd></dl></section>
-    <section class="panel" id="customer-notes"><div class="panel-heading"><h2>Ghi chú nội bộ</h2></div><div class="crm-notes">
-      {% if customer.notes %}<p>{{customer.notes}}</p><small>Ghi chú đã lưu trước đây</small>{% endif %}
+    <section class="panel" id="customer-contact"><div class="panel-heading"><h2>Contact information</h2></div><dl class="crm-contact"><dt>Email</dt><dd>{{customer.email or 'Not provided'}}</dd><dt>Phone</dt><dd>{{phone or 'Not provided'}}</dd><dt>Shipping addresses</dt><dd>{% for addr in addresses %}<address>{{addr.lines|join('\n')}}</address>{% else %}No shipping address{% endfor %}</dd></dl></section>
+    <section class="panel" id="customer-notes"><div class="panel-heading"><h2>Internal notes</h2></div><div class="crm-notes">
+      {% if customer.notes %}<p>{{customer.notes}}</p><small>Previously saved note</small>{% endif %}
       {% for entry in entries if entry.kind=='note' %}<article><p>{{entry.body}}</p><small>{{entry.actor_name}} · {{when(entry.created_at)}}</small></article>
-      {% else %}{% if not customer.notes %}<p>Chưa có ghi chú.</p>{% endif %}{% endfor %}</div></section>
-    <section class="panel"><div class="panel-heading"><h2>Thêm ghi nhận</h2></div>
+      {% else %}{% if not customer.notes %}<p>No notes yet.</p>{% endif %}{% endfor %}</div></section>
+    <section class="panel"><div class="panel-heading"><h2>Add an entry</h2></div>
     <form method="post" class="crm-entry" action="/customers/{{customer.id}}/entries">
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="request_id" value="{{request_id}}">
-      <label>Loại ghi nhận<select name="kind">{% for k,v in kinds.items() if k!='resolved' or open_cases %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
-      <label>Đơn liên quan<select name="order_id"><option value="">Toàn hồ sơ</option>{% for h in orders %}<option value="{{h.order.id}}">{{h.order.name}}</option>{% endfor %}</select></label>
-      {% if open_cases %}<label data-resolution>Khiếu nại cần giải quyết<select name="resolves_id"><option value="">Chọn khiếu nại</option>{% for c in open_cases %}<option value="{{c.id}}">{{when(c.created_at)}} · {{c.body[:65]}}</option>{% endfor %}</select></label>{% endif %}
-      <label>Nội dung<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
-      <button class="btn primary small" type="submit">Lưu ghi nhận</button>
+      <label>Entry type<select name="kind">{% for k,v in kinds.items() if k!='resolved' or open_cases %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
+      <label>Related order<select name="order_id"><option value="">Entire profile</option>{% for h in orders %}<option value="{{h.order.id}}">{{h.order.name}}</option>{% endfor %}</select></label>
+      {% if open_cases %}<label data-resolution>Complaint to resolve<select name="resolves_id"><option value="">Select a complaint</option>{% for c in open_cases %}<option value="{{c.id}}">{{when(c.created_at)}} · {{c.body[:65]}}</option>{% endfor %}</select></label>{% endif %}
+      <label>Details<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+      <button class="btn primary small" type="submit">Save entry</button>
     </form></section>
   </aside>
 </div>{% endblock %}

@@ -17,15 +17,16 @@ from .ingestion import obj, safe_http_url
 from .models import Activity, Customer, CustomerEntry, CustomerOrderPayment, Item, Job, Order, OrderListSource, OrderSales, TeeinblueFulfillment
 from .teeinblue import _customization_ids
 from .tracking import drawer_shipments
+from .ui_text import activity_detail
 
-KINDS = {'note':'Ghi chú nội bộ', 'complaint':'Mở khiếu nại', 'resolved':'Đã giải quyết khiếu nại',
-         'email_sent':'Đã gửi email thông báo', 'email_bounced':'Email bị trả lại',
-         'email_restored':'Đã xác nhận lại email'}
-ACTIONS = {'dispatched':'Đã gửi xưởng', 'provider_update':'Xưởng cập nhật trạng thái',
-           'reconciled':'Đã đối soát với xưởng', 'review':'Đã duyệt thiết kế',
-           'artwork_replaced':'Đã thay file thiết kế', 'artwork_restored':'Đã khôi phục file thiết kế',
-           'payment_observed':'Nguồn ghi nhận đã thanh toán', 'fulfillment_sync':'Đồng bộ trạng thái Teeinblue'}
-SORTS = {'recent':'Hoạt động gần nhất', 'spend':'Tổng chi tiêu (USD)', 'orders':'Số đơn'}
+KINDS = {'note':'Internal note', 'complaint':'Complaint opened', 'resolved':'Complaint resolved',
+         'email_sent':'Notification email sent', 'email_bounced':'Email bounced',
+         'email_restored':'Email reconfirmed'}
+ACTIONS = {'dispatched':'Sent to provider', 'provider_update':'Provider status updated',
+           'reconciled':'Provider order reconciled', 'review':'Design approved',
+           'artwork_replaced':'Print file replaced', 'artwork_restored':'Print file restored',
+           'payment_observed':'Source recorded payment', 'fulfillment_sync':'Teeinblue status synced'}
+SORTS = {'recent':'Most recent activity', 'spend':'Total spend (USD)', 'orders':'Order count'}
 SIZES = (10, 25, 50, 100)
 
 
@@ -39,8 +40,8 @@ def when(stamp):
 
 def source_name(customer):
     if not customer.shopify_id:
-        return 'Chưa rõ nguồn'
-    return 'Shopify qua Airtable' if customer.shopify_id.startswith('airtable:') else 'Shopify'
+        return 'Unknown source'
+    return 'Shopify via Airtable' if customer.shopify_id.startswith('airtable:') else 'Shopify'
 
 
 def date_limit(value, following=False):
@@ -50,7 +51,7 @@ def date_limit(value, following=False):
         day = date.fromisoformat(value) + timedelta(days=int(following))
         return datetime.combine(day, time.min, SHOP_TIME).astimezone(timezone.utc)
     except (OverflowError, ValueError):
-        raise HTTPException(422, 'Ngày lọc không hợp lệ.')
+        raise HTTPException(422, 'Invalid filter date.')
 
 
 def directory(db, q, group, processing, complaint, start, end, sort, size, page):
@@ -59,7 +60,7 @@ def directory(db, q, group, processing, complaint, start, end, sort, size, page)
     q = q.strip()[:120]
     lower, upper = date_limit(start), date_limit(end, True)
     if lower and upper and lower >= upper:
-        raise HTTPException(422, 'Ngày kết thúc phải từ ngày bắt đầu trở đi.')
+        raise HTTPException(422, 'The end date must be on or after the start date.')
     # Aggregate independent sources before joining so items and notes cannot multiply order totals.
     numeric = case((Order.currency == 'USD', spend_expression()), else_=0)
     if db.get_bind().dialect.name == 'sqlite':
@@ -180,15 +181,15 @@ def summary(customer, history, entries):
     mail = next((e.kind for e in entries if e.kind in ('email_bounced','email_restored')), '')
     flags = []
     if opened:
-        flags.append('Khiếu nại đang mở')
+        flags.append('Open complaint')
     if cancelled:
-        flags.append('Đã hủy đơn')
+        flags.append('Cancelled order')
     if mail == 'email_bounced':
-        flags.append('Email bị trả lại')
+        flags.append('Email bounced')
     if not customer.email:
-        flags.append('Thiếu email')
+        flags.append('Missing email')
     elif not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', customer.email.strip()):
-        flags.append('Email sai định dạng')
+        flags.append('Invalid email format')
     def money(average=False):
         if not amounts:
             return '—' if average or unknown else '0.00 USD'
@@ -244,7 +245,7 @@ def assets_for(history):
         for item in o.items:
             for f in obj(item.designs_json, []):
                 if isinstance(f, dict):
-                    add(safe_http_url(f.get('url')), 'File thiết kế', item.title, f.get('key',''))
+                    add(safe_http_url(f.get('url')), 'Design file', item.title, f.get('key',''))
             for prop in obj(item.properties_json, []):
                 if not isinstance(prop,dict):
                     continue
@@ -256,15 +257,15 @@ def assets_for(history):
                     value = obj(value, [])
                 for entry in value if isinstance(value, list) else [value]:
                     url = entry.get('url') if isinstance(entry,dict) else entry
-                    add(safe_http_url(url), 'Ảnh khách tải lên', item.title, k)
+                    add(safe_http_url(url), 'Customer upload', item.title, k)
             for f in item.artwork_overrides:
-                add(f'/orders/{o.id}/items/{item.id}/artwork-preview/{f.area}', 'File nhân viên thay', item.title, f.area)
-            add(safe_http_url(item.preview_url), 'Bản xem trước', item.title)
+                add(f'/orders/{o.id}/items/{item.id}/artwork-preview/{f.area}', 'Staff replacement file', item.title, f.area)
+            add(safe_http_url(item.preview_url), 'Preview', item.title)
         evidence = o.teeinblue_fulfillment
         if evidence:
             for line in obj(evidence.lines_json, {}).values():
                 for f in line.get('unassigned_files', []):
-                    add(safe_http_url(f.get('url')), 'File chờ ghép', line.get('title') or line.get('sku'), f.get('key',''))
+                    add(safe_http_url(f.get('url')), 'Unassigned file', line.get('title') or line.get('sku'), f.get('key',''))
     return assets
 
 
@@ -276,7 +277,7 @@ def profile(db, customer):
     timeline = []
     def event(stamp, title, detail='', order=None, actor='', date_only=False):
         timeline.append(dict(stamp=local(stamp) if stamp else None, title=title, detail=detail, order=order,
-                             actor=actor, date=(local(stamp).strftime('%d/%m/%Y') if date_only else when(stamp)) if stamp else 'Chưa có giờ nguồn'))
+                             actor=actor, date=(local(stamp).strftime('%d/%m/%Y') if date_only else when(stamp)) if stamp else 'Source time unavailable'))
     activities = db.scalars(select(Activity).join(Order, Activity.order_id == Order.id)
                            .where(Order.customer_id == customer.id, Activity.event.in_(ACTIONS))).all()
     observed_paid, dispatched = set(), set()
@@ -288,17 +289,17 @@ def profile(db, customer):
             observed_paid.add(o.id)
         if act.event == 'dispatched':
             dispatched.add(o.id)
-        event(act.created_at, ACTIONS[act.event], act.detail, o, act.actor)
+        event(act.created_at, ACTIONS[act.event], activity_detail(act.detail, act.event), o, act.actor)
     for h in history:
         o = h['order']
         stamp = h['stamp'] or (datetime.combine(h['day'],time.min,SHOP_TIME) if h['day'] else None)
-        event(stamp, 'Đặt hàng', order=o, date_only=not h['stamp'])
+        event(stamp, 'Order placed', order=o, date_only=not h['stamp'])
         if o.payment == 'PAID' and o.id not in observed_paid:
-            event(None, 'Đã thanh toán', order=o)
+            event(None, 'Paid', order=o)
         tib = o.teeinblue_fulfillment
         if o.id not in dispatched and (tib and tib.status in ('sent','partially_sent','partial','fulfilled')
                 or any(j.status in ('submitted','accepted','production','shipped','delivered') for j in o.jobs)):
-            event(None, 'Đã gửi xưởng', order=o)
+            event(None, 'Sent to provider', order=o)
         h['shipments'] = drawer_shipments(o)
         observed = obj(tib.lines_json,{}) if tib else {}
         h['providers'] = sorted({str(provider).capitalize() for provider in [
@@ -316,19 +317,19 @@ def save_entry(db, customer_id, user, kind, body, order_id, resolves_id, request
         raise HTTPException(404)
     body = body.strip()
     if kind not in KINDS or not body or len(body)>2000:
-        raise HTTPException(422,'Chọn loại ghi nhận và nhập nội dung từ 1 đến 2.000 ký tự.')
+        raise HTTPException(422,'Choose an entry type and enter 1 to 2,000 characters.')
     try:
         request_id = str(UUID(request_id))
     except ValueError:
-        raise HTTPException(422,'Biểu mẫu chưa hợp lệ. Vui lòng tải lại hồ sơ.')
+        raise HTTPException(422,'Invalid form. Reload the profile.')
     if order_id and not db.scalar(select(Order.id).where(Order.id==order_id,Order.customer_id==customer_id)):
-        raise HTTPException(422,'Đơn hàng không thuộc hồ sơ này.')
+        raise HTTPException(422,'This order does not belong to this customer.')
     if kind=='complaint' and not order_id:
-        raise HTTPException(422,'Hãy chọn đơn hàng có khiếu nại.')
+        raise HTTPException(422,'Select the order associated with the complaint.')
     if kind=='resolved':
         case_entry = db.get(CustomerEntry,resolves_id) if resolves_id else None
         if not case_entry or case_entry.customer_id!=customer_id or case_entry.kind!='complaint':
-            raise HTTPException(422,'Hãy chọn một khiếu nại của khách này.')
+            raise HTTPException(422,'Select a complaint for this customer.')
         order_id = case_entry.order_id
     else:
         resolves_id = None
@@ -343,4 +344,4 @@ def save_entry(db, customer_id, user, kind, body, order_id, resolves_id, request
         if prior and (prior.customer_id, prior.actor_id, prior.kind, prior.body, prior.order_id, prior.resolves_id) == (
                 customer_id, user.id, kind, body, order_id, resolves_id):
             return
-        raise HTTPException(409,'Biểu mẫu này đã được xử lý. Vui lòng mở lại hồ sơ.')
+        raise HTTPException(409,'This form has already been processed. Reopen the profile.')

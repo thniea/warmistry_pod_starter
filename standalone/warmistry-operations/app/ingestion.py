@@ -108,7 +108,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
         db.add(customer)
         db.flush()
     if customer:
-        customer.name=name or customer.name or 'Khách hàng'
+        customer.name=name or customer.name or 'Customer'
         customer.email=em or customer.email
         customer.phone=tel or address.get('phone') or customer.phone
         old_customer=obj(customer.address_json,{})
@@ -136,7 +136,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
          and all(old_shipping.get(k) for k in required_shipping)
          and not all(new_shipping.get(k) for k in required_shipping))
     existing.customer_id=customer.id if customer else None
-    existing.customer_name=name or existing.customer_name or 'Khách hàng';existing.customer_email=em or existing.customer_email or ''
+    existing.customer_name=name or existing.customer_name or 'Customer';existing.customer_email=em or existing.customer_email or ''
     previous_payment = existing.payment
     existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
     existing.fulfillment=str(raw.get('displayFulfillmentStatus') or raw.get('fulfillment_status') or 'UNFULFILLED').upper()

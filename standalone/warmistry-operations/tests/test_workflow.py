@@ -80,7 +80,7 @@ def test_dispatch_rejects_source_id_or_duplicate_reference_before_network(monkey
     with SessionLocal.begin() as db:
         order = db.get(Order,oid)
         order.name = order.shopify_id
-    with pytest.raises(WorkflowError,match='Thiếu mã đơn Shopify'):
+    with pytest.raises(WorkflowError,match='A Shopify order number is required'):
         release_order(oid,'dreamship',1,client=fake)
     with SessionLocal.begin() as db:
         db.get(Order,oid).name = '#WIT90004'
@@ -89,7 +89,7 @@ def test_dispatch_rejects_source_id_or_duplicate_reference_before_network(monkey
         db.flush()
         db.add(Job(order_id=other.id,provider='dreamship',status='submitted',
                    external_ref=Job.reference_key('dreamship',other.name)))
-    with pytest.raises(WorkflowError,match='đã có lệnh gửi'):
+    with pytest.raises(WorkflowError,match='A dispatch already exists'):
         release_order(oid,'dreamship',1,client=fake)
     with SessionLocal() as db:
         assert fake.calls == 0 and not db.get(Order,oid).jobs
@@ -149,15 +149,15 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
         page=client.get(f'/orders/{oid}').text
         assert 'name="confirmation"' not in page and 'DIRECT SEND' not in page
         assert 'name="source_checked"' in page
-        assert 'Xác nhận gửi đơn thử' in page
+        assert 'Confirm test dispatch' in page
         csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
         form={'csrf':csrf,'provider':'dreamship','source_checked':'yes'}
         assert client.post(f'/orders/{oid}/release',data={**form,'source_checked':''}).status_code==200
         assert not calls
         response=client.post(f'/orders/{oid}/release',data=form)
         assert response.status_code==200
-        assert 'Mã đơn tại xưởng DS-MOCK-42' in response.text
-        assert 'Đơn thử nghiệm' in response.text
+        assert 'Provider order ID DS-MOCK-42' in response.text
+        assert 'Test order' in response.text
         client.post(f'/orders/{oid}/release',data=form)
         assert len(calls)==1
 

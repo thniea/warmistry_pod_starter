@@ -12,8 +12,8 @@ from .models import Item, Job, Order, OrderListSource, OrderSales, State, Teeinb
 from .operations_queue import needs_attention, review_lines
 
 SHOP_TIME = ZoneInfo('America/Los_Angeles')
-PERIODS = {'month': 'Tháng này', 'last_month': 'Tháng trước', 'today': 'Hôm nay',
-           'yesterday': 'Hôm qua', 'week': '7 ngày qua', '30days': '30 ngày qua', 'all': 'Toàn bộ'}
+PERIODS = {'month': 'This month', 'last_month': 'Last month', 'today': 'Today',
+           'yesterday': 'Yesterday', 'week': 'Last 7 days', '30days': 'Last 30 days', 'all': 'All time'}
 CATALOG = 'sales_storefront_catalog'
 
 

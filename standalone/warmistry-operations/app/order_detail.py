@@ -12,14 +12,14 @@ from .models import Activity
 from .providers import artwork_manifest, ProviderError
 from .tracking import drawer_shipments
 
-PAYMENT = {'PAID':'Đã thanh toán', 'PENDING':'Chờ thanh toán', 'AUTHORIZED':'Đã ủy quyền',
-           'PARTIALLY_PAID':'Thanh toán một phần', 'REFUNDED':'Đã hoàn tiền',
-           'PARTIALLY_REFUNDED':'Đã hoàn tiền một phần', 'VOIDED':'Đã hủy thanh toán',
-           'EXPIRED':'Hết hạn'}
-FULFILLMENT = {'UNFULFILLED':'Chưa hoàn tất', 'FULFILLED':'Đã hoàn tất',
-               'PARTIALLY_FULFILLED':'Đã hoàn tất một phần', 'ON_HOLD':'Tạm giữ',
-               'IN_PROGRESS':'Đang xử lý', 'SCHEDULED':'Đã lên lịch', 'OPEN':'Đang mở'}
-STEPS = ('Kiểm tra thiết kế', 'Xác nhận xưởng', 'Duyệt file in', 'Gửi xưởng', 'Tracking')
+PAYMENT = {'PAID':'Paid', 'PENDING':'Awaiting payment', 'AUTHORIZED':'Authorized',
+           'PARTIALLY_PAID':'Partially paid', 'REFUNDED':'Refunded',
+           'PARTIALLY_REFUNDED':'Partially refunded', 'VOIDED':'Voided',
+           'EXPIRED':'Expired'}
+FULFILLMENT = {'UNFULFILLED':'Unfulfilled', 'FULFILLED':'Fulfilled',
+               'PARTIALLY_FULFILLED':'Partially fulfilled', 'ON_HOLD':'On hold',
+               'IN_PROGRESS':'In progress', 'SCHEDULED':'Scheduled', 'OPEN':'Open'}
+STEPS = ('Check design', 'Confirm provider', 'Approve print file', 'Send to provider', 'Tracking')
 ACCEPTED = {'submitted','accepted','production','partial','shipped','delivered'}
 
 
@@ -72,38 +72,38 @@ def progress(order, work, inspections, parcels, test_mode, live_enabled):
     done += [sent, tracked]
     index, target, message = None, 'dispatch', ''
     if order.cancelled or tib == 'cancelled':
-        message = 'Đơn đã hủy. Xem lịch sử xử lý.'
+        message = 'This order was cancelled. View its history.'
         target = 'history'
     elif any(job.needs_attention or job.status in ('uncertain','attention','cancelled') for job in order.jobs):
-        message = 'Đối soát trạng thái với xưởng.'
+        message = 'Reconcile the order status with the provider.'
     elif any(job.status == 'creating' for job in order.jobs):
-        message = 'Đang chờ xưởng phản hồi lệnh gửi.'
+        message = 'Waiting for the provider to acknowledge dispatch.'
     elif sent:
         index, target = 4, 'order-tracking'
-        message = 'Xem hành trình vận chuyển.' if tracked else 'Đã gửi xưởng. Chờ mã vận đơn.'
+        message = 'View shipment tracking.' if tracked else 'Sent to the provider. Awaiting a tracking number.'
     elif tib in ('partial','partially_sent','partially_sending') or order.fulfillment == 'PARTIALLY_FULFILLED':
-        target, message = 'order-tracking', 'Đối soát các dòng đã gửi và trạng thái từ nguồn.'
+        target, message = 'order-tracking', 'Reconcile the dispatched items with the source status.'
     elif obs and obs.blocks_dispatch or order.fulfillment not in ('','UNFULFILLED'):
-        target, message = 'order-tracking', 'Đối soát trạng thái xử lý từ nguồn trước khi tiếp tục.'
+        target, message = 'order-tracking', 'Reconcile the source fulfillment status before continuing.'
     elif any(job.status != 'ready' for job in order.jobs):
-        message = 'Đối soát lệnh gửi đã ghi nhận tại từng xưởng.'
+        message = 'Reconcile the recorded dispatch with each provider.'
     elif not relevant or all(i.remaining <= 0 for i in relevant):
-        target, message = 'history', 'Xem lịch sử. Đơn không còn sản phẩm cần xử lý.'
+        target, message = 'history', 'View order history. No items remain to process.'
     else:
         for n, key in enumerate(('checked', 'mapped', 'approved')):
             first = next((i for i in relevant if not work[i.id][key]), None)
             if first:
                 index = n
                 target = ('item-', 'mapping-', 'review-')[n] + str(first.id)
-                message = ('Đối chiếu file in với tùy chỉnh của khách.' if work[first.id]['files']
-                           else 'Kiểm tra file in còn thiếu hoặc chưa ghép đúng vùng.') if n == 0 else (
-                           'Đối chiếu và xác nhận mapping xưởng.' if n == 1 else 'Duyệt file in cho sản phẩm đã kiểm tra.')
+                message = ('Compare the print file with the customer personalization.' if work[first.id]['files']
+                           else 'Check for missing files or files without a matching print area.') if n == 0 else (
+                           'Verify and confirm the provider mapping.' if n == 1 else 'Approve the print file for the reviewed item.')
                 break
         else:
             index = 3
             can_send = any(inspections[p]['ok'] and ((test_mode and p == 'dreamship') or live_enabled)
                            for p in inspections)
-            message = ('Xác nhận gửi đơn thử.' if test_mode else 'Xác nhận gửi đơn đến xưởng.') if can_send else 'Kiểm tra điều kiện gửi xưởng đang bị khóa.'
+            message = ('Confirm test order submission.' if test_mode else 'Confirm dispatch to the provider.') if can_send else 'Review the issues blocking dispatch.'
     return dict(steps=[dict(label=s, done=done[n], active=n==index and not done[n]) for n,s in enumerate(STEPS)],
                 message=message, target=target)
 
@@ -119,16 +119,16 @@ def contact(order):
         city = "O'Fallon"
     parts = [ship.get('name') or order.customer_name, ship.get('address1'), ship.get('address2'),
              ', '.join(filter(None,[city, ' '.join(filter(None,[region,postal]))])), country]
-    required = [(ship.get('address1'),'đường'),(city,'thành phố'),(country,'quốc gia')]
+    required = [(ship.get('address1'),'street address'),(city,'city'),(country,'country')]
     if usa:
-        required.extend([(region,'bang'),(postal,'ZIP')])
+        required.extend([(region,'state'),(postal,'ZIP')])
     missing = [label for value,label in required if not value]
     if missing:
-        validation = 'Cần bổ sung địa chỉ · ' + ', '.join(missing)
+        validation = 'Missing address fields · ' + ', '.join(missing)
     elif usa and not re.fullmatch(r'\d{5}(?:-\d{4})?',postal):
-        validation = 'Cần kiểm tra định dạng ZIP của Mỹ.'
+        validation = 'Check the US ZIP code format.'
     else:
-        validation = '✓ Đủ trường địa chỉ' + (' và đúng định dạng ZIP' if usa else '') + ' · Chưa xác minh khả năng giao hàng.'
+        validation = '✓ Address fields complete' + (' and ZIP code format valid' if usa else '') + ' · Deliverability unverified.'
     phone = display_phone(shipping_phone(ship),country)
     digits = re.sub(r'\D','',phone)
     email = order.customer_email or ''

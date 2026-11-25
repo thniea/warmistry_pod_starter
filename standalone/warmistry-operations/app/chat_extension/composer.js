@@ -94,15 +94,15 @@
     if (!editor) return;
     const box = document.createElement('div');
     box.setAttribute('role','status');
-    box.textContent = 'Warmistry chưa xác nhận đủ ảnh. Kiểm tra ảnh đã hiện, rồi thêm các file còn thiếu bằng nút +. ';
+    box.textContent = 'Warmistry could not confirm all attachments. Check which images are visible, then use the + button to add any missing files. ';
     for (const file of files) {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(file);
       link.download = file.name;
-      link.textContent = 'Tải ' + file.name;
+      link.textContent = 'Download ' + file.name;
       box.append(link, ' ');
     }
-    box.append('Sau khi thấy đủ ảnh, dùng “Sao chép yêu cầu” ở trang đơn rồi dán vào ChatGPT.');
+    box.append('When all images are visible, copy the prompt from the order page and paste it into ChatGPT.');
     (composer(editor) || editor).before(box);
   }
 

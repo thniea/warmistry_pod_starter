@@ -1,56 +1,71 @@
-{% extends 'base.html' %}{% block breadcrumb %}Đơn hàng{% endblock %}{% block title %}Đơn hàng · Warmistry{% endblock %}
+{% extends 'base.html' %}
+{% block breadcrumb %}Orders{% endblock %}{% block title %}Orders · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">WORKSPACE / ORDERS</div><h1>Quản lý đơn hàng</h1>
-<p>{% if status=='missing_mapping' %}Đơn còn dòng chờ duyệt chưa khớp mapping xưởng đã xác minh.{% elif status=='missing_files' %}Đơn còn dòng chờ duyệt chưa có file in gốc hoặc file thay thế.{% else %}Theo dõi đơn hàng, trạng thái Teeinblue và mã vận đơn.{% endif %}</p></div>
-<a class="btn outline" href="/integrations">⟳ Kết nối và đồng bộ</a></div>
-<section class="panel orders-board" aria-label="Danh sách đơn hàng">
+<div class="pageheading"><div><div class="overline">WORKSPACE / ORDERS</div><h1>Order management</h1>
+<p>{% if status=='missing_mapping' %}Orders with items awaiting a verified provider mapping.{% elif status=='missing_files' %}Orders with items awaiting an original or replacement print file.{% else %}Review order items, fulfillment status and tracking.{% endif %}</p></div>
+<a class="btn outline" href="/integrations">⟳ Connections and sync</a></div>
+<section class="panel orders-board" aria-label="Order list">
   <div class="toolbar orders-tools">
-    <nav class="tabs" aria-label="Nhóm đơn hàng">{% for key, label in tabs.items() %}
+    <nav class="tabs" aria-label="Order queues">{% for key,label in tabs.items() %}
       <a href="{{list_url(status=key)}}" {% if status==key %}class="selected" aria-current="page"{% endif %}>{{label}} <span class="tab-count">({{counts[key]}})</span></a>
     {% endfor %}</nav>
     <form class="order-filters" method="get" action="/orders">
       {% if status %}<input type="hidden" name="status" value="{{status}}">{% endif %}
-      <input type="search" name="q" value="{{q}}" placeholder="Tìm mã đơn, khách hàng…" aria-label="Tìm mã đơn, tên hoặc email khách hàng">
-      <select name="provider" aria-label="Lọc theo xưởng"><option value="">Tất cả xưởng</option>
+      <input type="search" name="q" value="{{q}}" placeholder="Order or customer…" aria-label="Search order number, customer name or email">
+      <select name="provider" aria-label="Filter by provider"><option value="">All providers</option>
         {% for key,label in providers.items() %}<option value="{{key}}" {% if key==provider %}selected{% endif %}>{{label}}</option>{% endfor %}</select>
-      <select name="stage" aria-label="Lọc theo trạng thái"><option value="">Tất cả trạng thái</option>
+      <select name="stage" aria-label="Filter by status"><option value="">All statuses</option>
         {% for key,label in stages.items() %}<option value="{{key}}" {% if key==stage %}selected{% endif %}>{{label}}</option>{% endfor %}</select>
-      <button class="btn small outline">Lọc</button>
-      {% if q or provider or stage %}<a href="{{list_url(q='', provider='', stage='')}}" class="quiet-link">Xóa lọc</a>{% endif %}
+      <button class="btn small outline">Filter</button>
+      {% if q or provider or stage %}<a href="{{list_url(q='', provider='', stage='')}}" class="quiet-link">Clear filters</a>{% endif %}
     </form>
   </div>
-  <div class="orders-scroll" tabindex="0" role="region" aria-label="Bảng đơn hàng">
+  <div class="orders-scroll" tabindex="0" role="region" aria-label="Order table">
     <table class="orders-table"><thead><tr>
-      <th scope="col">Đơn hàng</th><th scope="col" title="Xanh dưới 15 phút · Vàng 15–30 phút · Đỏ trên 30 phút">Thời gian chờ</th>
-      <th scope="col">Khách hàng</th><th scope="col">Ảnh</th><th scope="col">Sản phẩm</th>
-      <th scope="col">Xưởng sản xuất</th><th scope="col">Trạng thái</th><th scope="col" class="amount">Giá trị</th>
-    </tr></thead><tbody>{% for row in rows %}{% set o=row.order %}
-    <tr data-order-row><td><a class="row-link" data-order-link href="/orders/{{o.id}}" aria-haspopup="dialog">{{o.name}}</a>
-      {% if o.note|trim %}<span class="note-icon" title="Có ghi chú của khách" role="img" aria-label="Có ghi chú của khách">✎</span>{% endif %}
-      <small class="order-placed">{{row.placed or 'Chưa có ngày đặt'}}</small></td>
-      <td>{% if row.waiting and row.time %}<time class="wait-badge wait-{{row.time.color}}" data-wait-start="{{row.time.start}}" title="Đặt lúc {{row.time.placed}}">{{row.time.label}}</time>
-      {% elif row.waiting %}<small>Chưa có giờ đặt</small>{% else %}<span class="queue-ended" title="{{('Đặt lúc ' ~ row.time.placed) if row.time else ''}}">—</span>{% endif %}</td>
-      <td><strong {% if o.customer_email %}title="{{o.customer_email}}"{% endif %}>{{o.customer_name}}</strong></td>
-      <td><div class="order-thumb">{% if row.image %}<img src="{{row.image}}" alt="Ảnh sản phẩm {{o.items[0].title}}" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% else %}<span aria-label="Chưa có ảnh sản phẩm" title="Chưa có ảnh sản phẩm">—</span>{% endif %}</div></td>
-      <td>{{o.items[0].title if o.items else '—'}} {% if o.items|length>1 %}<span class="extra-items" title="Thêm {{o.items|length-1}} dòng sản phẩm">+{{o.items|length-1}}</span>{% endif %}</td>
-      <td>{% for name in row.providers %}<span class="provider-tag">{{name|upper if name else 'Chưa rõ xưởng'}}</span>{% endfor %}</td>
-      <td>{% include 'order_status.html' %}</td><td class="amount">{{o.amount}} {{o.currency}}</td>
-    </tr>{% else %}<tr><td class="emptyrow" colspan="8">Không có đơn phù hợp với bộ lọc.</td></tr>{% endfor %}
-    </tbody></table>
+      <th scope="col">Order</th><th scope="col" title="Green under 15 minutes · Yellow from 15 to 30 minutes · Red over 30 minutes">Wait time</th>
+      <th scope="col">Customer</th><th scope="col">Preview</th><th scope="col">Product</th>
+      <th scope="col" class="line-qty" title="Units ordered per line item">Qty</th><th scope="col">Size</th><th scope="col">Shape</th>
+      <th scope="col">Provider</th><th scope="col">Status</th><th scope="col" class="amount">Total</th>
+    </tr></thead>
+    {% for row in rows %}{% set o=row.order %}{% set span=row.lines|length or 1 %}
+    <tbody class="order-group">
+      {% for line in row.lines or [none] %}
+      <tr data-order-row>
+        {% if loop.first %}
+        <td rowspan="{{span}}"><a class="row-link" data-order-link href="/orders/{{o.id}}" aria-haspopup="dialog">{{o.name}}</a>
+          {% if o.note|trim %}<span class="note-icon" title="Customer note" role="img" aria-label="Customer note">✎</span>{% endif %}
+          {% if span>1 %}<span class="extra-items" title="{{span-1}} additional line items">+{{span-1}}</span>{% endif %}
+          <small class="order-placed">{{row.placed or 'Order date unavailable'}}</small></td>
+        <td rowspan="{{span}}">{% if row.waiting and row.time %}<time class="wait-badge wait-{{row.time.color}}" data-wait-start="{{row.time.start}}" title="Placed {{row.time.placed}}">{{row.time.label}}</time>
+          {% elif row.waiting %}<small>Order time unavailable</small>{% else %}<span class="queue-ended">—</span>{% endif %}</td>
+        <td rowspan="{{span}}"><strong {% if o.customer_email %}title="{{o.customer_email}}"{% endif %}>{{o.customer_name|customer_display_name}}</strong></td>
+        {% endif %}
+        <td><div class="order-thumb">{% if line and line.image %}<img src="{{line.image}}" alt="{{line.item.title}}" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% else %}<span aria-label="No product image">—</span>{% endif %}</div></td>
+        <td class="line-product">{{line.item.title if line else '—'}}</td>
+        <td class="line-qty">{{line.item.quantity if line else '—'}}</td>
+        <td class="line-size">{{line.size if line and line.size else '—'}}</td>
+        <td class="line-shape">{{line.shape if line and line.shape else '—'}}</td>
+        <td>{% if line and line.provider %}<span class="provider-tag">{{line.provider|upper}}</span>{% else %}<small>Unknown provider</small>{% endif %}</td>
+        {% if loop.first %}<td rowspan="{{span}}">{% include 'order_status.html' %}</td><td rowspan="{{span}}" class="amount">{{o.amount}} {{o.currency}}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% else %}<tbody><tr><td class="emptyrow" colspan="11">No orders match these filters.</td></tr></tbody>{% endfor %}
+    </table>
   </div>
-  <div class="tablefooter"><span>Hiển thị {{rows|length}} / {{count}} đơn</span><div>
-    {% if page>1 %}<a class="btn small outline" href="{{list_url(page=page-1)}}">← Trước</a>{% endif %}
-    <b>Trang {{page}}</b>{% if count>page*50 %}<a class="btn small outline" href="{{list_url(page=page+1)}}">Tiếp →</a>{% endif %}
+  <div class="tablefooter"><span>Showing {{rows|length}} of {{count}} orders</span><div>
+    {% if page>1 %}<a class="btn small outline" href="{{list_url(page=page-1)}}">← Previous</a>{% endif %}
+    <b>Page {{page}}</b>{% if count>page*50 %}<a class="btn small outline" href="{{list_url(page=page+1)}}">Next →</a>{% endif %}
   </div></div>
 </section>
 <dialog class="order-drawer" aria-labelledby="drawer-title">
-  <div class="drawer-grip" role="separator" tabindex="0" aria-label="Điều chỉnh độ rộng khung" aria-orientation="vertical" aria-valuemin="520" aria-valuemax="900" aria-valuenow="560" aria-controls="drawer-body" title="Kéo để đổi độ rộng hoặc dùng phím mũi tên"></div>
-  <header><div class="drawer-heading"><h2 id="drawer-title">Chi tiết đơn hàng</h2><span data-drawer-status></span>
-    <button type="button" class="icon-close" data-close-drawer aria-label="Đóng chi tiết đơn hàng" title="Đóng">✕</button></div>
+  <div class="drawer-grip" role="separator" tabindex="0" aria-label="Resize order panel" aria-orientation="vertical" aria-valuemin="520" aria-valuemax="900" aria-valuenow="560" aria-controls="drawer-body" title="Drag or use the arrow keys to resize"></div>
+  <header><div class="drawer-heading"><h2 id="drawer-title">Order details</h2><span data-drawer-status></span>
+    <button type="button" class="icon-close" data-close-drawer aria-label="Close order details" title="Close">✕</button></div>
     <div class="drawer-meta" data-drawer-meta></div>
   </header>
   <div class="drawer-body" id="drawer-body" data-drawer-body></div>
-  <footer><span role="status" data-copy-status></span><a class="btn outline small" data-full-order>Mở trang chi tiết →</a></footer>
+  <footer><span role="status" data-copy-status></span><a class="btn outline small" data-full-order>Open full order →</a></footer>
 </dialog>
 {% include 'artwork_lightbox.html' %}
 {% endblock %}

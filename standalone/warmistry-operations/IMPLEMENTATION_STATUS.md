@@ -1,40 +1,40 @@
-# Warmistry Operations — handoff / bàn giao
+# Warmistry Operations handoff
 
-**Ngày:** 21/11/2026  |  **Trạng thái:** Mã nguồn hoàn thành ở mức bản thử nghiệm kỹ thuật, CHƯA LIVE.
+As of November 21, 2026, the code was ready for technical testing. Live production had not started.
 
-## Đã triển khai vào mã nguồn
+## Implemented at handoff
 
-1. Website độc lập: FastAPI, giao diện Jinja/CSS, đăng nhập Admin/Staff, session bảo vệ.
-2. Lưu order/customer, thuộc tính khách tùy chỉnh và liên kết file in Shopify + Teeinblue.
-3. SKU mapping hoặc nhân viên chọn Printify/Printway/Dreamship; không đoán xưởng từ tên hàng.
-4. Duyệt từng file thiết kế, nhập SEND, xác nhận trước khi tạo order nhà cung cấp.
-5. Một job cho từng đơn và từng xưởng; gửi một lần với mã tham chiếu; nhận trạng thái/shipments/tracking từ API, đối soát job kết quả không rõ.
-6. Cron đồng bộ mỗi 5 phút (cấu hình Render), webhook Shopify và Dreamship; không tự gửi lệnh sản xuất ở tác vụ cron.
-7. File Docker, Render Blueprint và GitHub Actions; CI tự kiểm thử khi push.
+1. A standalone FastAPI site with a Jinja/CSS interface, administrator and staff sign-in, and protected sessions.
+2. Storage for orders, customers, personalization properties and Shopify and Teeinblue print file links.
+3. SKU mapping and manual provider selection for Printify, Printway and Dreamship. Staff verified the provider for each product.
+4. Review of each design file, entry of the `SEND` confirmation and a final check before creating a provider order.
+5. One job per order and provider with a reference for a single submission. API responses supply status, shipments and tracking. Jobs with uncertain outcomes require reconciliation.
+6. Render cron sync every five minutes and Shopify and Dreamship webhooks. Cron performs sync only.
+7. Docker, a Render Blueprint and GitHub Actions tests on push.
 
-## Đã xác minh
+## Verification at handoff
 
-- 15/15 bài kiểm thử mô phỏng thành công, bao gồm CSRF/HMAC, QA, tạo payload Printify/Dreamship, chặn gửi trùng, URL thiết kế nhiều mặt và đối soát mã đơn thật.
-- Chưa thử bằng API credentials hay order của cửa hàng thật.
-- Printway V3 cần xác nhận endpoints chính xác từ vendor.
+- All 15 simulated tests passed, covering CSRF and HMAC, artwork approval, Printify and Dreamship payloads, duplicate prevention, multi-sided artwork URLs and provider order ID reconciliation.
+- No tests had used live store credentials or orders.
+- Printway V3 endpoints still needed confirmation from the provider.
 
-## Bắt buộc người chủ tài khoản cấp quyền / xác nhận
+## Account owner actions identified at handoff
 
-- Đưa mã nguồn vào nhánh độc lập của repository GitHub riêng tư và duyệt merge theo quy trình của cửa hàng.
-- Kết nối Render với GitHub và phê duyệt nếu nền tảng yêu cầu tạo dịch vụ trả phí; cập nhật secrets và HTTPS `PUBLIC_URL` trên hosting.
-- Điền Shopify store domain, Client ID, Client Secret, webhook signing secret, quyền `read_orders`/`read_customers`.
-- Cung cấp Teeinblue Seller API key / xác nhận định dạng dữ liệu order và trường xưởng gán theo Product Base.
-- Cấp Printify token + Shop ID; Printway token + docs V3; Dreamship API key + signing secret.
-- Kiểm tra Teeinblue còn tự đẩy đơn không; tắt đường gửi trùng trước khi cho phép bất kỳ lệnh sản xuất thật nào.
-- Duyệt bản in mẫu, chi phí gửi thử và quyết định lúc nào tắt `PROVIDER_TEST_MODE`.
+- Place the code on a separate branch of the private GitHub repository and approve the merge according to store procedures.
+- Connect Render to GitHub and approve any paid services required by the platform. Configure secrets and the HTTPS `PUBLIC_URL` on the host.
+- Configure the Shopify store domain, client ID, client secret, webhook signing secret, and `read_orders` and `read_customers` access.
+- Supply the Teeinblue Seller API key and confirm the order data format and the field for the provider assigned to the Product Base.
+- Supply the Printify token and Shop ID, the Printway token and V3 documentation, and the Dreamship API key and signing secret.
+- Check whether Teeinblue dispatches automatically and disable duplicate dispatch paths before authorizing live production.
+- Approve the sample print and test costs and decide when to turn off `PROVIDER_TEST_MODE`.
 
-## Giả định/Quyết định
+## Assumptions and decisions at handoff
 
-- Một store Shopify và một database riêng.
-- Nhân viên có quyền QA/gửi đơn, chỉ Admin tạo nhân viên, sửa SKU mapping và đối soát lệnh uncertain.
-- Tracking đồng bộ từ nhà cung cấp về dashboard, không tự ghi fulfillment Shopify.
-- Printway đường dẫn API chưa biết thì chặn gửi; không thử nghiệm API viết lên order thật.
-- Các file ảnh thiết kế là URL HTTPS, không tải xuống database hoặc GitHub.
-- Không có thông tin khách hàng thật trong repository, test dùng fixture.
+- One Shopify store and one dedicated database.
+- Staff can review and dispatch orders. Administrators manage staff, modify SKU mappings and reconcile submissions with uncertain outcomes.
+- Provider tracking syncs to the dashboard. Writing fulfillment information back to Shopify was outside the implemented scope.
+- Missing Printway API paths block dispatch. Write endpoints are tested without using real orders.
+- Artwork files are stored as HTTPS links. The original implementation did not download the files to the database or GitHub.
+- Tests use fixtures. The repository contains no real customer information.
 
-Mã nguồn: `app/` | test: `tests/` | cấu hình deploy: `render.yaml` | CI: `.github/workflows/ci.yml`.
+The application is in `app/`, tests in `tests/`, deployment configuration in `render.yaml` and CI configuration in `.github/workflows/ci.yml`.
