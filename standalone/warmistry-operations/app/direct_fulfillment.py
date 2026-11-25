@@ -47,6 +47,9 @@ def check(order:Order, provider:str, db):
         row={'sku':item.sku,'item_id':item.id,'artwork_keys':[],'reviewed':item.reviewed}
         hint=(item.provider_hint or '').strip().lower()
         route=source_for(get_routes(db),item.sku)
+        from .ai_artwork import selected_are_current
+        if not selected_are_current(db, item, route):
+            errors.append('Bản AI đã chọn khác dữ liệu nguồn. Hãy tạo lại hoặc chọn bản Teeinblue.')
         if route and (route.get('changed') or route['provider']!=provider):
             errors.append('SKU '+item.sku+': Product Base Teeinblue khác mapping, cần đối soát.')
         if (hint and hint!=provider) or (observed.get(item.id) and observed[item.id]!=provider):

@@ -1,0 +1,203 @@
+"""Per-line, per-face AI drafts. Only a separate staff choice changes dispatch artwork."""
+import hashlib
+import os
+import re
+import uuid
+from datetime import timedelta, timezone
+
+from sqlalchemy import select
+
+from . import ai_image
+from .artwork_download import download_key
+from .artwork_gallery import design_cards, edit_lock
+from .artwork_storage import DB_PREFIX, delete_artwork
+from .db import SessionLocal
+from .ingestion import customer_fields, j, obj, observed_fields, review_form_signature
+from .models import Activity, AiArtwork, ArtworkFile, ArtworkOverride, DirectSku, Item, Order, utcnow
+from .source_routing import get_routes, source_for
+
+DesignError = ai_image.DesignError
+JOB_TTL = timedelta(minutes=15)
+
+
+def api_key():
+    return os.getenv('OPENAI_API_KEY', '').strip()
+
+
+def inputs(item):
+    photos, text = {}, []
+    fields = customer_fields(obj(item.properties_json, []))
+    for field in fields + observed_fields(item):
+        name, value = field['key'], field['value']
+        if re.search(r'preview|mockup|design link|e-?mail|shipping|address|phone|tracking', name, re.I):
+            continue
+        if re.search(r'upload|photo|image|picture|hình|ảnh', name, re.I):
+            if key := download_key(value):
+                photos[key] = (name, value)
+                continue
+        if '://' in value or value.startswith(('{', '[')):
+            continue
+        pair = f'{name}: {value}'
+        if pair not in text:
+            text.append(pair)
+    return photos, '\n'.join(text)
+
+
+def context(item, route, card):
+    if (not route or not card or not card['area'] or route.get('changed') or
+            route.get('provider') not in ('dreamship', 'printway') or
+            (item.provider and item.provider != route['provider'])):
+        raise DesignError('Cần xác minh biến thể, mặt in và xưởng từ Product Base.')
+    candidates = [s for s in route.get('print_areas', []) if len(s) >= 6 and s == card['spec']]
+    from .providers import artwork_area
+    if len([s for s in route.get('print_areas', []) if len(s)>=6 and artwork_area(s[1]) == card['area']]) != 1 or len(candidates) != 1:
+        raise DesignError('Thiếu thông số duy nhất cho mặt in của biến thể này.')
+    if len(card['originals']) != 1 or not download_key(card['originals'][0]['url']):
+        raise DesignError('Cần một file Teeinblue gốc đã ghép đúng mặt in và đọc được từ nguồn.')
+    size = ai_image.dimensions(card['spec'])
+    photos, lettering = inputs(item)
+    layout = card['originals'][0]['url']
+    snapshot = hashlib.sha256(j([item.id, item.sku, item.variant, item.title, route['spec'],
+                                card['area'], layout, photos, lettering]).encode()).hexdigest()
+    return dict(snapshot=snapshot, size=size, layout=layout, photos=photos, lettering=lettering,
+                brief={'product':item.title, 'variant':item.variant, 'product_base':route['base'],
+                       'face':card['raw_key'], 'area_name':card['spec'][2]})
+
+
+def active(job):
+    return job.status == 'pending' and job.created_at.replace(tzinfo=timezone.utc) > utcnow() - JOB_TTL
+
+
+def gallery(db, order, routes, galleries):
+    jobs = db.scalars(select(AiArtwork).join(Item).where(Item.order_id == order.id)
+                      .order_by(AiArtwork.created_at.desc(), AiArtwork.id.desc())).all()
+    views = {}
+    for item in order.items:
+        for card in galleries[item.id]:
+            area = card['area']
+            if not area:
+                continue
+            matches = [row for row in jobs if row.item_id == item.id and row.area == area]
+            latest = next(iter(matches), None)
+            ready = next((r for r in matches if r.status == 'ready'), None)
+            info, reason = None, ''
+            try:
+                info = context(item, routes.get(item.sku), card)
+            except DesignError as exc:
+                reason = str(exc)
+            views[item.id, area] = dict(info=info, reason=reason, latest=latest, ready=ready,
+                pending=bool(latest and active(latest)), token=uuid.uuid4().hex,
+                current=bool(ready and info and ready.source_hash == info['snapshot']),
+                selected=bool(ready and card['replacement'] and card['replacement'].object_key == ready.file_key))
+    return views
+
+
+def bound_face(db, order_id, item_id, area):
+    order = db.get(Order, order_id, with_for_update=True)
+    item = db.get(Item, item_id)
+    if not order or not item or item.order_id != order_id:
+        from fastapi import HTTPException
+        raise HTTPException(404)
+    if locked := edit_lock(item, order):
+        raise DesignError(locked)
+    route = source_for(get_routes(db), item.sku)
+    cards = design_cards(item, route, db.get(DirectSku, item.sku))
+    card = next((c for c in cards if c['area'] == area and c['can_upload']), None)
+    return item, context(item, route, card)
+
+
+def start(db, tasks, order_id, item_id, area, token, source_hash, actor, picked, uploaded, lettering,
+          no_text, mask, full_canvas, consent):
+    item, ctx = bound_face(db, order_id, item_id, area)
+    if not api_key():
+        raise DesignError('Quản trị viên cần cấu hình OPENAI_API_KEY trên Render.')
+    if not re.fullmatch(r'[a-f0-9]{32}', token) or ctx['snapshot'] != source_hash:
+        raise DesignError('Dữ liệu đã thay đổi. Hãy tải lại đơn.')
+    if db.scalar(select(AiArtwork.id).where(AiArtwork.request_key == token)):
+        return
+    previous = db.scalars(select(AiArtwork).where(AiArtwork.item_id == item.id,
+        AiArtwork.area == area).order_by(AiArtwork.created_at.desc()).limit(1)).first()
+    if previous and active(previous):
+        raise DesignError('Đang tạo bản AI cho mặt này.')
+    if consent != 'yes' or len(lettering) > 4000 or (bool(lettering.strip()) == (no_text == 'yes')):
+        raise DesignError('Hãy xác nhận nội dung in hoặc chọn mặt không có chữ, rồi xác nhận tạo bản AI.')
+    if len(set(picked)) != len(picked) or any(k not in ctx['photos'] for k in picked):
+        raise DesignError('Ảnh đã chọn không thuộc dòng đơn này.')
+    photos = [ctx['photos'][k][1] for k in picked] + uploaded
+    if not 1 <= len(photos) <= 4:
+        raise DesignError('Chọn từ 1 đến 4 ảnh gốc của khách cho mặt in này.')
+    for data in uploaded:
+        ai_image.raster(data)
+    if bool(mask) == (full_canvas == 'yes'):
+        raise DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
+    if mask:
+        ai_image.mask_alpha(mask, ctx['size'][:2])
+    draft_id = uuid.uuid4().hex
+    db.add(AiArtwork(id=draft_id, request_key=token, item_id=item.id, area=area, source_hash=source_hash, created_by=actor,
+                     width=ctx['size'][0], height=ctx['size'][1], dpi=ctx['size'][2],
+                     geometry='mask' if mask else 'canvas', status='pending'))
+    db.commit()
+    tasks.add_task(finish, draft_id, {**ctx['brief'], 'customer_fields_and_exact_text':lettering.strip()},
+                   photos, ctx['layout'], mask, ctx['size'])
+
+
+def finish(token, brief, photos, layout, mask, size):
+    # The draft is the only writable record here. Never retry a billed call automatically.
+    try:
+        content = ai_image.generate(api_key(), brief, photos, layout, mask, size)
+        error = ''
+    except DesignError as exc:
+        content, error = None, str(exc)
+    except Exception:
+        content, error = None, 'Tạo ảnh bị gián đoạn. Kiểm tra lịch sử API trước khi thử lại.'
+    with SessionLocal.begin() as db:
+        row = db.get(AiArtwork, token)
+        if row and row.status == 'pending':
+            row.status = 'failed' if error else 'ready'
+            row.message = error
+            row.content = content
+            if content:
+                row.sha256 = hashlib.sha256(content).hexdigest()
+
+
+def choose(db, order_id, item_id, area, token, version, actor):
+    item, ctx = bound_face(db, order_id, item_id, area)
+    draft = db.get(AiArtwork, token)
+    if (not draft or draft.item_id != item.id or draft.area != area or draft.status != 'ready'
+            or draft.source_hash != ctx['snapshot'] or version != review_form_signature(item)):
+        raise DesignError('Bản AI hoặc đơn đã thay đổi. Hãy đối chiếu phiên bản hiện tại.')
+    row = next((a for a in item.artwork_overrides if a.area == area), None)
+    if row and row.object_key == draft.file_key:
+        return
+    old = row.object_key if row else None
+    row = row or ArtworkOverride(item_id=item.id, area=area)
+    row.object_key, row.sha256, row.mime = draft.file_key, draft.sha256, 'image/png'
+    row.filename, row.created_by, row.size_bytes = f'AI · {area}.png', actor, len(draft.content)
+    db.add_all([row, ArtworkFile(object_key=draft.file_key, content=draft.content)])
+    item.reviewed, item.review_signature, item.reviewed_by = False, '', None
+    db.add(Activity(order_id=order_id, actor=str(actor), event='ai_artwork_selected',
+                    detail=f'Dòng {item.id} · {area} · {draft.id[:12]}'))
+    if old and old.startswith(DB_PREFIX):
+        delete_artwork(old, db)
+    db.commit()
+    if old and not old.startswith(DB_PREFIX):
+        try:
+            delete_artwork(old, db)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning('Old artwork cleanup deferred for item %s', item.id)
+
+
+def selected_are_current(db, item, route):
+    for row in item.artwork_overrides:
+        match = re.fullmatch(r'database/([0-9a-f]{32})\.png', row.object_key)
+        if not match or not (draft := db.get(AiArtwork, match[1])):
+            continue
+        cards = design_cards(item, route, db.get(DirectSku, item.sku))
+        card = next((c for c in cards if c['area'] == row.area), None)
+        try:
+            if draft.item_id != item.id or draft.area != row.area or draft.source_hash != context(item, route, card)['snapshot']:
+                return False
+        except DesignError:
+            return False
+    return True

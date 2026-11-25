@@ -59,6 +59,7 @@
       </details>
     </div>
   </div>
+  {% include 'ai_artwork.html' %}
   <details class="work-mapping" id="mapping-{{item.id}}"><summary>Xưởng và mapping <span>{{'Đã xác nhận' if state.mapped else 'Cần đối chiếu'}}</span></summary>
     {% if state.locked %}<p>{{state.locked}}</p><p>{{item.provider|capitalize}} · Variant {{item.variant_id or 'chưa có'}}</p>
     {% else %}{% include 'order_mapping.html' %}{% endif %}
