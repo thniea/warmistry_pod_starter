@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Warmistry · Bản nháp ChatGPT",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Chuẩn bị yêu cầu và ảnh của mặt in đã chọn trong một cuộc trò chuyện mới.",
   "permissions": [
     "storage"

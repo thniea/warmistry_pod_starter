@@ -357,3 +357,31 @@ document.addEventListener('click', async (event) => {
     status.textContent = 'Nội dung đã được chọn. Nhấn Ctrl+C hoặc ⌘C để sao chép.';
   }
 });
+
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-chat-copy-image]');
+  if (!button) return;
+  const panel = button.closest('.chat-handoff');
+  const layout = panel.querySelector('[data-chat-layout]');
+  const status = panel.querySelector('[data-chat-status]');
+  button.disabled = true;
+  try {
+    if (!window.ClipboardItem || !navigator.clipboard?.write) throw Error();
+    const image = fetch(layout.href, {credentials:'same-origin', redirect:'error', cache:'no-store'})
+      .then(async response => {
+        if (!response.ok) throw Error();
+        const blob = await response.blob();
+        if (blob.type !== 'image/png' || !blob.size) throw Error();
+        return blob;
+      });
+    await navigator.clipboard.write([new ClipboardItem({'image/png':image})]);
+    status.textContent = 'Đã sao chép ảnh mẫu. Bấm vào khung ChatGPT rồi nhấn Ctrl+V hoặc ⌘V. Chờ ảnh hiện trước khi gửi.';
+  } catch {
+    layout.closest('details').open = true;
+    layout.focus();
+    status.textContent = 'Chưa sao chép được ảnh. Bấm Tải mẫu Teeinblue rồi kéo file PNG vào khung ChatGPT.';
+  } finally {
+    button.disabled = false;
+  }
+});
