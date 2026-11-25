@@ -7,7 +7,7 @@ from datetime import timedelta, timezone
 
 from sqlalchemy import select
 
-from . import ai_image
+from . import ai_image, photo_expansion
 from .artwork_download import download_key
 from .artwork_gallery import design_cards, edit_lock
 from .artwork_storage import DB_PREFIX, delete_artwork
@@ -72,7 +72,11 @@ def context(item, route, card):
     layout = card['originals'][0]['url']
     snapshot = hashlib.sha256(j([item.id, item.sku, item.variant, item.title, route['spec'],
                                 card['area'], layout, photos, lettering, face]).encode()).hexdigest()
-    return dict(snapshot=snapshot, size=size, layout=layout, photos=photos, lettering=lettering,
+    guide_key = ''
+    if photo_expansion.applicable(item, route, card['area'], size, face):
+        guide_key = photo_expansion.GUIDE_KEY
+        snapshot = hashlib.sha256((snapshot + guide_key).encode()).hexdigest()
+    return dict(snapshot=snapshot, guide_key=guide_key, size=size, layout=layout, photos=photos, lettering=lettering,
                 brief={'product':item.title, 'variant':item.variant, 'product_base':route['base'],
                        'face':card['raw_key'], 'area_name':card['spec'][2]})
 

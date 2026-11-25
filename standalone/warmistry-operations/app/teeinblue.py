@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 import httpx
 from sqlalchemy import String, cast, select
+from .teeinblue_personalization import face_uuid, sources
 from .config import settings
 from .db import SessionLocal
 from .ingestion import j, obj, safe_http_url, customization_uuid, customer_fields
@@ -244,14 +245,10 @@ def _face_sources(remote, previous):
             old = {}
         face = {**old, 'revision': revision or old.get('revision',''),
                 'customization_id': stamp or old.get('customization_id','')}
-        if isinstance(raw.get('customer_uploads'), list):
-            urls = [safe_http_url(entry.get('original_url')) for entry in raw['customer_uploads'] if isinstance(entry,dict)]
-            face['photos'] = list(dict.fromkeys(url for url in urls if url))[:32]
-        custom = raw.get('customization')
-        if isinstance(custom,dict):
-            # Only labeled customer options. Never send an entire customization document.
-            values = custom.get('properties',custom.get('options',[]))
-            face['fields'] = customer_fields(values)
+        fresh = sources(raw)
+        if isinstance(raw.get('customization'), dict) and ('data' in raw['customization'] or '1306775' in raw['customization']):
+            face.pop('photo_template', None)
+        face.update(fresh)
         if any(face.values()):
             result[area] = face
         else:
@@ -259,23 +256,72 @@ def _face_sources(remote, previous):
     return {key:value for key,value in result.items() if key in mapped}
 
 
+def _read_face_details(document, order, headers, get):
+    from .providers import artwork_area
+    if not _verified_document(document, order):
+        return
+    cache = {}
+    for remote, item in _matched_lines(order, document):
+        if item is None:
+            continue
+        areas = [a for a in remote.get('print_areas') or [] if isinstance(a, dict)]
+        local_ids = _customization_ids(obj(item.properties_json, []))
+        for area in areas:
+            ids = face_uuid(area)
+            candidates = ids | local_ids
+            if len(candidates) != 1:
+                continue
+            uid = next(iter(candidates))
+            if uid not in cache:
+                url = httpx.URL('https://api.teeinblue.com/openapi/v1/customizations/' + uid,
+                                params={'include_data':'1','include_designs':'1'})
+                response = get(url, headers=headers, timeout=15, follow_redirects=False)
+                if response.status_code in (403, 404):
+                    cache[uid] = {}
+                else:
+                    response.raise_for_status()
+                    detail = response.json()
+                    if isinstance(detail, dict) and not detail.get('uuid'):
+                        detail = detail.get('data')
+                    cache[uid] = detail if isinstance(detail, dict) and customization_uuid(detail.get('uuid')) == uid else {}
+            detail = cache[uid]
+            if not detail:
+                continue
+            designs = [d for d in detail.get('designs') or [] if isinstance(d, dict)]
+            matches = [d for d in designs if artwork_area(d.get('key')) == artwork_area(area.get('key'))
+                       and area.get('url') and d.get('url') == area['url']]
+            if len(matches) != 1 or len(designs) != 1:
+                # Multi-face customizations must keep their own per-area uploads and options.
+                continue
+            if detail.get('data'):
+                existing = area.get('customization')
+                area['customization'] = {**(existing if isinstance(existing, dict) else {}), 'data':detail['data']}
+            if detail.get('customer_uploads') and not area.get('customer_uploads'):
+                area['customer_uploads'] = detail['customer_uploads']
+
+
 def refresh_customization(order_id):
     with SessionLocal() as db:
-        order = db.get(Order,order_id)
+        order = db.get(Order, order_id)
         if not order or not (number := _order_number(order)):
             raise TeeinblueSellerError('Thiếu mã đơn Shopify để đọc cá nhân hóa.')
-    if not settings.teeinblue_api_key or not settings.teeinblue_order_url_template:
-        raise TeeinblueSellerError('Chưa cấu hình kết nối Teeinblue Seller API.')
-    url = httpx.URL(_url(number)).copy_set_param('include_customization','true')
-    try:
-        response = httpx.get(url,headers={'Authorization':'Bearer '+settings.teeinblue_api_key},
-                             timeout=25,follow_redirects=False)
-        response.raise_for_status()
-        result = merge_order(response.json(),order_id,fulfillment_only=True)
-    except (httpx.HTTPError, ValueError) as exc:
-        raise TeeinblueSellerError('Chưa đọc được bản cá nhân hóa từ Teeinblue.') from exc
+        if not settings.teeinblue_api_key or not settings.teeinblue_order_url_template:
+            raise TeeinblueSellerError('Chưa cấu hình kết nối Teeinblue Seller API.')
+        headers = {'Authorization':'Bearer ' + settings.teeinblue_api_key, 'Accept':'application/json'}
+        url = httpx.URL(_url(number)).copy_set_param('include_customization','1')
+        try:
+            response = httpx.get(url, headers=headers, timeout=25, follow_redirects=False)
+            response.raise_for_status()
+            document = _document(response.json())
+            _read_face_details(document, order, headers, httpx.get)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise TeeinblueSellerError('Chưa đọc được bản cá nhân hóa từ Teeinblue. Kiểm tra quyền đọc hoặc thử lại.') from exc
+        faces = [face for remote,item in _matched_lines(order,document) if item
+                 for face in _face_sources(remote, {}).values()]
+    result = merge_order(document, order_id, fulfillment_only=True)
     if result['status'] != 'merged' or not result.get('items'):
         raise TeeinblueSellerError('Chưa ghép được dữ liệu cá nhân hóa với dòng sản phẩm của đơn.')
+    return sum(len(f.get('photos', [])) for f in faces), sum(len(f.get('fields', [])) for f in faces)
 
 
 def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
@@ -689,8 +735,8 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
                 continue
             try:
                 detail_url = _url(number)
-                if not initial_backfill and os.getenv('OPENAI_API_KEY', '').strip():
-                    detail_url = str(httpx.URL(detail_url).copy_set_param('include_customization','true'))
+                if not initial_backfill:
+                    detail_url = str(httpx.URL(detail_url).copy_set_param('include_customization','1'))
                 response=http.get(detail_url,
                     headers={'Authorization':'Bearer '+settings.teeinblue_api_key,
                              'Accept':'application/json'})

@@ -235,8 +235,10 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
 def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)):
     from .teeinblue import refresh_customization, TeeinblueSellerError
     try:
-        refresh_customization(order_id)
-        notice = 'Đã đọc cá nhân hóa từ Teeinblue. Kiểm tra ảnh và nội dung của từng mặt.'
+        photos, fields = refresh_customization(order_id)
+        notice = f'Đã đọc cá nhân hóa từ Teeinblue · {photos} ảnh gốc · {fields} trường tùy chỉnh.'
+        if not photos and not fields:
+            notice += ' API chưa trả về ảnh hoặc nội dung ghép được với mặt in.'
     except TeeinblueSellerError as exc:
         notice = str(exc)
     return redirect(f'/orders/{order_id}', notice)
@@ -262,14 +264,20 @@ def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str,
         _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
         if ctx['snapshot'] != version:
             raise HTTPException(409, 'Nguồn thiết kế đã thay đổi. Tải lại đơn.')
-        url = ctx['layout'] if key == 'layout' else ctx['photos'].get(key, ('',''))[1]
+        guide = bool(ctx['guide_key'] and key == ctx['guide_key'])
+        url = ctx['layout'] if key == 'layout' or guide else ctx['photos'].get(key, ('',''))[1]
         if not url:
             raise HTTPException(404)
         db.rollback()  # Release the order lock before reading from its CDN.
-        data = ai_image.reference(ai_image.fetch_reference(url))
+        source = ai_image.fetch_reference(url)
+        if guide:
+            from .photo_expansion import guide as photo_guide
+            data = photo_guide(source)
+        else:
+            data = ai_image.reference(source)
     except ai_image.DesignError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return Response(data, media_type='image/png')
+    return Response(data, media_type='image/png', headers={'Cache-Control':'private, no-store'})
 
 
 @app.post('/orders/{order_id}/items/{item_id}/chat-import')
@@ -289,14 +297,30 @@ def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str
                 raise HTTPException(409)
             return redirect(f'/orders/{order_id}', 'Yêu cầu này đã được ghi nhận.')
         has_mask = bool(template and template.filename)
-        if has_mask == (full_canvas == 'yes'):
-            raise ai_image.DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
         size = ctx['size']
-        alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1), size[:2]) if has_mask else None
-        data = ai_image.print_png(result.file.read(ai_image.MAX_BYTES+1), size, alpha)
+        upload = result.file.read(ai_image.MAX_BYTES+1)
+        if ctx['guide_key']:
+            from .photo_expansion import compose
+            db.rollback()
+            data = compose(upload, ai_image.fetch_reference(ctx['layout']))
+            item, current = ai_artwork.bound_face(db, order_id, item_id, area)
+            if current['snapshot'] != version:
+                raise ai_image.DesignError('Nguồn đã thay đổi trong lúc chuẩn bị ảnh. Mở lại mặt in.')
+            existing = db.scalar(select(AiArtwork).where(AiArtwork.request_key==token))
+            if existing:
+                if existing.item_id != item_id or existing.area != area or existing.source_hash != version:
+                    raise HTTPException(409)
+                return redirect(f'/orders/{order_id}', 'Yêu cầu này đã được ghi nhận.')
+            geometry = 'photo-layer'
+        else:
+            if has_mask == (full_canvas == 'yes'):
+                raise ai_image.DesignError('Chọn khuôn PNG hoặc xác nhận xưởng dùng toàn bộ canvas.')
+            alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1), size[:2]) if has_mask else None
+            data = ai_image.print_png(upload, size, alpha)
+            geometry = 'mask' if has_mask else 'canvas'
         db.add(AiArtwork(id=uuid.uuid4().hex, request_key=token, item_id=item.id, area=area, created_by=u.id,
                          source_hash=version, status='ready', width=size[0], height=size[1], dpi=size[2],
-                         geometry='mask' if has_mask else 'canvas', content=data, sha256=hashlib.sha256(data).hexdigest()))
+                         geometry=geometry, content=data, sha256=hashlib.sha256(data).hexdigest()))
         db.commit()
         notice = 'Đã lưu bản nháp từ ChatGPT. So sánh với Teeinblue trước khi chọn.'
     except ai_image.DesignError as exc:

@@ -1,10 +1,14 @@
 <div class="chat-handoff ai-inputs">
-  <h4>Chuẩn bị ảnh trong ChatGPT</h4>
+  <h4>{{'Mở rộng nền theo khuôn ảnh trái tim' if view.info.guide_key else 'Chuẩn bị ảnh trong ChatGPT'}}</h4>
+  {% if view.info.guide_key %}<p>Vùng hồng trên mẫu đánh dấu phần ảnh cần bổ sung. Khi nhập bản nháp, Warmistry giữ lại ảnh cặp đôi, chữ và họa tiết gốc ở những vị trí đã in.</p>{% endif %}
+  {% if view.info.photos %}<small>Đã lấy {{view.info.photos|length}} ảnh gốc của khách từ dữ liệu cá nhân hóa.</small>{% endif %}
+  {% if view.info.guide_key and view.info.lettering %}<p style="white-space:pre-line">{{view.info.lettering}}</p>{% endif %}
   <details><summary>Nội dung và ảnh sẽ chuyển sang ChatGPT</summary>
     <label>Yêu cầu tạo ảnh<textarea data-chat-prompt rows="9" maxlength="14000">Tạo một file thiết kế {{card.label|lower}} để in cho sản phẩm {{item.title}}.
 Biến thể {{item.variant}} · Product Base {{view.info.brief.product_base}} · Vùng in {{view.info.brief.face}} ({{view.info.brief.area_name}}).
 Khổ in {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI. Xuất PNG. Giữ nền trong suốt ở vùng không in.
-Dùng file “teeinblue” làm mẫu bố cục, kiểu chữ và màu. Nếu có ảnh “customer”, dùng ảnh đó để đối chiếu khuôn mặt, biểu cảm và các đặc điểm nhận diện. Nếu chỉ có mẫu Teeinblue, chỉnh từ chi tiết còn nhìn thấy trên mẫu. Nếu ảnh mờ hoặc bị cắt đến mức thiếu chi tiết nhận diện, hãy yêu cầu ảnh gốc trước khi vẽ lại phần đó. Giữ chữ dễ đọc. Nếu có ảnh “print-mask”, giữ nội dung trong vùng đục của khuôn.
+{% if view.info.guide_key %}File “teeinblue” đánh dấu màu hồng trong vùng ảnh của template HEART GLASS. Chỉ mở rộng nền hai bên theo ánh sáng, màu sắc và phối cảnh của ảnh khách. Lấp kín vùng đánh dấu và phủ dư nhẹ qua mép để Warmistry cắt đúng khuôn. Giữ nguyên vị trí, tỷ lệ và nét mặt của nhân vật. Không thêm người, không nhân đôi đồ vật và không vẽ lại chữ. Xuất một canvas đúng bố cục mẫu. Warmistry sẽ lấy phần nền mới và ghép với file in gốc.
+{% else %}Dùng file “teeinblue” làm mẫu bố cục, kiểu chữ và màu. Nếu có ảnh “customer”, dùng ảnh đó để đối chiếu khuôn mặt, biểu cảm và các đặc điểm nhận diện. Nếu chỉ có mẫu Teeinblue, chỉnh từ chi tiết còn nhìn thấy trên mẫu. Nếu ảnh mờ hoặc bị cắt đến mức thiếu chi tiết nhận diện, hãy yêu cầu ảnh gốc trước khi vẽ lại phần đó. Giữ chữ dễ đọc. Nếu có ảnh “print-mask”, giữ nội dung trong vùng đục của khuôn.{% endif %}
 Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu):
 {{view.info.lettering or 'Chưa có văn bản đồng bộ. Giữ nguyên chữ nhìn thấy trên mẫu. Hỏi lại nếu chữ không đọc rõ.'}}</textarea></label>
     {% set asset_url=endpoint ~ '/chat-reference/' ~ card.area ~ '/' %}
@@ -13,8 +17,8 @@ Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu)
     <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Tải ảnh khách {{loop.index}}</a>
     {% endfor %}
     <label>Ảnh gốc của khách (tùy chọn)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
-    <label>Khuôn in của xưởng, nếu có<input data-chat-mask type="file" accept="image/png"></label>
-    <a data-chat-layout href="{{asset_url}}layout?version={{view.info.snapshot}}" download="teeinblue-{{card.area}}.png">Tải mẫu Teeinblue · {{card.label}}</a>
+    <label {% if view.info.guide_key %}hidden{% endif %}>Khuôn in của xưởng, nếu có<input data-chat-mask type="file" accept="image/png"></label>
+    <a data-chat-layout href="{{asset_url}}{{view.info.guide_key or 'layout'}}?version={{view.info.snapshot}}" download="teeinblue-{{card.area}}.png">{{'Xem khuôn và phần ảnh cần mở rộng' if view.info.guide_key else 'Tải mẫu Teeinblue'}} · {{card.label}}</a>
   </details>
   <small>Bản nháp dùng mẫu Teeinblue của {{card.label|lower}}. Bạn có thể đính kèm thêm ảnh gốc để đối chiếu. Khi bấm nút, mẫu và các ảnh đã chọn sẽ được tải lên tài khoản ChatGPT đang đăng nhập trên máy này.</small>
   <button type="button" class="btn primary small" data-chat-launch hidden>Tạo ảnh trong ChatGPT</button>
@@ -34,8 +38,8 @@ Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu)
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
       <input type="hidden" name="version" value="{{view.info.snapshot}}"><input type="hidden" name="token" value="{{view.token}}">
       <label>Ảnh kết quả từ ChatGPT<input type="file" required name="result" accept="image/png,image/webp,image/jpeg"></label>
-      <label>Khuôn PNG đúng kích thước của mặt in<input type="file" name="template" accept="image/png"></label>
-      <label class="checkrow"><input type="checkbox" name="full_canvas" value="yes">Xưởng sử dụng toàn bộ canvas</label>
+      {% if not view.info.guide_key %}<label>Khuôn PNG đúng kích thước của mặt in<input type="file" name="template" accept="image/png"></label>
+      <label class="checkrow"><input type="checkbox" name="full_canvas" value="yes">Xưởng sử dụng toàn bộ canvas</label>{% endif %}
       <button class="btn outline small">Lưu bản nháp để so sánh</button>
     </form>
   </details>

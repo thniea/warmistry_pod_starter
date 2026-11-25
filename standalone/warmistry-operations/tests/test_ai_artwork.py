@@ -131,7 +131,7 @@ def test_read_seller_originals_per_face_without_crossing_order_lines(auth,monkey
         dict(id=22,shopify_line_item_id=11,print_areas=uploads),
         dict(id=23,shopify_line_item_id=12,print_areas=[dict(key='front',customer_uploads=[{'original_url':PHOTO+'-other'}])])]}
     def seller_get(url,**kwargs):
-        assert url.params['include_customization']=='true'
+        assert url.params['include_customization']=='1'
         return httpx.Response(200,request=httpx.Request('GET',url),json=doc)
     monkeypatch.setattr(teeinblue.httpx,'get',seller_get)
     path=f'/orders/{oid}'
