@@ -21,7 +21,9 @@ def download_key(url):
         return ''
     try:
         parsed = urlsplit(url)
-        if (parsed.scheme == 'https' and parsed.hostname in CDN_HOSTS and parsed.port in (443, None)
+        upload = parsed.hostname == 'cdnx.teeinblue.com' and re.fullmatch(
+            r'/r2/customers/uploads/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)', parsed.path, re.I)
+        if (parsed.scheme == 'https' and (parsed.hostname in CDN_HOSTS or upload) and parsed.port in (443, None)
                 and not parsed.username and not parsed.password and '\\' not in url):
             return sha256(url.encode()).hexdigest()
     except ValueError:

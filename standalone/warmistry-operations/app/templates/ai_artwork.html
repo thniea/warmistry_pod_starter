@@ -13,7 +13,7 @@
         <button class="btn outline small">Chọn bản Teeinblue</button></form>{% endif %}</figure>
       <figure><figcaption><strong>Bản AI</strong> · {{'Đang chọn' if view.selected else 'Bản nháp'}}</figcaption>
       <a class="artwork-canvas" data-zoom-artwork="AI · {{card.label}}" href="{{endpoint}}/ai-drafts/{{view.ready.id}}" target="_blank" rel="noreferrer"><img src="{{endpoint}}/ai-drafts/{{view.ready.id}}" alt="Bản AI {{card.label}}" loading="lazy"></a>
-      <small>{{view.ready.width}} × {{view.ready.height}} px · {{view.ready.dpi}} DPI · {{'Theo khuôn PNG' if view.ready.geometry=='mask' else 'Toàn bộ canvas'}}</small>
+      <small>{{view.ready.width}} × {{view.ready.height}} px · {{view.ready.dpi}} DPI · {{'Theo khuôn lớp ảnh' if view.ready.geometry=='photo-layer' else 'Theo khuôn PNG' if view.ready.geometry=='mask' else 'Toàn bộ canvas'}}</small>
       {% if not view.current %}<p class="work-muted">Dữ liệu nguồn đã thay đổi. Cần tạo lại.</p>{% elif not view.selected and not state.locked %}
       <form action="{{endpoint}}/ai-select" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{artwork_signature(item)}}">
       <input type="hidden" name="area" value="{{card.area}}"><input type="hidden" name="draft_id" value="{{view.ready.id}}">

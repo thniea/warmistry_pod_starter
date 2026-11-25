@@ -45,7 +45,7 @@ function showArtworkSizes(container) {
         const dpi = Number(summary.dataset.dpi);
         const size = loaded ? image.naturalWidth + '×' + image.naturalHeight + ' px' : '';
         const comparison = !loaded ? 'Chưa đọc được kích thước file' : !known ? 'Chưa có kích thước vùng in'
-          : matches ? 'Khớp vùng in' : 'Kích thước khác vùng in';
+          : matches ? 'Khớp kích thước file' : 'Kích thước khác vùng in';
         summary.textContent = (matches ? '✓ ' : '') + [size, dpi > 0 ? dpi + ' DPI theo mẫu' : '', comparison].filter(Boolean).join(' · ');
         summary.classList.toggle('matches', matches);
         summary.classList.toggle('mismatch', loaded && known && !matches);
