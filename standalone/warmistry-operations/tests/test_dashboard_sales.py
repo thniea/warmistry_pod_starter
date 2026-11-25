@@ -55,14 +55,14 @@ def test_dashboard_filter_units_multiple_currencies_and_order_values(auth):
         assert dashboard_sales(db, 'last_month', today)['products'][0]['units'] == 9
         assert dashboard_sales(db, 'today', today)['products'][0]['units'] == 3
     html = client.get('/?period=all').text
-    assert 'Top 5 best sellers' in html and 'Orders in the last 14 days' in html and 'Recent activity' not in html
+    assert 'Top 5 best sellers' in html and 'Orders over time' in html and 'Recent activity' not in html
     assert 'https://warmistry.com/products/published' in html
     assert html.count('Total value') == 3
     assert html.count('Los Angeles time') == 1
     assert 'Orders today' not in html and 'Orders yesterday' not in html
-    assert len(report['days']) == 14
-    assert report['days'][0] == {'day': date(2026,11,11), 'count': 0}
-    assert [d['count'] for d in report['days']] == [0] * 12 + [1, 2]
+    assert len(report['days']) == 24
+    assert report['days'][0]['day'] == date(2026,11,1)
+    assert [d['count'] for d in report['days']] == [0] * 22 + [1, 2]
     assert report['workload'] == {'Printway': 0, 'Dreamship': 0}
 
 
@@ -102,7 +102,7 @@ def test_top_five_storefront_images_and_chart_boundaries(auth):
             sold.append(['', 'Old title', '4nv_601_7', 6])
             db.add(OrderSales(order_id=order.id, sale_day=date.fromisoformat(stamp), sold_items=json.dumps(sold)))
         report = dashboard_sales(db, today=date(2026, 11, 15))
-        assert [day['count'] for day in report['days']] == [1] + [0] * 12 + [1]
+        assert [day['count'] for day in report['days']] == [1, 1] + [0] * 12 + [1]
         assert [row['units'] for row in report['products']] == [18, 15, 12, 9, 6]
         best = report['products'][0]
         assert best['title'] == 'Gift 6' and best['url'].endswith('/products/gift-6')
@@ -129,7 +129,7 @@ def test_current_provider_load_counts_split_orders_and_excludes_dispatched_histo
                                         blocks_dispatch=True, lines_json=json.dumps(lines)))
             if job_state:
                 db.add(Job(order_id=order.id, provider='printway', status=job_state, external_ref=f'R{i}'))
-        report = dashboard_sales(db)
+        report = dashboard_sales(db, 'all')
         assert report['workload'] == {'Printway': 1, 'Dreamship': 2}
         assert report['cards']['active']['count'] == 2
 
@@ -153,6 +153,73 @@ def test_historical_teeinblue_rows_use_the_matching_item_and_completed_lines_lea
             db.add(TeeinblueFulfillment(order_id=order.id, status='sent', blocks_dispatch=True,
                                         lines_json=json.dumps({'l': line})))
             db.add(OrderSales(order_id=order.id, amount=12))
-        report = dashboard_sales(db)
+        report = dashboard_sales(db, 'all')
         assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
         assert report['cards']['active'] == {'count': 1, 'value': '12.00 USD', 'missing': 0}
+
+
+def test_whole_dashboard_filters_current_state_by_purchase_date_and_keeps_links_scoped(auth):
+    client, _ = auth
+    with SessionLocal.begin() as db:
+        for group, day, provider in [('IN', date(2026, 10, 31), 'printway'),
+                                     ('OUT', date(2026, 11, 1), 'dreamship'),
+                                     ('UNDATED', None, 'dreamship')]:
+            for kind in ('review', 'flagged', 'active'):
+                code = group + '-' + kind
+                order = Order(shopify_id=code, name=code, payment='PAID', currency='USD')
+                db.add(order)
+                db.flush()
+                db.add(OrderSales(order_id=order.id, sale_day=day, amount=10,
+                                  sold_items=json.dumps([['', group+' product', code, 1]])))
+                db.add(Item(shopify_id=code, order_id=order.id, sku=code, provider=provider))
+                if kind != 'review':
+                    db.add(Job(order_id=order.id, provider=provider, external_ref=code,
+                               needs_attention=kind == 'flagged', status='attention' if kind == 'flagged' else 'production'))
+        report = dashboard_sales(db, 'last_month', date(2026, 11, 25))
+        assert report['cards']['total'] == {'count': 3, 'value': '30.00 USD', 'missing': 0}
+        for key in ('review', 'attention', 'active'):
+            assert report['cards'][key]['count'] == 1
+        assert 'today' not in report['cards'] and 'yesterday' not in report['cards']
+        assert report['queue'].lines == report['queue'].missing_files == 1
+        assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
+        assert {o.name for o, day in report['orders']} == {'IN-review', 'IN-active', 'IN-flagged'}
+        assert [p['title'] for p in report['products']] == ['IN product']
+        assert sum(b['count'] for b in report['days']) == 3
+        all_time = dashboard_sales(db, 'all')
+        assert all_time['cards']['total']['count'] == 9
+        assert all_time['undated'] == 3
+        assert sum(b['count'] for b in all_time['days']) == 6
+    bounds = 'start=2026-10-31&end=2026-10-31'
+    html = client.get('/?period=custom&'+bounds).text
+    assert html.count('<select name="period"') == 1 and 'Oct 31, 2026' in html
+    assert '/orders?start=2026-10-31&amp;end=2026-10-31&amp;status=needs_review' in html
+    assert 'OUT-' not in html and 'UNDATED-' not in html
+    listing = client.get('/orders?'+bounds+'&status=needs_review').text
+    assert 'IN-review' in listing and 'OUT-review' not in listing and 'UNDATED-review' not in listing
+    assert 'Showing 1 of 1 orders' in listing and 'Clear date filter' in listing
+    assert client.get('/?period=custom&start=2026-11-05&end=2026-11-01').status_code == 422
+    incomplete = client.get('/?period=custom&end=2026-11-01')
+    assert incomplete.status_code == 422 and 'Choose both' in incomplete.text
+    assert 'sales-card"' not in incomplete.text
+
+
+def test_chart_covers_full_selected_window_including_empty_and_long_ranges():
+    with SessionLocal.begin() as db:
+        for index, day in enumerate([date(2023, 12, 31), date(2024, 1, 1), date(2026, 2, 1)]):
+            order = Order(shopify_id=str(index), name=str(index))
+            db.add(order)
+            db.flush()
+            db.add(OrderSales(order_id=order.id, sale_day=day, amount=5))
+        for start, end, unit, count in [
+                ('2025-01-01', '2025-01-01', 'Day', 0),
+                ('2023-12-21', '2024-02-05', '7-day interval', 2),
+                ('2023-10-15', '2024-04-12', 'Month', 2),
+                ('2023-12-31', '2026-01-01', 'Year', 2)]:
+            sales = dashboard_sales(db, 'custom', start=start, end=end)
+            bars = sales['days']
+            assert sales['chart_unit'] == unit
+            assert bars[0]['day'].isoformat() == start and bars[-1]['end'].isoformat() == end
+            assert all((b['day'] - a['end']).days == 1 for a, b in zip(bars, bars[1:]))
+            assert sum(b['count'] for b in bars) == sales['cards']['total']['count'] == count
+        days = dashboard_sales(db, '14days', date(2024, 1, 1))['days']
+        assert len(days) == 14 and days[0]['day'] == date(2023, 12, 19)

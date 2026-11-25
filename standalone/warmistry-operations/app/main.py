@@ -1,6 +1,6 @@
 from __future__ import annotations
 import base64,hashlib,hmac,os,re,secrets,json,logging,threading
-from datetime import datetime,timezone
+from datetime import date,datetime,timezone
 from pathlib import Path
 from typing import Annotated
 from argon2 import PasswordHasher
@@ -29,9 +29,7 @@ from .tracking import drawer_shipments, usps_label
 from . import ai_artwork, customer_workspace, order_detail, order_actions
 from .order_list import drawer_context, listing, variant_chips
 from .artwork_download import attachment, download_key, find_source, stream_original
-from .dashboard_sales import dashboard_sales
-from .models import OrderSales
-from .operations_queue import queue_counts
+from .dashboard_sales import dashboard_sales, OrderPeriod, PERIODS, PeriodError
 from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 from .source_routing import (REPORT, directory, get_routes, source_for,
@@ -224,15 +222,16 @@ def logout(request:Request,_=Depends(guard),db:Session=Depends(get_db)):
     return redirect('/login')
 
 @app.get('/',response_class=HTMLResponse)
-def dashboard(request:Request,period:str='month',u:User=Depends(require_user),db:Session=Depends(get_db)):
+def dashboard(request:Request, period:str='month', start:str='', end:str='',
+              u:User=Depends(require_user), db:Session=Depends(get_db)):
     if 'reports' not in request.state.permissions:
         return redirect('/orders')
-    report = dashboard_sales(db, period)
-    latest = db.execute(select(Order, OrderSales.sale_day).outerjoin(OrderSales)
-                        .order_by(OrderSales.sale_day.desc().nullslast(),
-                                  Order.created_at.desc(), Order.id.desc()).limit(10)).all()
-    return render(request, 'dashboard.html',
-                  {'sales': report, 'queue': queue_counts(db), 'orders': latest}, u)
+    context = dict(periods=PERIODS, period=period, start=start, end=end)
+    try:
+        report = dashboard_sales(db, period, start=start, end=end)
+    except PeriodError as exc:
+        return render(request, 'dashboard.html', {**context, 'range_error': str(exc)}, u, status_code=422)
+    return render(request, 'dashboard.html', {**context, 'period': report['period'], 'sales': report}, u)
 
 def log_contact_view(db, user, detail, order_id=None):
     db.add(Activity(actor=str(user.id), event='customer_data_viewed', detail=detail, order_id=order_id))
@@ -241,9 +240,13 @@ def log_contact_view(db, user, detail, order_id=None):
 
 @app.get('/orders',response_class=HTMLResponse)
 def orders_page(request:Request, q:str='', status:str='', page:int=1, provider:str='', stage:str='',
+                start:date|None=None, end:date|None=None,
                 u:User=Depends(require_user), db:Session=Depends(get_db)):
     show_contacts = 'customer_contact' in request.state.permissions
-    page_data = listing(db, q, status, provider, stage, page, search_email=show_contacts)
+    if (start is None) != (end is None) or (start and start > end):
+        raise HTTPException(status_code=422, detail='Choose both order dates in chronological order.')
+    window = OrderPeriod('custom', start, end) if start else None
+    page_data = listing(db, q, status, provider, stage, page, search_email=show_contacts, window=window)
     if show_contacts and any(row['order'].customer_email for row in page_data['rows']):
         log_contact_view(db, u, f'Viewed order directory page {page_data["page"]}.')
     return render(request, 'orders.html', page_data, u)
