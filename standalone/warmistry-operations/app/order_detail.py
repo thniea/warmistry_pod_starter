@@ -8,7 +8,7 @@ from sqlalchemy import select
 from .artwork_gallery import edit_lock
 from .customer_workspace import display_phone, when
 from .ingestion import customer_fields, j, obj, observed_fields, signature, shipping_phone
-from .models import Activity
+from .models import Activity, User
 from .providers import artwork_manifest, ProviderError
 from .tracking import drawer_shipments
 
@@ -148,7 +148,10 @@ def page_context(db, order, inspections, galleries, test_mode, live_enabled):
     events = db.scalars(base.limit(35)).all()
     log = [(group[0], len(group)) for _, grouped in groupby(events, key=lambda e:(e.event,e.actor,e.detail))
            for group in [list(grouped)]]
+    actor_ids = {int(entry.actor) for entry in [*notes, *events] if entry.actor and entry.actor.isascii()
+                 and entry.actor.isdigit() and len(entry.actor) <= 10}
+    actor_names = {str(user.id):user.name or user.email for user in db.scalars(select(User).where(User.id.in_(actor_ids)))}
     parcels = drawer_shipments(order)
-    return dict(work=work, flow=progress(order, work, inspections, parcels, test_mode, live_enabled), parcels=parcels,
+    return dict(actor_names=actor_names, work=work, flow=progress(order, work, inspections, parcels, test_mode, live_enabled), parcels=parcels,
                 contact=contact(order), notes=notes, legacy=legacy, history=log, when=when,
                 paid=PAYMENT.get(order.payment,order.payment), fulfillment=FULFILLMENT.get(order.fulfillment,order.fulfillment))

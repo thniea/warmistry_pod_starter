@@ -10,9 +10,13 @@ from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse,Respons
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
-from sqlalchemy import select,func
+from sqlalchemy import select,func,update
 from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
+from . import rbac, team_accounts, team_routes, dispatch_policy
+from .staff_metrics import record_rework
+from .contact_visibility import contact_text
+from .customer_export import export_customers_csv
 from .db import SessionLocal,initialize
 from .models import User,Customer,Order,Item,Mapping,Job,Event,Activity,State,DirectSku,ArtworkOverride,TeeinblueFulfillment
 from .ingestion import obj,j,record_order,enrich_teeinblue,signature,review_form_signature
@@ -32,7 +36,7 @@ from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 from .source_routing import (REPORT, directory, get_routes, source_for,
                              observed_providers, store_directory, reconcile_orders)
-from .direct_fulfillment import check as direct_preflight,live_dispatch_enabled
+from .direct_fulfillment import check as direct_preflight
 
 log=logging.getLogger(__name__)
 app=FastAPI(title='Warmistry Operations',docs_url=None,redoc_url=None,openapi_url=None)
@@ -43,6 +47,7 @@ root=Path(__file__).resolve().parent
 app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
 templates.env.globals['usps_label'] = usps_label
+templates.env.filters['contact_text'] = contact_text
 templates.env.filters['activity_detail'] = activity_detail
 templates.env.filters['customer_display_name'] = customer_display_name
 templates.env.filters['personalization_label'] = personalization_label
@@ -80,6 +85,11 @@ def stop_scheduled_tracking():
 @app.on_event('startup')
 def startup():
     initialize()
+    with SessionLocal.begin() as db:
+        migrated = db.execute(update(User).where(User.role == 'staff').values(role='reviewer'))
+        if migrated.rowcount:
+            db.add(Activity(actor='system', event='staff_rollout',
+                            detail=f'Assigned Order reviewer to {migrated.rowcount} existing staff accounts.'))
     if settings.environment=='production' and (settings.printway_token or settings.dreamship_token):
         tracking_stop.clear()
         threading.Thread(target=scheduled_web_tracking,daemon=True,name='supplier-status-poll').start()
@@ -118,18 +128,29 @@ def get_db():
     with SessionLocal() as db:yield db
 
 def current_user(request:Request,db:Session=Depends(get_db)):
-    uid=request.session.get('uid')
-    if not isinstance(uid,int):return None
-    user=db.get(User,uid)
-    return user if user and user.active else None
+    user = team_accounts.session_user(db, request.session.get('uid'), request.session.get('sid'))
+    if user:
+        request.state.permissions = rbac.matrix(db)[rbac.normalize_role(user.role)]
+        request.state.dispatch_policy = dispatch_policy.policy(db)
+    return user
+
 
 def require_user(u:User|None=Depends(current_user)):
-    if not u:raise HTTPException(status_code=401,detail='Sign in required')
+    if not u:
+        raise HTTPException(401, detail='Sign in required')
     return u
 
-def require_admin(u:User=Depends(require_user)):
-    if u.role!='admin':raise HTTPException(status_code=403,detail='Admin required')
-    return u
+
+def permit(*permissions):
+    def check(request:Request, user:User=Depends(require_user)):
+        if not request.state.permissions.intersection(permissions):
+            raise HTTPException(403, detail='Your role does not have permission for this action.')
+        return user
+    return check
+
+
+require_admin = permit('staff_admin')
+
 
 def csrf_token(request:Request):
     if 'csrf' not in request.session:request.session['csrf']=secrets.token_urlsafe(32)
@@ -145,9 +166,13 @@ def guard(request:Request,csrf:str=Form('')):
     return True
 
 def render(request:Request,name:str,context:dict,u=None,status_code=200):
+    permissions = getattr(request.state, 'permissions', set())
+    policy = getattr(request.state, 'dispatch_policy', None)
     return templates.TemplateResponse(request,name,{
+        'can':permissions.__contains__, 'dispatch_policy':policy,
+        'role_label':rbac.ROLES.get(rbac.normalize_role(u.role), 'Unknown role') if u else '',
         'user':u,'csrf':csrf_token(request),'notice':request.query_params.get('notice',''),
-        'test_mode':settings.provider_test_mode,'config':settings,'obj':obj,**context},status_code=status_code)
+        'test_mode':policy.test_mode if policy else settings.provider_test_mode,'config':settings,'obj':obj,**context},status_code=status_code)
 
 @app.get('/healthz')
 def healthz():return {'status':'ok','service':'warmistry-operations'}
@@ -178,16 +203,31 @@ def login_post(request:Request,email:str=Form(''),password:str=Form(''),csrf:str
         else:attempt.value=json.dumps({'count':record['count']+1,'start':record['start']})
         db.commit()
         return render(request,'login.html',{'error':'Incorrect email or password.'},status_code=401)
-    if attempt:db.delete(attempt);db.commit()
-    request.session.clear();request.session['uid']=user.id;csrf_token(request)
+    try:
+        sid = team_accounts.start_session(db, user, request.client.host if request.client else '',
+                                          request.headers.get('user-agent', ''))
+        if attempt:
+            db.delete(attempt)
+        db.commit()
+    except team_accounts.AccountError:
+        db.rollback()
+        return render(request,'login.html',{'error':'Sign-in details changed. Sign in again.'},status_code=401)
+    request.session.clear()
+    request.session.update(uid=user.id, sid=sid)
+    csrf_token(request)
     return redirect('/')
 
 @app.post('/logout')
-def logout(request:Request,_=Depends(guard)):
-    request.session.clear();return redirect('/login')
+def logout(request:Request,_=Depends(guard),db:Session=Depends(get_db)):
+    team_accounts.end_session(db, request.session.get('uid'), request.session.get('sid'))
+    db.commit()
+    request.session.clear()
+    return redirect('/login')
 
 @app.get('/',response_class=HTMLResponse)
 def dashboard(request:Request,period:str='month',u:User=Depends(require_user),db:Session=Depends(get_db)):
+    if 'reports' not in request.state.permissions:
+        return redirect('/orders')
     report = dashboard_sales(db, period)
     latest = db.execute(select(Order, OrderSales.sale_day).outerjoin(OrderSales)
                         .order_by(OrderSales.sale_day.desc().nullslast(),
@@ -195,10 +235,19 @@ def dashboard(request:Request,period:str='month',u:User=Depends(require_user),db
     return render(request, 'dashboard.html',
                   {'sales': report, 'queue': queue_counts(db), 'orders': latest}, u)
 
+def log_contact_view(db, user, detail, order_id=None):
+    db.add(Activity(actor=str(user.id), event='customer_data_viewed', detail=detail, order_id=order_id))
+    db.commit()
+
+
 @app.get('/orders',response_class=HTMLResponse)
 def orders_page(request:Request, q:str='', status:str='', page:int=1, provider:str='', stage:str='',
                 u:User=Depends(require_user), db:Session=Depends(get_db)):
-    return render(request, 'orders.html', listing(db, q, status, provider, stage, page), u)
+    show_contacts = 'customer_contact' in request.state.permissions
+    page_data = listing(db, q, status, provider, stage, page, search_email=show_contacts)
+    if show_contacts and any(row['order'].customer_email for row in page_data['rows']):
+        log_contact_view(db, u, f'Viewed order directory page {page_data["page"]}.')
+    return render(request, 'orders.html', page_data, u)
 
 @app.get('/orders/{order_id}',response_class=HTMLResponse)
 def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(require_user),db:Session=Depends(get_db)):
@@ -210,21 +259,43 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
     directory_routes = get_routes(db)
     routes={sku:source_for(directory_routes,sku) or {} for sku in skus}
     galleries={item.id:design_cards(item,routes.get(item.sku),mappings.get(item.sku)) for item in o.items}
+    if 'customer_contact' in request.state.permissions:
+        log_contact_view(db, u, 'Viewed order contacts.', order_id=o.id)
     if preview:
         return render(request, 'order_drawer.html', {'order': o, 'galleries': galleries,
                           'customer': db.get(Customer, o.customer_id) if o.customer_id else None,
                           **drawer_context(db, o), 'shipments': drawer_shipments(o), 'order_sources': observed_providers(o),
                           'edit_lock': edit_lock, 'preview_only': True}, u)
-    inspections={p:direct_preflight(o,p,db) for p in ('printway','dreamship')}
+    inspections={p:direct_preflight(o,p,db,actor_id=u.id) for p in ('printway','dreamship')}
     return render(request,'order.html',{'order':o, **drawer_context(db, o),
-                                       **order_detail.page_context(db,o,inspections,galleries,settings.provider_test_mode,live_dispatch_enabled()),
+                                       **order_detail.page_context(db,o,inspections,galleries,request.state.dispatch_policy.test_mode,request.state.dispatch_policy.live_enabled),
                                        'providers':['printway','dreamship'],
                                        'ai_faces':ai_artwork.gallery(db,o,routes,galleries),'ai_available':bool(ai_artwork.api_key()),
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
-                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':live_dispatch_enabled(),'artwork_signature':review_form_signature},u)
+                                       'order_sources':observed_providers(o),'drafts':drafts,'inspections':inspections,'live_dispatch_enabled':request.state.dispatch_policy.live_enabled,'artwork_signature':review_form_signature},u)
+
+@app.post('/orders/{order_id}/items/{item_id}/provider-proposal')
+def propose_provider(order_id:int, item_id:int, provider:str=Form(...), reason:str=Form(...),
+                     _=Depends(guard), u:User=Depends(permit('propose_provider')), db:Session=Depends(get_db)):
+    item = db.get(Item, item_id)
+    if not item or item.order_id != order_id:
+        raise HTTPException(404)
+    if edit_lock(item, item.order):
+        raise HTTPException(409, detail='This item is closed to fulfillment changes.')
+    previous = item.provider or item.provider_hint
+    if provider not in ('dreamship','printway') or provider == previous:
+        raise HTTPException(400, detail='Choose a different supported provider.')
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise HTTPException(400, detail='Enter a reason of 1 to 500 characters.')
+    db.add(Activity(order_id=order_id, actor=str(u.id), event='provider_proposal',
+                    detail=f'{previous or "Unassigned"} → {provider} · Item {item_id} · {reason}'))
+    db.commit()
+    return redirect(f'/orders/{order_id}', 'Provider change proposed for operations review.')
+
 
 @app.post('/orders/{order_id}/items/{item_id}/assign')
-def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),design_urls:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     guard(request,csrf)
     it=db.get(Item,item_id)
     if not it or it.order_id!=order_id:raise HTTPException(status_code=404)
@@ -237,7 +308,7 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/ai-sources')
-def read_ai_sources(order_id:int, draft:bool=False, _=Depends(guard), u:User=Depends(require_user)):
+def read_ai_sources(order_id:int, draft:bool=False, _=Depends(guard), u:User=Depends(permit('design_edit'))):
     from .teeinblue import refresh_customization, TeeinblueSellerError
     try:
         photos, fields = refresh_customization(order_id)
@@ -254,7 +325,7 @@ def read_ai_sources(order_id:int, draft:bool=False, _=Depends(guard), u:User=Dep
 
 
 @app.get('/tools/chat-draft-extension.zip')
-def chat_extension(u:User=Depends(require_user)):
+def chat_extension(u:User=Depends(permit('design_edit'))):
     from io import BytesIO
     from zipfile import ZIP_DEFLATED, ZipFile
     buf = BytesIO()
@@ -267,7 +338,7 @@ def chat_extension(u:User=Depends(require_user)):
 
 @app.get('/orders/{order_id}/items/{item_id}/chat-reference/{area}/{key}')
 def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str, framed:bool=False,
-                   u:User=Depends(require_user), db:Session=Depends(get_db)):
+                   u:User=Depends(permit('design_edit')), db:Session=Depends(get_db)):
     from . import ai_image
     try:
         _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
@@ -295,7 +366,7 @@ def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str, fr
 @app.post('/orders/{order_id}/items/{item_id}/photo-window')
 def register_photo_window(order_id:int, item_id:int, area:str=Form(...), version:str=Form(...),
     template:UploadFile=File(...), confirm:str=Form(''), _=Depends(guard),
-    u:User=Depends(require_user), db:Session=Depends(get_db)):
+    u:User=Depends(permit('design_edit')), db:Session=Depends(get_db)):
     from sqlalchemy.exc import IntegrityError
     from . import ai_image
     from .models import ArtworkFile
@@ -323,7 +394,7 @@ def register_photo_window(order_id:int, item_id:int, area:str=Form(...), version
 @app.post('/orders/{order_id}/items/{item_id}/chat-import')
 def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str=Form(...),
     version:str=Form(...), result:UploadFile=File(...), template:UploadFile|None=File(None),
-    full_canvas:str=Form(''), reframe:str=Form(''), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    full_canvas:str=Form(''), reframe:str=Form(''), _=Depends(guard), u:User=Depends(permit('design_edit')), db:Session=Depends(get_db)):
     from . import ai_image
     from .models import AiArtwork
     import uuid
@@ -376,7 +447,7 @@ def generate_ai_draft(order_id:int, item_id:int, tasks:BackgroundTasks, area:str
     token:str=Form(...), source_hash:str=Form(...), photos:list[str]=Form([]),
     originals:list[UploadFile]=File([]), template:UploadFile|None=File(None),
     lettering:str=Form(''), no_text:str=Form(''), full_canvas:str=Form(''), consent:str=Form(''),
-    _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    _=Depends(guard), u:User=Depends(permit('design_edit')), db:Session=Depends(get_db)):
     from .ai_image import MAX_BYTES
     uploads = [f for f in originals if f.filename]
     try:
@@ -405,7 +476,7 @@ def preview_ai_draft(order_id:int, item_id:int, draft_id:str, u:User=Depends(req
 
 @app.post('/orders/{order_id}/items/{item_id}/ai-select')
 def select_ai_draft(order_id:int, item_id:int, area:str=Form(...), draft_id:str=Form(...),
-    version:str=Form(...), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    version:str=Form(...), _=Depends(guard), u:User=Depends(permit('design_edit')), db:Session=Depends(get_db)):
     try:
         ai_artwork.choose(db,order_id,item_id,area,draft_id,version,u.id)
         notice = 'AI design selected for this side. Review and approve the file before dispatch.'
@@ -418,7 +489,7 @@ def select_ai_draft(order_id:int, item_id:int, area:str=Form(...), draft_id:str=
 @app.post('/orders/{order_id}/items/{item_id}/artwork-upload')
 async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
     artwork:UploadFile=File(...),area:str=Form('front'),csrf:str=Form(''),
-    u:User=Depends(require_user),db:Session=Depends(get_db)):
+    u:User=Depends(permit('design_edit')),db:Session=Depends(get_db)):
     guard(request,csrf)
     from .artwork_storage import upload_artwork,MAX_UPLOAD_BYTES,delete_artwork
     area=area.strip().lower()
@@ -451,6 +522,7 @@ async def upload_staff_artwork(order_id:int,item_id:int,request:Request,
         row.mime=info['mime'];row.filename=os.path.basename(artwork.filename or '')[:160]
         row.created_by=u.id
         db.add(row)
+        record_rework(db, item)
         item.reviewed=False;item.review_signature='';item.reviewed_by=None
         db.add(Activity(order_id=order_id,actor=str(u.id),event='artwork_replaced',
                         detail=f'Staff uploaded replacement: item {item_id}, area {area}, sha256 prefix {info["sha256"][:12]}; QA reset'))
@@ -506,7 +578,7 @@ def deliver_artwork(file_id:str,request:Request,signature:str='',db:Session=Depe
 
 @app.post('/orders/{order_id}/items/{item_id}/artwork-restore')
 def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
-    area:str=Form('front'),csrf:str=Form(''),version:str=Form(''),u:User=Depends(require_user),
+    area:str=Form('front'),csrf:str=Form(''),version:str=Form(''),u:User=Depends(permit('design_edit')),
     db:Session=Depends(get_db)):
     guard(request,csrf)
     order=db.get(Order,order_id,with_for_update=True)
@@ -521,6 +593,7 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
     from .artwork_storage import delete_artwork
     key=row.object_key
     db.delete(row)
+    record_rework(db, item)
     item.reviewed=False;item.review_signature='';item.reviewed_by=None
     db.add(Activity(order_id=order_id,actor=str(u.id),event='artwork_restored',
                     detail=f'Restored original Teeinblue print area {area}; QA reset'))
@@ -534,7 +607,7 @@ def restore_teeinblue_artwork(order_id:int,item_id:int,request:Request,
 
 @app.post('/orders/{order_id}/items/{item_id}/design-check')
 def check_design(order_id:int, item_id:int, request:Request, design_key:str=Form(''), confirm:str=Form(''),
-                 csrf:str=Form(''), u:User=Depends(require_user), db:Session=Depends(get_db)):
+                 csrf:str=Form(''), u:User=Depends(permit('design_check')), db:Session=Depends(get_db)):
     guard(request,csrf)
     order = db.get(Order,order_id,with_for_update=True)
     item = db.get(Item,item_id)
@@ -551,7 +624,7 @@ def check_design(order_id:int, item_id:int, request:Request, design_key:str=Form
 
 
 @app.post('/orders/{order_id}/items/{item_id}/review')
-def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),viewed_signature:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),viewed_signature:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('review')),db:Session=Depends(get_db)):
     guard(request,csrf)
     if confirm!='yes':return redirect(f'/orders/{order_id}','Confirm that you checked the print file.')
     order=db.get(Order,order_id,with_for_update=True)
@@ -569,35 +642,39 @@ def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),v
     except (WorkflowError,ProviderError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/release')
-def release(order_id:int,request:Request,provider:str=Form(...),source_checked:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+def release(order_id:int,request:Request,provider:str=Form(...),source_checked:str=Form(''),expected_mode:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
     guard(request,csrf)
-    if u.role not in ('admin','staff'):raise HTTPException(403)
+    if 'dispatch_' + request.state.dispatch_policy.mode not in request.state.permissions:
+        raise HTTPException(403, detail='Dispatch is restricted for this fulfillment mode.')
     if source_checked!='yes':
         return redirect(f'/orders/{order_id}','Confirm that you checked Teeinblue, Shopify, and the provider for previous submissions.')
     try:
-        job_id=release_order(order_id,provider,u.id)
+        job_id=release_order(order_id,provider,u.id,expected_mode=expected_mode,session_token=request.session.get('sid'))
         job=db.get(Job,job_id)
-        kind=' test order' if settings.provider_test_mode else ' order'
+        kind=' test order' if obj(job.submitted_snapshot, {}).get('test_order') else ' order'
         return redirect(f'/orders/{order_id}',f'{provider.capitalize()} accepted{kind} {job.remote_id}.')
     except (WorkflowError,ProviderError) as e:return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/note')
-def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('notes')),db:Session=Depends(get_db)):
     guard(request,csrf)
     o=db.get(Order,order_id)
     if not o:raise HTTPException(status_code=404)
     clean = note.strip()
     if not clean or len(clean)>2000:
         return redirect(f'/orders/{order_id}','Enter a note of 1 to 2,000 characters.')
-    db.add(Activity(order_id=order_id,actor=(u.name or u.email)[:100],event='order_note',detail=clean))
+    db.add(Activity(order_id=order_id,actor=str(u.id),event='order_note',detail=clean))
     db.commit()
     return redirect(f'/orders/{order_id}','Internal note saved.')
 
 @app.post('/jobs/{job_id}/reconcile')
-def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('dispatch_test', 'dispatch_live')),db:Session=Depends(get_db)):
     guard(request,csrf)
     job=db.get(Job,job_id)
     if not job:raise HTTPException(status_code=404)
+    permission = 'dispatch_test' if obj(job.submitted_snapshot, {}).get('test_order') else 'dispatch_live'
+    if permission not in request.state.permissions:
+        raise HTTPException(403)
     try:reconcile(job_id,remote_id,u.id);return redirect(f'/orders/{job.order_id}','Provider order reconciled.')
     except Exception as e:return redirect(f'/orders/{job.order_id}',str(e)[:180])
 
@@ -605,8 +682,22 @@ def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=For
 def customers(request:Request,q:str='',page:int=1,size:int=25,sort:str='recent',group:str='',
               processing:bool=False,complaint:bool=False,start:str='',end:str='',
               u:User=Depends(require_user),db:Session=Depends(get_db)):
-    context = customer_workspace.directory(db,q,group,processing,complaint,start,end,sort,size,page)
+    show_contacts = 'customer_contact' in request.state.permissions
+    context = customer_workspace.directory(db,q,group,processing,complaint,start,end,sort,size,page,search_email=show_contacts)
+    if show_contacts and context['rows']:
+        log_contact_view(db, u, f'Viewed customer directory page {context["page"]}.')
     return render(request,'customers.html',context,u)
+
+
+@app.get('/customers/export.csv')
+def customer_export(request:Request, u:User=Depends(permit('customer_export')), db:Session=Depends(get_db)):
+    contacts = 'customer_contact' in request.state.permissions
+    response = export_customers_csv(db, contacts)
+    db.add(Activity(actor=str(u.id), event='customer_export',
+                    detail='Exported customer directory with contact details.' if contacts
+                           else 'Exported customer directory without contact details.'))
+    db.commit()
+    return response
 
 
 @app.get('/customers/{customer_id}',response_class=HTMLResponse)
@@ -614,20 +705,22 @@ def customer_profile(customer_id:int,request:Request,u:User=Depends(require_user
     customer = db.get(Customer, customer_id)
     if not customer:
         raise HTTPException(404)
+    if 'customer_contact' in request.state.permissions:
+        log_contact_view(db, u, f'Viewed contact details for customer #{customer.id}.')
     return render(request, 'customer_profile.html', customer_workspace.profile(db,customer), u)
 
 
 @app.post('/customers/{customer_id}/entries')
 def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=Form(...),
                    order_id:int|None=Form(None),resolves_id:int|None=Form(None),request_id:str=Form(...),
-                   csrf:str=Form(''),u:User=Depends(require_user),db:Session=Depends(get_db)):
+                   csrf:str=Form(''),u:User=Depends(permit('notes')),db:Session=Depends(get_db)):
     guard(request,csrf)
     customer_workspace.save_entry(db,customer_id,u,kind,body,order_id,resolves_id,request_id)
     return redirect(f'/customers/{customer_id}','Saved to the customer profile.')
 
 
 @app.get('/mappings',response_class=HTMLResponse)
-def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+def mappings(request:Request,u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     m=db.scalars(select(Mapping).order_by(Mapping.sku)).all()
     candidate=db.get(State,'teeinblue_round_ceramic_crosswalk')
     from .ingestion import obj
@@ -639,7 +732,7 @@ def mappings(request:Request,u:User=Depends(require_user),db:Session=Depends(get
 
 @app.post('/mappings/teeinblue-sources')
 def import_source_catalog(request:Request,catalog:UploadFile=File(...),csrf:str=Form(''),
-                          u:User=Depends(require_admin),db:Session=Depends(get_db)):
+                          u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     guard(request,csrf)
     raw=catalog.file.read(2_000_001)
     if len(raw)>2_000_000:
@@ -656,7 +749,7 @@ def import_source_catalog(request:Request,catalog:UploadFile=File(...),csrf:str=
 
 
 @app.get('/mappings/export.csv')
-def export_mappings(u:User=Depends(require_user),db:Session=Depends(get_db)):
+def export_mappings(u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     import csv
     from io import StringIO
     output=StringIO(newline='')
@@ -686,7 +779,7 @@ def export_mappings(u:User=Depends(require_user),db:Session=Depends(get_db)):
 
 @app.get('/mappings/assistant',response_class=HTMLResponse)
 def guided_product_mapping(request:Request,base_id:str='',provider:str='printway',
-    query:str='',code:str='',sku:str='',tib_variant_id:str='',u:User=Depends(require_admin)):
+    query:str='',code:str='',sku:str='',tib_variant_id:str='',u:User=Depends(permit('mapping'))):
     """Guided lookup. Supplier responses are candidates, never approved mappings."""
     from .assisted_mapping import source_product,candidate_products,MatchingError
     from .provider_catalog_browser import CatalogError
@@ -711,7 +804,7 @@ def guided_product_mapping(request:Request,base_id:str='',provider:str='printway
 def guided_mapping_approve(request:Request,sku:str=Form(''),
     source_verified:str=Form(''),product_verified:str=Form(''),
     variant_verified:str=Form(''),areas_verified:str=Form(''),
-    csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    csrf:str=Form(''),u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     """Explicit staff approval of supplier evidence. Never creates provider orders."""
     guard(request,csrf)
     sku=sku.strip()
@@ -774,7 +867,7 @@ def guided_mapping_draft(request:Request,
     provider_variant_id:str=Form(''),fulfilled_sku:str=Form(''),
     printarea_keys:str=Form(''),maker_location:str=Form(''),
     product_location:str=Form(''),csrf:str=Form(''),
-    u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     """Save an UNAPPROVED candidate only after server-side supplier readback."""
     guard(request,csrf)
     from .assisted_mapping import printway_detail,MatchingError,source_product
@@ -843,7 +936,7 @@ def guided_mapping_draft(request:Request,
 
 @app.get('/mappings/catalog/{provider}',response_class=HTMLResponse)
 def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str='',
-    u:User=Depends(require_admin)):
+    u:User=Depends(permit('mapping'))):
     from .provider_catalog_browser import browse,CatalogError
     try:
         result=browse(provider,page=page,item_id=item_id)
@@ -855,7 +948,7 @@ def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str=''
         'item_id':item_id},u)
 
 @app.post('/mappings')
-def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     guard(request,csrf)
     if provider not in ('printway','dreamship'):raise HTTPException(400,detail='Printify is retired for new fulfillment')
     sku=sku.strip()[:250]
@@ -874,7 +967,7 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
     teeinblue_variant_id:str=Form(''),dreamship_item_id:str=Form(''),
     provider_variant_id:str=Form(''),printarea_keys:str=Form('front'),
     confirm_mapping:str=Form(''),supplier_verified:str=Form(''),csrf:str=Form(''),
-    u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     guard(request,csrf)
     sku=sku.strip()
     if not re.fullmatch(r'[A-Za-z0-9_\\-]{4,250}',sku):
@@ -920,7 +1013,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
     teeinblue_variant_id:str=Form(''),fulfilled_sku:str=Form(''),fulfillment_catalog_id:str=Form(''),
     provider_variant_id:str=Form(''),printarea_keys:str=Form('front,back'),maker_location:str=Form(''),
     product_location:str=Form(''),confirm_mapping:str=Form(''),supplier_verified:str=Form(''),
-    csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
+    csrf:str=Form(''),u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     guard(request,csrf)
     sku=sku.strip()
     if not re.fullmatch(r'[A-Za-z0-9_\-]{4,250}',sku):
@@ -979,16 +1072,16 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
 
 
 @app.get('/orders/{order_id}/preflight/{provider}')
-def check_direct_order(order_id:int,provider:str,u:User=Depends(require_user),db:Session=Depends(get_db)):
+def check_direct_order(order_id:int,provider:str,u:User=Depends(permit('review', 'design_check', 'mapping', 'dispatch_test', 'dispatch_live')),db:Session=Depends(get_db)):
     order=db.get(Order,order_id)
     if not order:raise HTTPException(status_code=404)
-    report=direct_preflight(order,provider,db)
+    report=direct_preflight(order,provider,db,actor_id=u.id)
     # No customer contact, shipping address, artwork URL or API tokens returned.
     return JSONResponse(report,headers={'Cache-Control':'no-store'})
 
 
 @app.get('/integrations',response_class=HTMLResponse)
-def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depends(get_db)):
+def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=Depends(get_db)):
     from .ingestion import obj
     record=db.get(State,'teeinblue_last_sync')
     last=obj(record.value,{}) if record else {}
@@ -1006,12 +1099,12 @@ def integrations(request:Request,u:User=Depends(require_admin),db:Session=Depend
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH','/order/create-new-order')),
             'dreamship':bool(settings.dreamship_token),
-            'direct_live':live_dispatch_enabled(),
+            'direct_live':request.state.dispatch_policy.live_enabled,
             'printify_manual':os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()=='true'}
     return render(request,'integrations.html',{'states':states},u)
 
 @app.post('/integrations/check-shopify')
-def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
+def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(permit('api_admin'))):
     """Read-only preflight: validate store identity and read scopes without importing orders."""
     guard(request,csrf)
     s=Shopify()
@@ -1030,7 +1123,7 @@ def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(re
         s.http.close()
 
 @app.post('/integrations/check-airtable')
-def check_airtable_connection(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
+def check_airtable_connection(request:Request,csrf:str=Form(''),u:User=Depends(permit('api_admin'))):
     guard(request,csrf)
     try:
         info=describe()
@@ -1043,13 +1136,13 @@ def check_airtable_connection(request:Request,csrf:str=Form(''),u:User=Depends(r
         return redirect('/integrations','Airtable check failed: '+str(e)[:150])
 
 @app.get('/integrations/airtable-schema')
-def airtable_schema(u:User=Depends(require_admin)):
+def airtable_schema(u:User=Depends(permit('api_admin'))):
     try:return JSONResponse(describe(),headers={'Cache-Control':'no-store'})
     except Exception as e:
         return JSONResponse({'error':str(e)[:150]},status_code=400,headers={'Cache-Control':'no-store'})
 
 @app.post('/integrations/sync')
-def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
+def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(permit('api_admin'))):
     guard(request,csrf)
     if settings.order_source == 'airtable':
         try:
@@ -1064,31 +1157,13 @@ def sync_now(request:Request,csrf:str=Form(''),u:User=Depends(require_admin)):
         return redirect('/integrations',f'Sync failed: {str(e)[:200]}')
 
 @app.get('/activity',response_class=HTMLResponse)
-def activity(request:Request,u:User=Depends(require_user),db:Session=Depends(get_db)):
+def activity(request:Request,u:User=Depends(permit('activity')),db:Session=Depends(get_db)):
     rows=db.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(200)).all()
     return render(request,'activity.html',{'activity':rows},u)
 
-@app.get('/staff',response_class=HTMLResponse)
-def staff_page(request:Request,u:User=Depends(require_admin),db:Session=Depends(get_db)):
-    users=db.scalars(select(User).order_by(User.email)).all()
-    return render(request,'staff.html',{'users':users},u)
+team_routes.install(app, require_admin, get_db, guard, render, redirect, ph)
+dispatch_policy.install(app, require_admin, get_db, guard, redirect)
 
-@app.post('/staff')
-def create_staff(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
-    guard(request,csrf)
-    email=email.strip().lower()
-    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email) or len(password)<12:
-        return redirect('/staff','Enter a valid email and a password with at least 12 characters.')
-    if db.scalar(select(User).where(User.email==email)):return redirect('/staff','An account already exists for this email.')
-    db.add(User(email=email,name=name[:150],password_hash=ph.hash(password),role='staff'))
-    db.commit();return redirect('/staff','Staff account created. Share the password through a secure channel.')
-
-@app.post('/staff/{user_id}/deactivate')
-def deactivate_staff(user_id:int,request:Request,csrf:str=Form(''),u:User=Depends(require_admin),db:Session=Depends(get_db)):
-    guard(request,csrf)
-    who=db.get(User,user_id)
-    if not who or who.id==u.id or who.role=='admin':raise HTTPException(400,detail='Cannot disable the admin account')
-    who.active=False;db.commit();return redirect('/staff','Staff access revoked.')
 
 # Public webhooks: auth is HMAC over raw body, not cookie or CSRF.
 @app.post('/webhooks/shopify')

@@ -12,13 +12,15 @@ from .providers import ProviderError,validated_artworks
 from .source_routing import get_routes, source_for, observed_providers
 from .config import settings
 from .ai_artwork import selected_are_current
+from .dispatch_policy import policy, separation_error
 
 PROVIDERS=('printway','dreamship')
 
-def live_dispatch_enabled():
-    return os.getenv('ENABLE_LIVE_DISPATCH','false').lower()=='true' and not settings.provider_test_mode
+def live_dispatch_enabled(db=None):
+    return policy(db).live_enabled
 
-def check(order:Order, provider:str, db):
+def check(order:Order, provider:str, db, actor_id=None, rules=None):
+    rules = rules or policy(db)
     errors=[];notices=[];rows=[]
     if provider not in PROVIDERS:
         return {'ok':False,'errors':['Invalid provider'],'notices':[],'items':[],'live_enabled':False}
@@ -43,6 +45,8 @@ def check(order:Order, provider:str, db):
         errors.append('A dispatch already exists or is awaiting reconciliation. Duplicate submission blocked.')
     if any(j.needs_attention for j in jobs):
         errors.append('The provider order requires reconciliation')
+    if separation := separation_error(lines, actor_id, rules):
+        errors.append(separation)
     observed = observed_providers(order)
     for item in lines:
         start = len(errors)
@@ -97,7 +101,7 @@ def check(order:Order, provider:str, db):
         notices.append('If this Printify shop uses automatic approval, new orders may enter production automatically.')
         if not (settings.printify_token and settings.printify_shop_id):
             errors.append('The Printify API token or Shop ID is missing from the web service')
-        if not settings.provider_test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
+        if not rules.test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
             errors.append('Confirm that Printify Order Approval is set to Manual')
     if provider=='printway':
         notices.append('Printway may charge for a new order automatically, depending on the account settings.')
@@ -110,13 +114,13 @@ def check(order:Order, provider:str, db):
     if provider=='dreamship':
         if not settings.dreamship_token:
             errors.append('The direct Dreamship API token is missing from the web service')
-        if settings.provider_test_mode:
+        if rules.test_mode:
             notices.append('Dreamship creates test orders only (test_order=true). They incur no charge and do not enter production.')
-    if not settings.provider_test_mode and not live_dispatch_enabled():
+    if not rules.test_mode and not rules.live_enabled:
         notices.append('Live dispatch is disabled (ENABLE_LIVE_DISPATCH=false).')
-    if settings.provider_test_mode and provider!='dreamship':
+    if rules.test_mode and provider!='dreamship':
         notices.append('Printway order creation is disabled in test mode.')
     return {'ok':not errors,'errors':errors,'notices':notices,'items':rows,
             'has_shipping_phone':bool(shipping_phone(shipping)),
-            'live_enabled':live_dispatch_enabled(),
-            'test_mode':settings.provider_test_mode,'provider':provider,'order_id':order.id}
+            'live_enabled':rules.live_enabled,
+            'test_mode':rules.test_mode,'provider':provider,'order_id':order.id}

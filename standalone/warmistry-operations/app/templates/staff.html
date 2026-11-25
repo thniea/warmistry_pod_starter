@@ -1,2 +1,77 @@
-{% extends 'base.html' %}{% block breadcrumb %}Staff{% endblock %}{% block title %}Staff · Warmistry{% endblock %}
-{% block content %}<div class="pageheading"><div><div class="overline">SETTINGS / TEAM</div><h1>Order review staff</h1><p>Administrators can grant and revoke staff access to the dashboard.</p></div></div><div class="detail-grid"><div class="main-detail"><section class="panel"><div class="panel-heading"><h2>Staff directory</h2></div><div class="table-wrap"><table><thead><tr><th>Full name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>{% for member in users %}<tr><td>{{member.name}}</td><td>{{member.email}}</td><td><span class="pill {{'blue' if member.role=='admin' else 'muted'}}">{{member.role}}</span></td><td>{{'Active' if member.active else 'Deactivated'}}</td><td>{% if member.id != user.id and member.role!='admin' and member.active %}<form action="/staff/{{member.id}}/deactivate" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Revoke access</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div></section></div><aside class="detail-aside"><section class="panel aside-card"><h2>Add staff member</h2><form action="/staff" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Full name<input name="name" required></label><label>Email<input type="email" name="email" required></label><label>Initial password<input type="password" name="password" minlength="12" required autocomplete="new-password"></label><button class="btn primary widebtn">Create staff account</button><p class="soft-note" style="margin-top:13px">Share the initial password through a separate secure channel. Warmistry does not email or store plaintext passwords.</p></form></section></aside></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Staff · Warmistry{% endblock %}
+{% block breadcrumb %}Staff{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/team.css?v=1">
+<div class="pageheading"><div><div class="overline">SETTINGS / TEAM</div><h1>Staff</h1></div>
+  <a class="btn outline small" href="#permission-matrix">Role permissions</a>
+</div>
+<div class="team-layout">
+  <section class="panel team-directory">
+    <div class="panel-heading"><div><h2>Staff directory</h2><p>{{total}} {{'account' if total == 1 else 'accounts'}}{% if q or role or status %} matching your filters{% endif %}</p></div></div>
+    <form method="get" action="/staff" class="team-filters">
+      <label>Find staff<input type="search" name="q" value="{{q}}" placeholder="Name or email"></label>
+      <label>Role<select name="role"><option value="">All roles</option>{% for key,label in roles.items() %}<option value="{{key}}" {% if key==role %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+      <label>Status<select name="status"><option value="">All statuses</option>{% for key,label in statuses.items() %}<option value="{{key}}" {% if key==status %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+      <button class="btn small outline">Filter</button>{% if q or role or status %}<a class="quiet-link" href="/staff">Clear</a>{% endif %}
+    </form>
+    <div class="table-wrap"><table class="team-table"><thead><tr><th>Name and email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Orders this week</th><th>Latest activity</th><th><span class="team-sr">Actions</span></th></tr></thead>
+      <tbody>{% for row in rows %}{% set m=row.member %}<tr data-team-row>
+        <td><a class="row-link" href="/staff/{{m.id}}" data-team-profile>{{m.name or m.email}}</a><small>{{m.email}}</small></td>
+        <td>{{roles.get(row.role,'Unknown')}}</td>
+        <td><span class="pill {{'success' if row.status=='active' else 'amber' if row.status=='suspended' else 'muted'}}">{{statuses.get(row.status,'Unknown')}}</span></td>
+        <td>{{when(row.last_login) or 'No record'}}</td><td class="team-count">{{row.stats.week_orders}}</td>
+        <td>{{row.stats.last_action or 'No record'}}{% if row.stats.last_at %}<small>{{when(row.stats.last_at)}}</small>{% endif %}</td>
+        <td><details class="team-menu"><summary aria-label="Actions for {{m.name or m.email}}" title="Account actions">⋯</summary><nav aria-label="Account actions">
+          <a href="/staff/{{m.id}}">View profile</a>
+          {% if row.status!='revoked' %}
+            {% if m.id!=user.id %}<a href="/staff/{{m.id}}?manage=role#account-controls">Edit role</a>{% endif %}
+            <a href="/staff/{{m.id}}?manage=reset#account-controls">Reset password</a>
+            {% if m.id != user.id %}{% if row.status=='suspended' %}<a href="/staff/{{m.id}}?manage=activate#account-controls">Reactivate</a>
+            {% else %}<a href="/staff/{{m.id}}?manage=suspend#account-controls">Suspend account</a>{% endif %}
+            <a href="/staff/{{m.id}}?manage=revoke#account-controls" class="team-danger">Revoke access</a>{% endif %}
+          {% endif %}
+        </nav></details></td>
+      </tr>{% else %}<tr><td colspan="7" class="emptyrow">No staff accounts match these filters.</td></tr>{% endfor %}</tbody></table></div>
+    {% if pages>1 %}<div class="tablefooter"><span>Page {{page}} of {{pages}}</span><div>
+      {% if page>1 %}<a class="btn outline small" href="{{page_link(page-1)}}">Previous</a>{% endif %}
+      {% if page<pages %}<a class="btn outline small" href="{{page_link(page+1)}}">Next</a>{% endif %}
+    </div></div>{% endif %}
+  </section>
+  <section class="panel aside-card team-add"><h2>Add staff member</h2><form method="post" action="/staff">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <label>Full name<input name="name" autocomplete="off" maxlength="150" required></label>
+    <label>Email<input type="email" name="email" maxlength="254" autocomplete="off" required></label>
+    <label>Initial password<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
+    <label>Role<select name="role" data-role-picker>{% for key,label in roles.items() %}<option value="{{key}}" {% if key=='reviewer' %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+    <div class="role-hint" aria-live="polite">{% for key,label in roles.items() %}
+      <div data-role-hint="{{key}}" {% if key!='reviewer' %}hidden{% endif %}>
+        <strong>{{label}}</strong>
+        <p>View orders and customers.</p>
+        {% if matrix[key] %}<ul>{% for perm,action_label in permissions.items() if perm in matrix[key] and perm != 'dispatch_live' %}
+          {% if loop.index<=3 %}<li>{{action_label}}</li>{% endif %}{% endfor %}</ul>{% endif %}
+        <b class="{{'team-live' if 'dispatch_live' in matrix[key] else ''}}">Live dispatch {{'allowed' if 'dispatch_live' in matrix[key] else 'restricted'}}</b>
+        {% if matrix[key]|length>3 %}<a class="quiet-link" href="#permission-matrix">View all permissions</a>{% endif %}
+      </div>{% endfor %}
+    </div>
+    <button class="btn primary widebtn">Create account</button><p class="soft-note">Share the initial password through a secure channel.</p>
+  </form></section>
+</div>
+<section class="panel team-permissions" id="permission-matrix">
+  <div class="panel-heading"><div><h2>Role permissions</h2><p>All roles can view orders and customers. Locked permissions define each role’s limits.</p></div></div>
+  <form method="post" action="/staff/matrix"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{version}}">
+    <div class="table-wrap"><table class="permission-table"><thead><tr><th scope="col">Permission</th>
+      {% for label in roles.values() %}<th scope="col">{{label}}</th>{% endfor %}</tr></thead><tbody>
+      {% for permission,label in permissions.items() %}<tr><th scope="row">{{label}}</th>
+        {% for key,role_label in roles.items() %}<td>{% if editable(key,permission) %}
+          <input type="checkbox" name="grant" value="{{key}}:{{permission}}" aria-label="{{role_label}} · {{label}}" {% if permission in matrix[key] %}checked{% endif %}>
+          {% else %}<input type="checkbox" disabled aria-label="{{role_label}} · {{label}} · locked" title="Fixed for this role" {% if permission in matrix[key] %}checked{% endif %}>{% endif %}
+        </td>{% endfor %}
+      </tr>{% endfor %}
+    </tbody></table></div>
+    <div class="team-matrix-footer"><p>Changes apply to everyone with the selected role. Assign print approval and live dispatch to different roles to separate these duties.</p>
+      <button class="btn primary">Save permissions</button></div>
+  </form>
+</section>
+<script src="/static/team.js?v=1" defer></script>
+{% endblock %}

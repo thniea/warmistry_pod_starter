@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+{% block title %}{{member.name or member.email}} · Staff · Warmistry{% endblock %}
+{% block breadcrumb %}<a href="/staff">Staff</a> / Profile{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/team.css?v=1">
+<div class="pageheading crm-heading"><div class="withavatar"><span class="avatar light" aria-hidden="true">{{(member.name or member.email)[:1]|upper}}</span><div>
+  <h1>{{member.name or member.email}}</h1><p>{{roles.get(role,'Unknown role')}} · {{member.email}}</p></div></div>
+  <a class="btn outline small" href="/staff">Staff directory</a>
+</div>
+<nav class="crm-sections" aria-label="Staff profile sections"><a href="#performance">Performance</a><a href="#activity">Activity</a><a href="#sessions">Sign-in history</a><a href="#account-controls">Account access</a></nav>
+<div class="team-profile-layout">
+  <div class="team-stack">
+    <section class="panel" id="performance">
+      <div class="panel-heading"><div><h2>Review performance</h2><p>Distinct orders approved · US Pacific time</p></div></div>
+      <div class="team-kpis">{% for label,value in [('Today', kpi.today),('This week', kpi.week),('This month', kpi.month)] %}<div><span>{{label}}</span><strong>{{value}}</strong></div>{% endfor %}</div>
+      <dl class="team-details team-metrics">
+        <div><dt>Average time to approval</dt><dd>{{'%.1f min'|format(kpi.average_minutes) if kpi.average_minutes is not none else 'Insufficient data'}}</dd>
+          <small>Target ≤ 15 min · {{kpi.timed_orders}} timed {{'order' if kpi.timed_orders==1 else 'orders'}} this month</small></div>
+        <div><dt>Reworked after approval</dt><dd>{{'%.1f%%'|format(kpi.rework_rate) if kpi.rework_rate is not none else 'Insufficient data'}}</dd>
+          <small>{{kpi.reworked_orders}} of {{kpi.reviewed_orders}} approved orders this month</small></div>
+        <div><dt>Provider overrides</dt><dd>{{kpi.overrides}}</dd><small>Recorded changes from the recommended provider this month</small></div>
+      </dl>
+    </section>
+    <section class="panel" id="activity">
+      <div class="panel-heading"><div><h2>Activity timeline</h2><p>{{timeline.total}} matching {{'event' if timeline.total==1 else 'events'}}</p></div><a class="btn outline small" href="{{csv_link}}">Export CSV</a></div>
+      <form class="team-filters" action="/staff/{{member.id}}#activity" method="get">
+        <label>Action<select name="category"><option value="">All actions</option>{% for key,label in categories.items() if key %}
+          <option value="{{key}}" {% if category==key %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+        <label>From<input type="date" name="start" value="{{start}}"></label>
+        <label>Through<input type="date" name="end" value="{{end}}"></label><button class="btn small outline">Filter activity</button>
+        {% if category or start or end %}<a class="quiet-link" href="/staff/{{member.id}}#activity">Clear</a>{% endif %}
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Object</th><th>Result</th></tr></thead><tbody>
+        {% for event in timeline.rows %}<tr><td>{{when(event.at)}}</td><td>{{event.action}}</td>
+          <td>{% if event.url %}<a href="{{event.url}}" class="row-link">{{event.object}}</a>{% else %}{{event.object or '—'}}{% endif %}</td><td>{{event.result}}</td></tr>
+        {% else %}<tr><td class="emptyrow" colspan="4">No matching activity.</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% if timeline.pages>1 %}<div class="tablefooter"><span>Page {{timeline.page}} of {{timeline.pages}}</span><div>
+        {% if timeline.page>1 %}<a class="btn outline small" href="{{timeline_link(timeline.page-1)}}">Previous</a>{% endif %}
+        {% if timeline.page<timeline.pages %}<a class="btn outline small" href="{{timeline_link(timeline.page+1)}}">Next</a>{% endif %}
+      </div></div>{% endif %}
+    </section>
+    <section class="panel" id="sessions">
+      <div class="panel-heading"><h2>Sign-in history</h2>
+      {% if status=='active' and sessions %}<form action="/staff/{{member.id}}/signout" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+        <button class="btn outline small">Sign out all devices</button></form>{% endif %}</div>
+      <div class="table-wrap"><table class="team-sessions"><thead><tr><th>Signed in</th><th>Device / browser</th><th>IP address</th><th>Session</th></tr></thead><tbody>
+        {% for login in sessions %}<tr><td>{{when(login.started_at)}}</td><td>{{login.device or 'Unavailable'}}</td><td>{{login.ip or 'Unavailable'}}</td>
+          <td>{{'Active' if session_active(login) else 'Ended' if login.ended_at else 'Expired'}}{% if login.ended_at %}<small>{{when(login.ended_at)}}</small>{% endif %}</td></tr>
+        {% else %}<tr><td colspan="4" class="emptyrow">No recorded sign-ins.</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% if session_pages>1 %}<div class="tablefooter"><span>Page {{sessions_page}} of {{session_pages}}</span><div>
+        {% if sessions_page>1 %}<a class="btn outline small" href="{{session_link(sessions_page-1)}}">Previous</a>{% endif %}
+        {% if sessions_page<session_pages %}<a class="btn outline small" href="{{session_link(sessions_page+1)}}">Next</a>{% endif %}
+      </div></div>{% endif %}
+    </section>
+  </div>
+  <aside class="team-stack">
+    <section class="panel aside-card"><h2>Account details</h2><dl class="team-details">
+      <div><dt>Full name</dt><dd>{{member.name or 'Not recorded'}}</dd></div><div><dt>Email</dt><dd>{{member.email}}</dd></div>
+      <div><dt>Role</dt><dd>{{roles.get(role, 'Unknown')}}</dd></div>
+      <div><dt>Status</dt><dd><span class="pill {{'success' if status=='active' else 'amber' if status=='suspended' else 'muted'}}">{{statuses.get(status,'Unknown')}}</span></dd></div>
+      <div><dt>Account created</dt><dd>{{when(meta.created_at) if meta and meta.created_at else 'Not recorded'}}</dd></div>
+      <div><dt>Created by</dt><dd>{% if creator %}<a class="quiet-link" href="/staff/{{creator.id}}">{{creator.name or creator.email}}</a>{% else %}Not recorded{% endif %}</dd></div>
+      <div><dt>Last sign-in</dt><dd>{{when(last_login) or 'Not recorded'}}</dd></div>
+    </dl></section>
+    <section class="panel aside-card team-access" id="account-controls"><h2>Account access</h2>
+      {% if status=='revoked' %}<p>Access was revoked. This account’s history is available for review.</p>
+      {% else %}
+      {% if member.id!=user.id %}<details {% if manage=='role' %}open{% endif %}><summary>Edit role</summary>
+        <form action="/staff/{{member.id}}/role" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+        <label>Role<select name="role">{% for key,label in roles.items() %}<option value="{{key}}" {% if role==key %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+        <small>A role change signs this person out of all devices.</small><button class="btn outline small">Save role</button></form></details>{% endif %}
+      <details {% if manage=='reset' %}open{% endif %}><summary>Reset password</summary><form action="/staff/{{member.id}}/reset" method="post">
+        <input type="hidden" name="csrf" value="{{csrf}}"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
+        <small>Share the new password securely. Resetting it ends all current sessions.</small><button class="btn outline small">Reset password</button></form></details>
+      {% if member.id!=user.id %}
+        {% if status=='active' %}<details {% if manage=='suspend' %}open{% endif %}><summary>Suspend account</summary><form method="post" action="/staff/{{member.id}}/suspend">
+          <input type="hidden" name="csrf" value="{{csrf}}"><p>Suspend access for {{member.name or member.email}}? An administrator can reactivate this account.</p>
+          <button class="btn outline small">Suspend account</button></form></details>
+        {% elif status=='suspended' %}<details {% if manage=='activate' %}open{% endif %}><summary>Reactivate account</summary><form method="post" action="/staff/{{member.id}}/activate">
+          <input type="hidden" name="csrf" value="{{csrf}}"><p>Allow {{member.name or member.email}} to sign in again.</p><button class="btn outline small">Reactivate account</button></form></details>{% endif %}
+        <details {% if manage=='revoke' %}open{% endif %}><summary class="team-danger">Revoke access</summary><form action="/staff/{{member.id}}/revoke" method="post">
+          <input type="hidden" name="csrf" value="{{csrf}}"><p><strong>Revoke access for {{member.name or member.email}}?</strong> Revocation permanently closes sign-in access and retains this person’s activity history.</p>
+          <label class="team-confirm"><input type="checkbox" name="confirm" value="revoke" required> I confirm permanent revocation.</label>
+          <button class="btn primary small">Revoke access</button></form></details>
+      {% endif %}{% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

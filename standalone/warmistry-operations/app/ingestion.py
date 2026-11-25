@@ -4,6 +4,7 @@ import hashlib,json,re
 from datetime import datetime,timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from .staff_metrics import record_rework
 from .source_routing import get_routes, source_for, assign_source, observed_providers
 from .models import Customer,Order,Item,Mapping,Job,Activity
 
@@ -201,7 +202,9 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
             for field in ('provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location'):
                 if not getattr(item,field) or field=='provider':setattr(item,field,getattr(mapped,field))
         fp=signature(item)
-        if address_changed or (old_fp and old_fp!=fp): item.reviewed=False;item.review_signature=''
+        if address_changed or (old_fp and old_fp!=fp):
+            record_rework(db, item)
+            item.reviewed=False;item.review_signature=''
         elif not old_fp:item.reviewed=False
         if (old_fp and old_fp!=fp):material_change=True
     # Shopify can remove order lines after an edit; never discard a line from an already dispatched order.
@@ -283,6 +286,7 @@ def enrich_teeinblue(db:Session, order:Order, data:dict):
             link=safe_http_url(x if isinstance(x,str) else x.get('url',''))
             if link:found.append({'key':(x.get('key','front') if isinstance(x,dict) else 'front'),'url':link})
         if found and j(found)!=matched.designs_json:
+            record_rework(db, matched)
             matched.designs_json=j(found);matched.reviewed=False;matched.review_signature=''
         raw_provider=str(entry.get('fulfillment_provider') or entry.get('provider') or '').lower()
         if raw_provider:matched.provider_hint=raw_provider[:100]

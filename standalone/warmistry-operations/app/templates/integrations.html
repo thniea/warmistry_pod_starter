@@ -1,5 +1,6 @@
 {% extends 'base.html' %}{% block breadcrumb %}API connections{% endblock %}{% block title %}Connections · Warmistry{% endblock %}
 {% block content %}<div class="pageheading"><div><div class="overline">SETTINGS / INTEGRATIONS</div><h1>Integrations</h1><p>Credentials are stored in server environment variables. API tokens are hidden from this page.</p></div></div>
+{% if can('mode_admin') %}{% include 'dispatch_policy_form.html' %}{% endif %}
 <div class="notice subtle"><strong>Order source:</strong> {{states.order_source|upper}}. Airtable imports are read-only and never trigger dispatch.</div>
 <div class="panel integration-card" style="margin-bottom:20px">
 <div class="integration-head"><div class="integration-logo tib">A</div><div><h2>Airtable · Warmistry 2026</h2><p>Orders · Order items · Product Management · Customer</p></div><span class="pill {{'success' if states.airtable else 'amber'}}">{{'PAT and base ID configured' if states.airtable else 'Not configured'}}</span></div>
@@ -36,7 +37,7 @@
 <p>Last checked {{states.tracking_poll.checked_at}} · {{states.tracking_poll.checked}} provider orders checked · {{states.tracking_poll.errors}} errors.</p>
 {% if states.tracking_web %}<p>Web Service · {{states.tracking_web.providers|join(', ')}} · {{states.tracking_web.checked_at or states.tracking_web.worker_tick}} · {{states.tracking_web.checked or 0}} provider orders checked · {{states.tracking_web.errors or 0}} errors.</p>{% endif %}
 {% endif %}
-<a class="btn outline" href="/mappings">Configure and approve provider mappings</a>
+{% if can('mapping') %}<a class="btn outline" href="/mappings">Configure and approve provider mappings</a>{% endif %}
 </div></div>
 <div class="integration-grid">
 <div class="panel integration-card"><div class="integration-head"><div class="integration-logo shop">S</div><div><h2>Shopify</h2><p>Fallback order source when Airtable is active</p></div><span class="pill {{'success' if states.shopify else 'amber'}}">{{'Configured' if states.shopify else 'Disconnected'}}</span></div><div class="integration-body"><p>Authenticate with a Dev Dashboard app client ID and secret or a legacy custom app Admin API access token. Webhooks update orders when they change.</p><div class="code-label">SHOPIFY_SHOP_DOMAIN + (SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET or SHOPIFY_ADMIN_API_ACCESS_TOKEN)</div><form action="/integrations/check-shopify" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn" {% if not states.shopify %}disabled{% endif %}>✓ Check Shopify connection (read-only)</button></form><form action="/integrations/sync" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn primary" {% if not states.shopify or states.order_source!="shopify" %}disabled{% endif %}>⟳ Sync Shopify orders</button></form></div></div>

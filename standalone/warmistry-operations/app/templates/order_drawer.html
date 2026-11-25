@@ -51,18 +51,19 @@
   </section>
   {% else %}<p>No line items.</p>{% endfor %}
   {% set ship = obj(order.shipping_json, {}) %}
-  {% set name = (order.customer_name or (customer.name if customer else ''))|customer_display_name %}
+  {% set name = (order.customer_name or (customer.name if customer else ''))|customer_display_name|contact_text %}
   <section class="drawer-card" aria-label="Customer">
     <h3>Customer</h3>
     <div class="customer-identity"><span class="avatar light" aria-hidden="true">{{name[:1]|upper or '·'}}</span>
       <strong>{{name or 'Name unavailable'}}</strong>
       {% if customer %}<a class="quiet-link" href="/customers/{{customer.id}}">View customer profile →</a>{% endif %}
     </div>
-    {{contact_row('✉', 'Email', order.customer_email or (customer.email if customer else ''))}}
+    {% if can('customer_contact') %}{{contact_row('✉', 'Email', order.customer_email or (customer.email if customer else ''))}}
     {{contact_row('☎', 'Phone', ship.phone or (customer.phone if customer else ''))}}
     {% set recipient = ship.name or [ship.firstName,ship.lastName]|select|join(' ') %}
     {% set postal = address(ship) %}
     {{contact_row('⌖', 'Shipping address', ([recipient,postal]|select|join('\n')) if recipient and recipient|lower != name|lower else postal)}}
-    {% if order.note|trim %}<div class="customer-note"><b>Customer note</b><div>{{order.note}}</div></div>{% endif %}
+    {% else %}<small class="work-muted">Contact details restricted</small>{% endif %}
+    {% if order.note|trim %}<div class="customer-note"><b>Customer note</b><div>{{order.note|contact_text}}</div></div>{% endif %}
   </section>
 </div>

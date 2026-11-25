@@ -133,7 +133,7 @@ class Dreamship(Provider):
         return {'Authorization':f'Bearer {settings.dreamship_token}','Content-Type':'application/json'}
     def create(self,external_ref,order,items):
         return self.send_create(*self.prepare_create(external_ref,order,items))
-    def prepare_create(self,external_ref,order,items):
+    def prepare_create(self,external_ref,order,items, *, test_mode=None):
         sh=obj(order.shipping_json)
         lines=[]
         for i in items:
@@ -141,7 +141,7 @@ class Dreamship(Provider):
             arts=validated_artworks(i)
             lines.append({'item_variant':int(i.variant_id),'quantity':i.remaining,
                           'print_areas':[{'key':key,'url':url} for key,url in arts.items()]})
-        body={'reference_id':external_ref,'test_order':settings.provider_test_mode,
+        body={'reference_id':external_ref,'test_order':settings.provider_test_mode if test_mode is None else test_mode,
               'shipping_method':'economy',
               'address':{'first_name':sh.get('firstName') or sh.get('first_name') or order.customer_name.split(' ')[0],
                          'last_name':sh.get('lastName') or sh.get('last_name') or ' '.join(order.customer_name.split(' ')[1:]),

@@ -28,21 +28,22 @@
       <small>Reference ID {{job.supplier_reference}}</small>
       {% if job.raw_status %}<small>Provider status · {{job.raw_status}}</small>{% endif %}
       {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
-      {% if job.status == 'uncertain' and user.role == 'admin' %}
+      {% if job.status == 'uncertain' and can('dispatch_test' if snapshot.get('test_order') else 'dispatch_live') %}
       <form method="post" action="/jobs/{{job.id}}/reconcile" class="inline-form">
         <input type="hidden" name="csrf" value="{{csrf}}">
         <input required placeholder="Verified provider order ID" name="remote_id">
         <button class="btn outline small">Reconcile</button>
       </form>
       {% endif %}
-    {% elif lines %}
+    {% elif lines and can('dispatch_test' if test_mode else 'dispatch_live') %}
       <form method="post" action="/orders/{{order.id}}/release" class="inline-form release-confirm"
             data-provider="{{p|capitalize}}" data-test="{{'true' if test_mode else 'false'}}">
         <input type="hidden" name="csrf" value="{{csrf}}">
         <input type="hidden" name="provider" value="{{p}}">
+        <input type="hidden" name="expected_mode" value="{{'test' if test_mode else 'live'}}">
         <label class="checkrow"><input type="checkbox" name="source_checked" value="yes" required>I verified in Teeinblue, Shopify and the provider dashboard that this order has not already been sent.</label>
         <button class="btn primary small" type="submit"
-                {% if user.role not in ('admin','staff') or not report.ok or (test_mode and p!='dreamship') or (not test_mode and not live_dispatch_enabled) %}disabled title="Order is not ready for direct dispatch"{% endif %}>{{'Confirm test dispatch' if test_mode else 'Confirm dispatch'}} →</button>
+                {% if not report.ok or (test_mode and p!='dreamship') or (not test_mode and not live_dispatch_enabled) %}disabled title="Order is not ready for direct dispatch"{% endif %}>{{'Confirm test dispatch' if test_mode else 'Confirm dispatch'}} →</button>
       </form>
     {% endif %}
   </div>

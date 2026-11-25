@@ -16,6 +16,7 @@ from .ingestion import customer_fields, j, obj, observed_fields, review_form_sig
 from .providers import artwork_area
 from .models import Activity, AiArtwork, ArtworkFile, ArtworkOverride, DirectSku, Item, Order, utcnow
 from .source_routing import get_routes, source_for
+from .staff_metrics import record_rework
 
 DesignError = ai_image.DesignError
 JOB_TTL = timedelta(minutes=15)
@@ -259,6 +260,7 @@ def choose(db, order_id, item_id, area, token, version, actor):
     row.object_key, row.sha256, row.mime = draft.file_key, draft.sha256, 'image/png'
     row.filename, row.created_by, row.size_bytes = f'AI · {area}.png', actor, len(draft.content)
     db.add_all([row, ArtworkFile(object_key=draft.file_key, content=draft.content)])
+    record_rework(db, item)
     item.reviewed, item.review_signature, item.reviewed_by = False, '', None
     db.add(Activity(order_id=order_id, actor=str(actor), event='ai_artwork_selected',
                     detail=f'Line item {item.id} · {area} · {draft.id[:12]}'))

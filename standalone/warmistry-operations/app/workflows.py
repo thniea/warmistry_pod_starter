@@ -4,9 +4,14 @@ from datetime import datetime,timezone,timedelta
 from sqlalchemy import select,update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from .models import Order,Item,Job,Activity,Mapping,Event,State
+from .models import Order,Item,Job,Activity,Mapping,Event,State,User
 from .db import SessionLocal
 from .config import settings
+from .dispatch_policy import policy
+from .rbac import allowed, lock_access_changes
+from .source_routing import get_routes, source_for, observed_providers
+from .staff_metrics import record_rework
+from .team_accounts import session_user
 from .providers import adapter,ProviderError,AmbiguousSend,normalize_status,normalize_shipments,validated_artworks,artwork_manifest
 from .ingestion import obj,j,signature
 logger=logging.getLogger(__name__)
@@ -41,7 +46,7 @@ def review_item(db:Session,item_id:int,user_id:int):
     validated_artworks(item)
     if not item.variant_id:raise WorkflowError('Missing provider variant ID')
     item.reviewed=True;item.review_signature=signature(item);item.reviewed_by=user_id
-    db.add(Activity(order_id=item.order_id,actor=str(user_id),event='review',detail=f'QA approved item {item.shopify_id}'))
+    db.add(Activity(order_id=item.order_id,actor=str(user_id),event='review',detail=f'QA approved item {item.shopify_id} [rework tracked]'))
 
 def update_item_mapping(db:Session,item_id:int,fields:dict,user_id:int):
     item=db.get(Item,item_id)
@@ -49,6 +54,12 @@ def update_item_mapping(db:Session,item_id:int,fields:dict,user_id:int):
     jobs=db.scalars(select(Job).where(Job.order_id==item.order_id)).all()
     if any(j.status!='ready' and j.provider in (item.provider,fields.get('provider',item.provider)) for j in jobs):
         raise WorkflowError('Provider job already released; changes must be reconciled outside this form')
+    prior_provider = item.provider
+    route = source_for(get_routes(db), item.sku)
+    known_providers = {str(p).strip().lower() for p in (
+        observed_providers(item.order).get(item.id), item.provider_hint,
+        route.get('provider') if route and not route.get('changed') else None) if p}
+    before = signature(item)
     allowed=['provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location']
     for name in allowed:
         if name in fields:
@@ -63,31 +74,45 @@ def update_item_mapping(db:Session,item_id:int,fields:dict,user_id:int):
         for x in arr:
             if not isinstance(x,dict) or not safe_http_url(x.get('url','')):raise WorkflowError('A design URL is invalid')
         item.designs_json=j(arr)
-    item.reviewed=False;item.review_signature=''
+    # Rework is a material change after approval, not a repeat save of the same values.
+    if before != signature(item):
+        record_rework(db,item)
+        item.reviewed=False;item.review_signature=''
+    if (len(known_providers) == 1 and item.provider and item.provider != prior_provider
+            and item.provider not in known_providers and 'conflict' not in known_providers):
+        source = next(iter(known_providers))
+        db.add(Activity(order_id=item.order_id, actor=str(user_id), event='provider_override',
+                        detail=f'{source.capitalize()} → {item.provider.capitalize()} · SKU {item.sku}'))
     db.add(Activity(order_id=item.order_id,actor=str(user_id),event='mapping',detail=f'Updated provider mapping for {item.shopify_id}'))
 
-def release_order(order_id:int,provider:str,actor_id:int, client=None):
+def release_order(order_id:int,provider:str,actor_id:int, client=None, *, expected_mode='test', session_token=None):
     """Manual-only dispatch. Persist 'creating' + snapshot before external request.
     No retry after any network call of uncertain outcome.
     """
     if provider not in ('printway','dreamship'):raise WorkflowError('Printify direct dispatch is disabled; only Printway and Dreamship are supported')
-    supplier=adapter(provider,client)
     with SessionLocal.begin() as db:
+        # Serialize the acceptance decision against policy changes and account revocations.
+        lock_access_changes(db)
+        rules = policy(db, lock=True)
+        actor = db.get(User, actor_id, with_for_update=True, populate_existing=True)
+        if not actor or not actor.active or not allowed(db, actor, 'dispatch_' + rules.mode):
+            raise WorkflowError('You do not have permission to dispatch in this mode.')
+        if session_token is not None and not session_user(db, actor_id, session_token):
+            raise WorkflowError('Your session has expired. Sign in again.')
+        if expected_mode != rules.mode:
+            raise WorkflowError('The dispatch mode has changed. Reload the order and confirm the current mode.')
+        if not rules.test_mode and not rules.live_enabled:
+            raise WorkflowError('Live supplier submission disabled: ENABLE_LIVE_DISPATCH=true is required')
+        if rules.test_mode and provider!='dreamship':
+            raise WorkflowError('Live supplier creation is disabled in test mode.')
         order=db.get(Order,order_id,with_for_update=True)
         if not order:raise WorkflowError('Order not found')
         check_shipping(order)
         items=group_items(order,provider)
-        if client is None:
-            from .direct_fulfillment import check, live_dispatch_enabled
-            inspection=check(order,provider,db)
-            if not inspection['ok']:
-                raise WorkflowError('Direct provider preflight failed: '+', '.join(inspection['errors'])[:250])
-            # Independent live dispatch kill switch. Changing PROVIDER_TEST_MODE alone
-            # is not enough to allow a paid production order.
-            if not settings.provider_test_mode and not live_dispatch_enabled():
-                raise WorkflowError('Live supplier submission disabled: ENABLE_LIVE_DISPATCH=true is required')
-            if settings.provider_test_mode and provider!='dreamship':
-                raise WorkflowError('Live supplier creation is disabled in PROVIDER_TEST_MODE')
+        from .direct_fulfillment import check
+        inspection = check(order, provider, db, actor_id=actor_id, rules=rules)
+        if not inspection['ok']:
+            raise WorkflowError('Direct provider preflight failed: '+', '.join(inspection['errors'])[:250])
         job=db.scalar(select(Job).where(Job.order_id==order_id,Job.provider==provider))
         if job and job.status!='ready':raise WorkflowError('Job already sent or awaiting reconciliation. Never send twice.')
         ref = order.dispatch_reference
@@ -104,7 +129,11 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
         if order.fulfillment=='FULFILLED':raise WorkflowError('Order marked fulfilled in Shopify; investigate before dispatch')
         # Freeze the reviewed payload before committing the claim. Never reload mutable
         # Shopify data or rebuild signed artwork URLs after the job enters 'creating'.
-        prepared=supplier.prepare_create(ref,order,items)
+        supplier = adapter(provider,client)
+        if provider == 'dreamship':
+            prepared = supplier.prepare_create(ref,order,items,test_mode=rules.test_mode)
+        else:
+            prepared = supplier.prepare_create(ref,order,items)
         snapshot={'order':{'shopify_id':order.shopify_id,'name':order.name,'customer_name':order.customer_name,
                            'customer_email':order.customer_email,'shipping':obj(order.shipping_json)},
                   'items':[{'shopify_id':i.shopify_id,'title':i.title,'sku':i.sku,'quantity':i.remaining,
@@ -113,7 +142,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
                             'variant_id':i.variant_id,'blueprint_id':i.blueprint_id,'print_provider_id':i.print_provider_id,
                             'printarea_key':i.printarea_key,'maker_location':i.maker_location,
                             'product_location':i.product_location} for i in items],
-                  'actor':actor_id,'test_order':settings.provider_test_mode,
+                  'actor':actor_id,'test_order':rules.test_mode,
                   'released_at':datetime.now(timezone.utc).isoformat()}
         # Atomic claim: competing workers cannot re-claim the same ready job.
         result=db.execute(update(Job).where(Job.id==job.id,Job.status=='ready').values(status='creating',submitted_snapshot=j(snapshot),updated_at=datetime.now(timezone.utc)))
@@ -128,7 +157,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None):
         with SessionLocal.begin() as db:
             job=db.get(Job,job_id)
             job.status='uncertain';job.last_error=str(ex)[:500];job.needs_attention=True
-            db.add(Activity(order_id=order_id,actor='system',event='uncertain',detail=f'{provider}: reconcile external ref {ref}'))
+            db.add(Activity(order_id=order_id,actor=str(actor_id),event='uncertain',detail=f'{provider}: reconcile external ref {ref}'))
         raise WorkflowError(f'The provider has not confirmed dispatch. Reconcile reference {ref} before continuing.') from ex
     with SessionLocal.begin() as db:
         j2=db.get(Job,job_id)
