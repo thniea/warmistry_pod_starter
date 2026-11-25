@@ -209,7 +209,7 @@ ACTIVE_TIB = ('sending', 'partially_sending', 'sent', 'partially_sent', 'partial
 FINISHED_TIB = ('fulfilled', 'cancelled', 'not_eligible', 'restocked')
 
 
-def provider_workload(db):
+def active_provider_orders(db):
     """Combine supplier jobs and per-line Teeinblue evidence for open production orders."""
     supported = ('printway', 'dreamship')
     open_order = (Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
@@ -226,29 +226,43 @@ def provider_workload(db):
     observed = db.execute(select(TeeinblueFulfillment.order_id, TeeinblueFulfillment.status,
                                  TeeinblueFulfillment.lines_json).join(Order)
                           .where(open_order, TeeinblueFulfillment.blocks_dispatch.is_(True)))
+    missing_provider = set()
     for order_id, status, lines in observed:
         for line in json.loads(lines).values():
             provider = (line.get('provider') or '').strip().lower()
-            if provider not in supported or line.get('tracking'):
-                continue
             stage = line.get('status')
-            if stage in ACTIVE_TIB or (status in ('sending', 'sent') and stage in (None, '', 'unknown')):
+            active_line = stage in ACTIVE_TIB or (status in ('sending', 'sent') and stage in (None, '', 'unknown'))
+            if not active_line or line.get('tracking'):
+                continue
+            if provider in supported:
                 active.add((order_id, provider))
-    counts = Counter(provider for _, provider in active - finished)
-    return {provider.title(): counts[provider] for provider in supported}
+            elif not provider and isinstance(line.get('item_id'), int):
+                missing_provider.add((order_id, line['item_id']))
+
+    # Older observations save the matched item ID but omit the source provider's name.
+    if missing_provider:
+        original = func.lower(func.coalesce(func.nullif(Item.provider_hint, ''), Item.provider))
+        items = select(Item.order_id, Item.id, original).where(
+            Item.id.in_({item_id for _, item_id in missing_provider}), original.in_(supported))
+        for order_id, item_id, provider in db.execute(items):
+            if (order_id, item_id) in missing_provider:
+                active.add((order_id, provider))
+    return active - finished
 
 
 def dashboard_sales(db, period='month', today=None):
     today = today or datetime.now(SHOP_TIME).date()
-    active = (Order.jobs.any(Job.status.in_(ACTIVE_JOBS)) |
-              Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(ACTIVE_TIB)))
+    active = active_provider_orders(db)
+    workload = Counter(provider for _, provider in active)
     reviews = Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines())))
     filters = {'total': None, 'today': OrderSales.sale_day == today,
                'yesterday': OrderSales.sale_day == today - timedelta(days=1),
-               'review': reviews, 'active': active, 'attention': needs_attention()}
+               'review': reviews, 'active': Order.id.in_({order_id for order_id, _ in active}),
+               'attention': needs_attention()}
     totals = {name: order_totals(db, condition) for name, condition in filters.items()}
     undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales).where(OrderSales.sale_day.is_(None)))
     period = period if period in PERIODS else 'month'
     return {'cards': totals, 'products': top_products(db, period, today), 'period': period,
-            'days': daily_orders(db, today), 'workload': provider_workload(db),
+            'days': daily_orders(db, today),
+            'workload': {name.title(): workload[name] for name in ('printway', 'dreamship')},
             'periods': PERIODS, 'undated': undated, 'today': today, 'yesterday': today - timedelta(days=1)}
