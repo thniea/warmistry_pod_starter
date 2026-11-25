@@ -110,7 +110,7 @@
     if (!onHome()) return;
     const draft = await request('claim');
     if (!draft || typeof draft.prompt !== 'string' || !Array.isArray(draft.files)) return;
-    const transfer = new DataTransfer();
+    const files = [];
     try {
       await waitForEditor();
       for (const [i,name] of draft.files.entries()) {
@@ -120,10 +120,12 @@
         if (!match) throw Error();
         const raw = atob(part.data.slice(match[0].length));
         const bytes = Uint8Array.from(raw, char => char.charCodeAt(0));
-        transfer.items.add(new File([bytes],name,{type:match[1]}));
+        files.push(new File([bytes],name,{type:match[1]}));
       }
       const editor = findEditor();
       if (!onHome() || !editor || editorText(editor).trim() || !draft.files.length) throw Error();
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
       const readyEditor = await attach(editor, transfer, draft.files);
       insert(readyEditor, draft.prompt);
       await delay(250);
@@ -131,7 +133,7 @@
       if (!onHome() || !current || !composer(current) || !attachmentState(composer(current), draft.files).ready) throw Error();
       await request('done');
     } catch {
-      if (onHome()) showRecovery(transfer.files);
+      if (onHome()) showRecovery(files);
       await request('failed');
     }
   }

@@ -157,7 +157,9 @@ def run():
         for case, chat, number in failures:
             expect(case.locator('[data-chat-status]')).to_contain_text('Chưa điền đủ',timeout=30000)
             expect(chat.locator('#prompt-textarea')).to_be_empty()
-            expect(chat.get_by_role('link',name='Tải teeinblue.png')).to_be_visible()
+            recovery = chat.locator('[role=status]')
+            assert 'teeinblue.png' in recovery.inner_text(), (number, recovery.inner_text())
+            expect(recovery.locator('a[download="teeinblue.png"]')).to_be_visible()
             assert attachment_names(chat) == ([] if number == 2 else ['customer-1.png'])
             assert chat.locator('body').get_attribute('data-sent') is None
 
