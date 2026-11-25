@@ -107,47 +107,56 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None, *, expect
             raise WorkflowError('Live supplier creation is disabled in test mode.')
         order=db.get(Order,order_id,with_for_update=True)
         if not order:raise WorkflowError('Order not found')
-        check_shipping(order)
-        items=group_items(order,provider)
-        from .direct_fulfillment import check
-        inspection = check(order, provider, db, actor_id=actor_id, rules=rules)
-        if not inspection['ok']:
-            raise WorkflowError('Direct provider preflight failed: '+', '.join(inspection['errors'])[:250])
-        job=db.scalar(select(Job).where(Job.order_id==order_id,Job.provider==provider))
-        if job and job.status!='ready':raise WorkflowError('Job already sent or awaiting reconciliation. Never send twice.')
-        ref = order.dispatch_reference
-        if not ref:
-            raise WorkflowError('A Shopify order number is required for dispatch.')
-        job = job or Job(order_id=order_id,provider=provider,status='ready')
-        job.external_ref = Job.reference_key(provider,ref)
-        db.add(job)
-        try:
-            db.flush()
-        except IntegrityError as exc:
-            raise WorkflowError(f'A dispatch already exists for {ref} at {provider}. Reconcile it before sending.') from exc
-        # Never ship when already fully fulfilled (even if stale local QA)
-        if order.fulfillment=='FULFILLED':raise WorkflowError('Order marked fulfilled in Shopify; investigate before dispatch')
-        # Freeze the reviewed payload before committing the claim. Never reload mutable
-        # Shopify data or rebuild signed artwork URLs after the job enters 'creating'.
-        supplier = adapter(provider,client)
-        if provider == 'dreamship':
-            prepared = supplier.prepare_create(ref,order,items,test_mode=rules.test_mode)
-        else:
-            prepared = supplier.prepare_create(ref,order,items)
-        snapshot={'order':{'shopify_id':order.shopify_id,'name':order.name,'customer_name':order.customer_name,
-                           'customer_email':order.customer_email,'shipping':obj(order.shipping_json)},
-                  'items':[{'shopify_id':i.shopify_id,'title':i.title,'sku':i.sku,'quantity':i.remaining,
-                            'designs':obj(i.designs_json,[]),'artwork':artwork_manifest(i),
-                            'review_signature':i.review_signature,'provider':provider,
-                            'variant_id':i.variant_id,'blueprint_id':i.blueprint_id,'print_provider_id':i.print_provider_id,
-                            'printarea_key':i.printarea_key,'maker_location':i.maker_location,
-                            'product_location':i.product_location} for i in items],
-                  'actor':actor_id,'test_order':rules.test_mode,
-                  'released_at':datetime.now(timezone.utc).isoformat()}
-        # Atomic claim: competing workers cannot re-claim the same ready job.
-        result=db.execute(update(Job).where(Job.id==job.id,Job.status=='ready').values(status='creating',submitted_snapshot=j(snapshot),updated_at=datetime.now(timezone.utc)))
-        if result.rowcount!=1:raise WorkflowError('Job currently being processed')
-        job_id=job.id
+        claim = claim_dispatch(db, order, provider, actor_id, rules, client)
+    return finish_dispatch(*claim)
+
+
+def claim_dispatch(db, order, provider, actor_id, rules, client=None):
+    order_id = order.id
+    check_shipping(order)
+    items=group_items(order,provider)
+    from .direct_fulfillment import check
+    inspection = check(order, provider, db, actor_id=actor_id, rules=rules)
+    if not inspection['ok']:
+        raise WorkflowError('Direct provider preflight failed: '+', '.join(inspection['errors'])[:250])
+    job=db.scalar(select(Job).where(Job.order_id==order_id,Job.provider==provider))
+    if job and job.status!='ready':raise WorkflowError('Job already sent or awaiting reconciliation. Never send twice.')
+    ref = order.dispatch_reference
+    if not ref:
+        raise WorkflowError('A Shopify order number is required for dispatch.')
+    job = job or Job(order_id=order_id,provider=provider,status='ready')
+    job.external_ref = Job.reference_key(provider,ref)
+    db.add(job)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise WorkflowError(f'A dispatch already exists for {ref} at {provider}. Reconcile it before sending.') from exc
+    # Never ship when already fully fulfilled (even if stale local QA)
+    if order.fulfillment=='FULFILLED':raise WorkflowError('Order marked fulfilled in Shopify; investigate before dispatch')
+    # Freeze the reviewed payload before committing the claim. Never reload mutable
+    # Shopify data or rebuild signed artwork URLs after the job enters 'creating'.
+    supplier = adapter(provider,client)
+    if provider == 'dreamship':
+        prepared = supplier.prepare_create(ref,order,items,test_mode=rules.test_mode)
+    else:
+        prepared = supplier.prepare_create(ref,order,items)
+    snapshot={'order':{'shopify_id':order.shopify_id,'name':order.name,'customer_name':order.customer_name,
+                       'customer_email':order.customer_email,'shipping':obj(order.shipping_json)},
+              'items':[{'shopify_id':i.shopify_id,'title':i.title,'sku':i.sku,'quantity':i.remaining,
+                        'designs':obj(i.designs_json,[]),'artwork':artwork_manifest(i),
+                        'review_signature':i.review_signature,'provider':provider,
+                        'variant_id':i.variant_id,'blueprint_id':i.blueprint_id,'print_provider_id':i.print_provider_id,
+                        'printarea_key':i.printarea_key,'maker_location':i.maker_location,
+                        'product_location':i.product_location} for i in items],
+              'actor':actor_id,'test_order':rules.test_mode,
+              'released_at':datetime.now(timezone.utc).isoformat()}
+    # Atomic claim: competing workers cannot re-claim the same ready job.
+    result=db.execute(update(Job).where(Job.id==job.id,Job.status=='ready').values(status='creating',submitted_snapshot=j(snapshot),updated_at=datetime.now(timezone.utc)))
+    if result.rowcount!=1:raise WorkflowError('Job currently being processed')
+    return job.id, order_id, provider, ref, actor_id, supplier, prepared
+
+
+def finish_dispatch(job_id, order_id, provider, ref, actor_id, supplier, prepared):
     try:
         remote=supplier.send_create(*prepared)
         if not remote or not str(remote).strip() or len(str(remote))>200:

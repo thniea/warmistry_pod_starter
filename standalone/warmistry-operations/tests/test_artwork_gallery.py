@@ -51,7 +51,9 @@ def test_replace_preview_payload_restore_and_protection(auth, monkeypatch):
     assert page.status_code==200
     assert 'Front' in page.text and 'Back' in page.text and 'Choose a PNG or JPG image' in page.text
     csrf=re.search(r'name="csrf" value="([^"]+)"',page.text).group(1)
-    old_signature=re.search(r'name="viewed_signature" value="([^"]+)"',page.text).group(1)
+    from app.ingestion import review_form_signature
+    with SessionLocal() as db:
+        old_signature=review_form_signature(db.get(Item,iid))
     base=f'/orders/{oid}/items/{iid}'
     data=image_bytes()
     def upload(area, file=data):

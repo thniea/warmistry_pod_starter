@@ -1,0 +1,112 @@
+"""Read-only evidence used before staff can release a shipment."""
+from . import teeinblue as tib
+from .config import settings
+from .providers import Dreamship, Printway
+from .shopify import Shopify
+
+
+class CheckFailed(ValueError):
+    pass
+
+
+def shopify_check(order, http):
+    if not tib._order_number(order):
+        raise CheckFailed("Shopify order ID missing. Sync the order.")
+    query = """query($id:ID!){order(id:$id){id name cancelledAt displayFinancialStatus
+        displayFulfillmentStatus fulfillments(first:1){id status}}}"""
+    data = Shopify(http).graph(query, {'id': order.shopify_id}).get('order')
+    if not data or data.get('id') != order.shopify_id or data.get('name') != order.dispatch_reference:
+        raise CheckFailed("Shopify could not verify this order's identity.")
+    if data.get('displayFinancialStatus') != 'PAID' or data.get('cancelledAt'):
+        raise CheckFailed("Shopify reports an unpaid or cancelled order.")
+    if data.get('displayFulfillmentStatus') != 'UNFULFILLED' or data.get('fulfillments') != []:
+        raise CheckFailed("Shopify fulfillment is active or could not be ruled out.")
+
+
+def teeinblue_check(order, http):
+    if not settings.teeinblue_api_key or not tib._order_number(order):
+        raise CheckFailed("Teeinblue order lookup is unavailable.")
+    response = http.get(tib._url(tib._order_number(order)),
+                        headers={'Authorization': 'Bearer ' + settings.teeinblue_api_key, 'Accept': 'application/json'})
+    response.raise_for_status()
+    doc = tib._document(response.json())
+    if not tib._verified_document(doc, order):
+        raise CheckFailed("Teeinblue could not verify this order's identity.")
+    status = tib._fulfillment_status(doc.get('tib_status'), tib.ORDER_TIB_STATUS)
+    store = tib._fulfillment_status(doc.get('fulfillment_status'))
+    if status != 'ready' or tib.FULFILLMENT_RANK[store] >= 3:
+        raise CheckFailed("Teeinblue does not report this order as ready and unsent.")
+    rows = tib._matched_lines(order, doc)
+    if {item.id for _, item in rows if item} != {item.id for item in order.items if item.remaining > 0} or any(item is None for _, item in rows):
+        raise CheckFailed("Teeinblue line items could not be fully reconciled.")
+    for line, _ in rows:
+        stage = tib._fulfillment_status(line.get('status'), tib.LINE_TIB_STATUS)
+        if (stage != 'ready' or line.get('tracking_number') or line.get('tracking_url') or
+                line.get('is_fulfilled') or tib.FULFILLMENT_RANK[tib._fulfillment_status(line.get('fulfillment_status'))] >= 3):
+            raise CheckFailed("Teeinblue has a line with tracking, a submission or an unverified status.")
+
+
+def dreamship_check(ref, http):
+    supplier = Dreamship(http)
+    # Check both literal reference formats used by merchant and channel imports.
+    for value in (ref, ref.lstrip('#')):
+        result = supplier._request('GET', supplier.base + '/orders/', headers=supplier.headers(),
+                                   params={'reference_id': value, 'limit': 1})
+        rows = result.get('results')
+        if not isinstance(rows, list) or type(result.get('count')) is not int:
+            raise CheckFailed("Dreamship returned an unverified search result.")
+        if any(str(row.get('reference_id', '')).lstrip('#') == ref.lstrip('#') for row in rows):
+            raise CheckFailed("An order with this reference already exists at Dreamship.")
+        if rows or result['count'] != 0 or result.get('next'):
+            raise CheckFailed("Dreamship did not confirm an empty search for this reference.")
+
+
+def printway_check(ref, http):
+    # Inspect returned merchant references across complete pages; a search term
+    # alone cannot prove absence across differently prefixed order names.
+    supplier = Printway(http)
+    key = ref.lstrip('#')
+    seen = set()
+    total = None
+    for page in range(1, 21):
+        result = supplier._request('GET', supplier.base + '/order/list', headers=supplier.headers(),
+                                   params={'page': page, 'limit': 100})
+        rows = result.get('data')
+        pages = result.get('totalPage')
+        if (result.get('success') is not True or not isinstance(rows, list) or
+                type(pages) is not int or pages < 0 or result.get('page') != page or
+                (total is not None and total != pages)):
+            break
+        total = pages
+        for row in rows:
+            if not isinstance(row, dict) or not row.get('order_name') or not row.get('pw_order_id'):
+                raise CheckFailed("Printway returned an incomplete order record.")
+            if str(row['order_name']).strip().lstrip('#').casefold() == key.casefold():
+                raise CheckFailed("An order with this reference already exists at Printway.")
+            if row['pw_order_id'] in seen:
+                raise CheckFailed("Printway pagination changed. Run the check again.")
+            seen.add(row['pw_order_id'])
+        if not rows and page < pages:
+            break
+        if page >= pages:
+            return
+    raise CheckFailed("Printway did not confirm a complete order search.")
+
+
+def reconcile_sources(order, providers, http):
+    reads = [('Shopify', lambda: shopify_check(order, http)), ('Teeinblue', lambda: teeinblue_check(order, http))]
+    for provider in providers:
+        lookup = {'dreamship': dreamship_check, 'printway': printway_check}[provider]
+        reads.append((provider.capitalize(), lambda fn=lookup: fn(order.dispatch_reference, http)))
+    results = []
+    for source, read in reads:
+        try:
+            read()
+        except CheckFailed as exc:
+            results.append((source, str(exc)))
+        except Exception:
+            # Vendor/OAuth exceptions may contain customer data or API response bodies.
+            results.append((source, f"{source} lookup unavailable. Check the connection and retry."))
+        else:
+            results.append((source, ''))
+    return results

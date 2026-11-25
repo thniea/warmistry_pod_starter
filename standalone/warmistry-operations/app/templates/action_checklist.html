@@ -1,0 +1,20 @@
+<ul class="automatic-checks" aria-label="Automatic checks">
+{% for check in action.checked %}
+  <li class="check-{{check.level}}">
+    <span class="check-mark" aria-hidden="true">{{'✓' if check.level=='ok' else '!' if check.level=='warning' else '×'}}</span>
+    <div><strong>{{check.label}}</strong><span><span class="sr-only">{{check.level}} · </span>{{check.detail|contact_text}}</span>
+    {% if check.fix %}<a href="{{check.fix}}">{{'Inspect' if check.level=='warning' else 'Resolve'}}</a>{% endif %}</div>
+  </li>
+{% endfor %}
+</ul>
+<form method="post" action="/orders/{{order.id}}/decision" data-order-decision>
+  <input type="hidden" name="csrf" value="{{csrf}}">
+  <input type="hidden" name="version" value="{{action.version}}">
+  <input type="hidden" name="proof" value="{{action.proof}}">
+  {% if action.warning %}<label>Reason for accepting the print warning<textarea name="reason" required maxlength="500" rows="2"></textarea></label>{% endif %}
+  <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if action.blocked %}disabled{% endif %}>
+    I checked the print files, product and {{'shipping address' if can('customer_contact') else 'address validation result'}} against the customer’s request.</label>
+  <button class="btn primary" data-blocked="{{'yes' if action.blocked else 'no'}}" disabled>
+    {% if action.mode=='approve' %}Approve print files{% elif action.mode=='send' %}{{'Send test order' if test_mode else 'Send to provider'}}{% else %}{{'Approve & send test order' if test_mode else 'Approve & send to provider'}}{% endif %}
+  </button>
+</form>

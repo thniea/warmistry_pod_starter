@@ -35,3 +35,22 @@ def auth(client):
     r=client.post('/login',data={'csrf':token,'email':'owner@example.com','password':'VerySecurePassword#2026'},follow_redirects=False)
     assert r.status_code==303
     return client,token
+
+
+@pytest.fixture
+def automatic_checks(monkeypatch):
+    """Synthetic files and independent read-only source results; no external I/O."""
+    from dataclasses import replace
+    import io
+    from PIL import Image
+    from app import order_actions
+    from app.config import settings
+    monkeypatch.setattr('app.direct_fulfillment.settings', replace(settings, dreamship_token='fixture', printway_token='fixture'))
+    monkeypatch.setattr(order_actions, 'source_for', lambda routes, sku: {'print_areas': [[1, 'front', 'Front', 600, 300, 300]]})
+    image = io.BytesIO()
+    Image.new('RGB', (600, 300)).save(image, format='PNG', dpi=(300,300))
+    data = {'image': image.getvalue(), 'error': ''}
+    monkeypatch.setattr(order_actions, 'source_bytes', lambda url, http: data['image'])
+    monkeypatch.setattr(order_actions, 'reconcile_sources', lambda order, providers, http:
+                        [(name, data['error'] if name == 'Shopify' else '') for name in ('Shopify', 'Teeinblue', *providers)])
+    return data
