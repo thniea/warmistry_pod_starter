@@ -126,3 +126,17 @@ def test_concurrent_admin_demotions_leave_one_active_admin():
         assert sorted([first.result(timeout=8), second.result(timeout=8)]) == [False, True]
     with SessionLocal() as db:
         assert db.scalar(select(func.count(User.id)).where(User.active.is_(True), User.role == 'admin')) == 1
+
+
+def test_rollout_assigns_legacy_staff_once_and_preserves_account_status():
+    from app.team_accounts import migrate_staff_roles
+    from app.models import Activity
+    with SessionLocal.begin() as db:
+        db.add_all([User(email=f'old-{i}@example.test',role='staff',password_hash='fixture',active=active)
+                    for i,active in enumerate((True, False))])
+        db.flush()
+        assert migrate_staff_roles(db) == 2
+        assert migrate_staff_roles(db) == 0
+        assert [(u.role,u.active) for u in db.scalars(select(User).where(User.email.like('old-%')).order_by(User.id))] == [
+            ('reviewer',True),('reviewer',False)]
+        assert len(db.scalars(select(Activity).where(Activity.event == 'staff_rollout')).all()) == 1

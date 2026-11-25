@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse,RedirectResponse,JSONResponse,Respons
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
-from sqlalchemy import select,func,update
+from sqlalchemy import select,func
 from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
 from . import rbac, team_accounts, team_routes, dispatch_policy
@@ -86,10 +86,9 @@ def stop_scheduled_tracking():
 def startup():
     initialize()
     with SessionLocal.begin() as db:
-        migrated = db.execute(update(User).where(User.role == 'staff').values(role='reviewer'))
-        if migrated.rowcount:
-            db.add(Activity(actor='system', event='staff_rollout',
-                            detail=f'Assigned Order reviewer to {migrated.rowcount} existing staff accounts.'))
+        migrated = team_accounts.migrate_staff_roles(db)
+    if migrated:
+        logging.getLogger('uvicorn.error').info('Staff rollout: %d accounts assigned Order reviewer.', migrated)
     if settings.environment=='production' and (settings.printway_token or settings.dreamship_token):
         tracking_stop.clear()
         threading.Thread(target=scheduled_web_tracking,daemon=True,name='supplier-status-poll').start()

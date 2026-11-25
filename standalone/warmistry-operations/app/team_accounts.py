@@ -41,6 +41,14 @@ class LoginSession(Base):
     __table_args__ = (Index('ix_staff_login_user_time', 'user_id', 'started_at'),)
 
 
+def migrate_staff_roles(db):
+    count = db.execute(update(User).where(User.role == 'staff').values(role='reviewer')).rowcount
+    if count:
+        db.add(Activity(actor='system', event='staff_rollout',
+                        detail=f'Assigned Order reviewer to {count} existing staff accounts.'))
+    return count
+
+
 def status_of(user, meta):
     if meta and meta.status in ('suspended', 'revoked'):
         return meta.status
