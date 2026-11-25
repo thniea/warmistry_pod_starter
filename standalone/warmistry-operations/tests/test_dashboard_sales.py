@@ -5,10 +5,10 @@ import httpx
 from sqlalchemy import select
 
 from app import airtable
-from app.dashboard_sales import CATALOG, dashboard_sales, date_range, provider_workload, refresh_catalog, shop_date
+from app.dashboard_sales import CATALOG, dashboard_sales, date_range, refresh_catalog, shop_date
 from app.db import SessionLocal
 from app.ingestion import record_order
-from app.models import Job, Order, OrderSales, State, TeeinblueFulfillment
+from app.models import Item, Job, Order, OrderSales, State, TeeinblueFulfillment
 from .test_ingestion import fixture_order
 from .test_airtable import SCHEMA, ORDER, ITEM
 
@@ -129,4 +129,30 @@ def test_current_provider_load_counts_split_orders_and_excludes_dispatched_histo
                                         blocks_dispatch=True, lines_json=json.dumps(lines)))
             if job_state:
                 db.add(Job(order_id=order.id, provider='printway', status=job_state, external_ref=f'R{i}'))
-        assert provider_workload(db) == {'Printway': 1, 'Dreamship': 2}
+        report = dashboard_sales(db)
+        assert report['workload'] == {'Printway': 1, 'Dreamship': 2}
+        assert report['cards']['active']['count'] == 2
+
+
+def test_historical_teeinblue_rows_use_the_matching_item_and_completed_lines_leave_production():
+    with SessionLocal.begin() as db:
+        orders = [Order(shopify_id=str(i), name=f'W{i}') for i in range(4)]
+        db.add_all(orders)
+        db.flush()
+        items = [Item(shopify_id=f'L{i}', order_id=o.id, provider='printway') for i, o in enumerate(orders)]
+        db.add_all(items)
+        db.flush()
+        for i, order in enumerate(orders):
+            line = {'provider': '', 'item_id': items[i].id, 'status': 'sent'}
+            if i == 1:
+                line['status'] = 'fulfilled'
+            if i == 2:
+                line['item_id'] = items[0].id  # Incorrect cross-order link.
+            if i == 3:
+                items[i].provider_hint = 'printify'
+            db.add(TeeinblueFulfillment(order_id=order.id, status='sent', blocks_dispatch=True,
+                                        lines_json=json.dumps({'l': line})))
+            db.add(OrderSales(order_id=order.id, amount=12))
+        report = dashboard_sales(db)
+        assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
+        assert report['cards']['active'] == {'count': 1, 'value': '12.00 USD', 'missing': 0}
