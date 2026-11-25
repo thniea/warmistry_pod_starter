@@ -166,7 +166,10 @@ def order_totals(db, condition=None):
 
 def top_products(db, period, today):
     row = db.get(State, CATALOG)
-    catalog = json.loads(row.value)['products'] if row else {}
+    storefront = json.loads(row.value) if row else {}
+    catalog = storefront.get('products', {})
+    images = storefront.get('images', {})
+    campaigns = storefront.get('campaigns', {})
     by_title = defaultdict(set)
     for pid, (title, _) in catalog.items():
         by_title[title.strip().casefold()].add(pid)
@@ -179,22 +182,66 @@ def top_products(db, period, today):
     for entries in db.scalars(query):
         for pid, title, sku, qty in json.loads(entries):
             ids = by_title.get(title.casefold(), set())
+            campaign = re.fullmatch(r'4nv_(\d+)_(\d+)', sku)
+            if not pid and campaign:
+                pid = campaigns.get(campaign[1], '')
             if not pid and len(ids) == 1:
                 pid = next(iter(ids))
-            campaign = re.fullmatch(r'4nv_(\d+)_(\d+)', sku)
             key = pid or ('campaign:' + campaign[1] if campaign else 'title:' + (title.casefold() or sku))
             counts[key] += qty
             titles[key] = catalog[key][0] if key in catalog else title or sku
-    return [{'title': titles[k], 'units': counts[k],
+    return [{'title': titles[k], 'units': counts[k], 'image': images.get(k, ''),
              'url': 'https://warmistry.com/products/' + catalog[k][1] if k in catalog else ''}
-            for k in sorted(counts, key=lambda k: (-counts[k], titles[k].casefold(), k))[:10]]
+            for k in sorted(counts, key=lambda k: (-counts[k], titles[k].casefold(), k))[:5]]
+
+
+def daily_orders(db, today):
+    first = today - timedelta(days=13)
+    counts = dict(db.execute(select(OrderSales.sale_day, func.count(OrderSales.order_id))
+                             .where(OrderSales.sale_day.between(first, today))
+                             .group_by(OrderSales.sale_day)).all())
+    days = [first + timedelta(days=offset) for offset in range(14)]
+    return [{'day': day, 'count': counts.get(day, 0)} for day in days]
+
+
+ACTIVE_JOBS = ('submitted', 'accepted', 'production', 'partial')
+ACTIVE_TIB = ('sending', 'partially_sending', 'sent', 'partially_sent', 'partial')
+FINISHED_TIB = ('fulfilled', 'cancelled', 'not_eligible', 'restocked')
+
+
+def provider_workload(db):
+    """Combine supplier jobs and per-line Teeinblue evidence for open production orders."""
+    supported = ('printway', 'dreamship')
+    open_order = (Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
+                  ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(FINISHED_TIB)))
+    jobs = db.execute(select(Job.order_id, Job.provider, Job.status).join(Order)
+                      .where(open_order, Job.provider.in_(supported)))
+    active, finished = set(), set()
+    for order_id, provider, status in jobs:
+        if status in ACTIVE_JOBS:
+            active.add((order_id, provider))
+        elif status in ('shipped', 'delivered', 'cancelled'):
+            finished.add((order_id, provider))
+
+    observed = db.execute(select(TeeinblueFulfillment.order_id, TeeinblueFulfillment.status,
+                                 TeeinblueFulfillment.lines_json).join(Order)
+                          .where(open_order, TeeinblueFulfillment.blocks_dispatch.is_(True)))
+    for order_id, status, lines in observed:
+        for line in json.loads(lines).values():
+            provider = (line.get('provider') or '').strip().lower()
+            if provider not in supported or line.get('tracking'):
+                continue
+            stage = line.get('status')
+            if stage in ACTIVE_TIB or (status in ('sending', 'sent') and stage in (None, '', 'unknown')):
+                active.add((order_id, provider))
+    counts = Counter(provider for _, provider in active - finished)
+    return {provider.title(): counts[provider] for provider in supported}
 
 
 def dashboard_sales(db, period='month', today=None):
     today = today or datetime.now(SHOP_TIME).date()
-    active = (Order.jobs.any(Job.status.in_(['submitted','accepted','production','partial'])) |
-              Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(
-                  ['sending','partially_sending','sent','partially_sent','partial'])))
+    active = (Order.jobs.any(Job.status.in_(ACTIVE_JOBS)) |
+              Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(ACTIVE_TIB)))
     reviews = Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines())))
     filters = {'total': None, 'today': OrderSales.sale_day == today,
                'yesterday': OrderSales.sale_day == today - timedelta(days=1),
@@ -203,4 +250,5 @@ def dashboard_sales(db, period='month', today=None):
     undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales).where(OrderSales.sale_day.is_(None)))
     period = period if period in PERIODS else 'month'
     return {'cards': totals, 'products': top_products(db, period, today), 'period': period,
+            'days': daily_orders(db, today), 'workload': provider_workload(db),
             'periods': PERIODS, 'undated': undated, 'today': today, 'yesterday': today - timedelta(days=1)}

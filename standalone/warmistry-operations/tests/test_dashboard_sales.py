@@ -5,10 +5,10 @@ import httpx
 from sqlalchemy import select
 
 from app import airtable
-from app.dashboard_sales import CATALOG, dashboard_sales, date_range, refresh_catalog, shop_date
+from app.dashboard_sales import CATALOG, dashboard_sales, date_range, provider_workload, refresh_catalog, shop_date
 from app.db import SessionLocal
 from app.ingestion import record_order
-from app.models import OrderSales, State
+from app.models import Job, Order, OrderSales, State, TeeinblueFulfillment
 from .test_ingestion import fixture_order
 from .test_airtable import SCHEMA, ORDER, ITEM
 
@@ -50,14 +50,20 @@ def test_dashboard_filter_units_multiple_currencies_and_order_values(auth):
         report = dashboard_sales(db, today=today)
         assert report['cards']['today'] == {'count': 2, 'value': '24.99 CAD · 24.99 USD', 'missing': 0}
         assert report['cards']['yesterday']['count'] == 1
-        assert report['products'] == [{'title':'Published product', 'units':5,
+        assert report['products'] == [{'title':'Published product', 'units':5, 'image':'',
                                        'url':'https://warmistry.com/products/published'}]
         assert dashboard_sales(db, 'last_month', today)['products'][0]['units'] == 9
         assert dashboard_sales(db, 'today', today)['products'][0]['units'] == 3
     html = client.get('/?period=all').text
-    assert 'Top 10 best sellers' in html and 'Recent activity' not in html
+    assert 'Top 5 best sellers' in html and 'Orders in the last 14 days' in html and 'Recent activity' not in html
     assert 'https://warmistry.com/products/published' in html
-    assert html.count('Total value') == 6
+    assert html.count('Total value') == 3
+    assert html.count('Los Angeles time') == 1
+    assert 'Orders today' not in html and 'Orders yesterday' not in html
+    assert len(report['days']) == 14
+    assert report['days'][0] == {'day': date(2026,11,11), 'count': 0}
+    assert [d['count'] for d in report['days']] == [0] * 12 + [1, 2]
+    assert report['workload'] == {'Printway': 0, 'Dreamship': 0}
 
 
 def test_calendar_dst_boundaries_and_previous_year():
@@ -78,3 +84,49 @@ def test_storefront_refresh_uses_all_pages_and_keeps_only_published_products():
     with httpx.Client(transport=httpx.MockTransport(page)) as http, SessionLocal.begin() as db:
         refresh_catalog(db, http)
         assert set(json.loads(db.scalar(select(State.value).where(State.key==CATALOG)))['products']) == {'1','2'}
+
+
+def test_top_five_storefront_images_and_chart_boundaries(auth):
+    client, _ = auth
+    with SessionLocal.begin() as db:
+        products = {str(i): [f'Gift {i}', f'gift-{i}'] for i in range(1, 7)}
+        db.add(State(key=CATALOG, value=json.dumps({
+            'products': products, 'campaigns': {'601': '6'},
+            'images': {'6': 'https://cdn.shopify.com/img/product6.jpg'},
+        })))
+        for i, stamp in enumerate(('2026-11-01', '2026-11-02', '2026-11-15', '2026-11-16')):
+            order = Order(shopify_id=str(i), name=f'W{i}')
+            db.add(order)
+            db.flush()
+            sold = [[str(n), f'Gift {n}', '', n] for n in range(1, 6)]
+            sold.append(['', 'Old title', '4nv_601_7', 6])
+            db.add(OrderSales(order_id=order.id, sale_day=date.fromisoformat(stamp), sold_items=json.dumps(sold)))
+        report = dashboard_sales(db, today=date(2026, 11, 15))
+        assert [day['count'] for day in report['days']] == [1] + [0] * 12 + [1]
+        assert [row['units'] for row in report['products']] == [18, 15, 12, 9, 6]
+        best = report['products'][0]
+        assert best['title'] == 'Gift 6' and best['url'].endswith('/products/gift-6')
+        assert best['image'].endswith('/product6.jpg')
+    html = client.get('/?period=all').text
+    assert 'src="https://cdn.shopify.com/img/product6.jpg"' in html
+    assert html.count('class="seller-rank"') == 5 and '↗' not in html
+
+
+def test_current_provider_load_counts_split_orders_and_excludes_dispatched_history():
+    with SessionLocal.begin() as db:
+        for i, (order_state, job_state, providers) in enumerate([
+            ('UNFULFILLED', 'production', [('printway', 'sent'), ('printway', 'sent'), ('dreamship', 'sending')]),
+            ('UNFULFILLED', 'delivered', [('printway', 'sent'), ('dreamship', 'ready')]),
+            ('FULFILLED', 'production', [('printway', 'sent')]),
+            ('UNFULFILLED', None, [('dreamship', 'sent'), ('printify', 'sent')]),
+            ('UNFULFILLED', None, [('dreamship', 'fulfilled')]),
+        ]):
+            order = Order(shopify_id=str(i), name=f'W{i}', fulfillment=order_state)
+            db.add(order)
+            db.flush()
+            lines = {str(n): {'provider': p, 'status': s} for n, (p, s) in enumerate(providers)}
+            db.add(TeeinblueFulfillment(order_id=order.id, status='partially_sent',
+                                        blocks_dispatch=True, lines_json=json.dumps(lines)))
+            if job_state:
+                db.add(Job(order_id=order.id, provider='printway', status=job_state, external_ref=f'R{i}'))
+        assert provider_workload(db) == {'Printway': 1, 'Dreamship': 2}

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Warmistry Operations{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=english-order-lines-1"></head>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Warmistry Operations{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=english-order-lines-1">{% block page_styles %}{% endblock %}</head>
 <body>{% if user %}
 <div class="layout"><aside class="sidebar"><a class="brand" href="{{'/' if can('reports') else '/orders'}}"><span class="brand-icon">W</span><span><strong>Warmistry</strong><small>OPERATIONS</small></span></a><div class="nav-heading">STORE MANAGEMENT</div>
 <nav aria-label="Main navigation">
