@@ -95,6 +95,11 @@
         launch.disabled = true;
         status = panel.querySelector('[data-chat-status]');
       }
+      if (panel.hasAttribute('data-chat-needs-window') && !panel.querySelector('[data-chat-mask]').files.length) {
+        const form = panel.querySelector('[data-chat-window-form]');
+        if (form) form.open = true;
+        throw Error('Mặt này cần khuôn vùng ảnh. Hãy lưu khuôn đúng kích thước trước khi mở rộng nền.');
+      }
       const prompt = panel.querySelector('[data-chat-prompt]').value.trim();
       if (!prompt || prompt.length > 14000) throw Error('Kiểm tra nội dung yêu cầu trước khi mở ChatGPT.');
       const selected = [...panel.querySelectorAll('[data-chat-photo]:checked')];

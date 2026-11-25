@@ -1,4 +1,5 @@
 <div class="chat-handoff ai-inputs" data-chat-item="{{item.id}}" data-chat-area="{{card.area}}"
+     {% if view.info.needs_window %}data-chat-needs-window{% endif %}
      {% if view.info.needs_sources %}data-chat-refresh="{{csrf}}"{% endif %}>
   <h4>Tạo ảnh theo vùng in · {{card.label}}</h4>
   <small>{{item.variant}} · {{view.info.brief.face}} · {{view.info.size[0]}} × {{view.info.size[1]}} px · {{view.info.size[2]}} DPI</small>
@@ -10,7 +11,7 @@
     {% if view.info.preserve_alpha %}Viền hồng chỉ vùng đặt ảnh. Bản nháp sẽ giữ nền trong suốt của thiết kế.{% else %}Mẫu đính kèm đánh dấu vùng ảnh bằng màu hồng. Warmistry sẽ ghép kết quả theo khuôn này.{% endif %}</p>
   {% else %}
     <p>Đã có khổ in và mẫu Teeinblue. Để tự mở rộng nền, cần xác nhận thêm khuôn của vùng ảnh.</p>
-    <details><summary>Bổ sung khuôn vùng ảnh</summary>
+    <details data-chat-window-form><summary>Bổ sung khuôn vùng ảnh</summary>
       <form action="{{endpoint}}/photo-window" method="post" enctype="multipart/form-data" class="ai-inputs">
         <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
         <input type="hidden" name="version" value="{{view.info.snapshot}}">
@@ -37,7 +38,7 @@ Nội dung cá nhân hóa cho mặt này (chỉ in giá trị khách yêu cầu)
     <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Tải ảnh khách {{loop.index}}</a>
     {% endfor %}
     <label>Ảnh gốc của khách (tùy chọn)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
-    <label {% if view.info.guide_key %}hidden{% endif %}>Khuôn in của xưởng, nếu có<input data-chat-mask type="file" accept="image/png"></label>
+    <label {% if view.info.guide_key %}hidden{% endif %}>Khuôn vùng đặt ảnh trên mặt in (PNG)<input data-chat-mask type="file" accept="image/png"></label>
     <a data-chat-layout href="{{asset_url}}{{view.info.guide_key or 'layout'}}?version={{view.info.snapshot}}{% if view.info.guide_key %}&amp;framed=1{% endif %}" download="teeinblue-{{card.area}}.png">{{'Xem khuôn và phần ảnh cần mở rộng' if view.info.guide_key else 'Tải mẫu Teeinblue'}} · {{card.label}}</a>
   </details>
   <small>Bản nháp dùng mẫu Teeinblue của {{card.label|lower}}. Bạn có thể đính kèm thêm ảnh gốc để đối chiếu. Khi bấm nút, mẫu và các ảnh đã chọn sẽ được tải lên tài khoản ChatGPT đang đăng nhập trên máy này.</small>

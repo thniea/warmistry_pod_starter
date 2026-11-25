@@ -124,6 +124,7 @@ def context(item, route, card, db=None):
         snapshot = hashlib.sha256((snapshot + guide_key).encode()).hexdigest()
     return dict(snapshot=snapshot, guide_key=guide_key, region=region, mask_id=mask_id,
                 mask_shared=shared, recorded_size=recorded_size,
+                needs_window=not guide_key and (bool(photos) or any(area_meta.get('photo_ids',{}).values())),
                 needs_sources=(not photos and (not area_meta or any(area_meta.get('photo_ids',{}).values())))
                     or (len(templates)>1 and not template),
                 preserve_alpha=photo_expansion.keep_alpha(region),size_conflict=size_conflict,
