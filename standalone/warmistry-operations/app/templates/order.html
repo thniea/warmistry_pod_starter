@@ -98,6 +98,12 @@
       <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if blocked %}disabled{% endif %}>I checked the product, print area and {{'shipping address' if can('customer_contact') else 'address validation status'}}.</label>
       <button class="btn primary small" {% if blocked %}disabled{% endif %}>{{'✓ Print files approved' if state.approved else 'Approve print files'}}</button>
     </form>{% endif %}
+    {% if can('review') and state.approved and not state.locked %}<details><summary>Return for correction</summary>
+      <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/return-for-review">
+        <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{artwork_signature(item)}}">
+        <label>Correction needed<input name="reason" required maxlength="500"></label>
+        <button class="btn small outline">Return print file</button>
+      </form></details>{% endif %}
     {% if state.locked %}<small>{{state.locked}}</small>{% endif %}
   </section>{% endfor %}
   <section id="dispatch"><h2>Send order to provider</h2>

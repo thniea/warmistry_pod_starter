@@ -15,9 +15,9 @@
       <div class="team-kpis">{% for label,value in [('Today', kpi.today),('This week', kpi.week),('This month', kpi.month)] %}<div><span>{{label}}</span><strong>{{value}}</strong></div>{% endfor %}</div>
       <dl class="team-details team-metrics">
         <div><dt>Average time to approval</dt><dd>{{'%.1f min'|format(kpi.average_minutes) if kpi.average_minutes is not none else 'Insufficient data'}}</dd>
-          <small>Target ≤ 15 min · {{kpi.timed_orders}} timed {{'order' if kpi.timed_orders==1 else 'orders'}} this month</small></div>
+          <small>Order placed to first approval · Target ≤ 15 min · {{kpi.timed_orders}} timed {{'order' if kpi.timed_orders==1 else 'orders'}} this month</small></div>
         <div><dt>Reworked after approval</dt><dd>{{'%.1f%%'|format(kpi.rework_rate) if kpi.rework_rate is not none else 'Insufficient data'}}</dd>
-          <small>{{kpi.reworked_orders}} of {{kpi.reviewed_orders}} approved orders this month</small></div>
+          <small>{{kpi.reworked_orders}} of {{kpi.reviewed_orders}} tracked approvals this month</small></div>
         <div><dt>Provider overrides</dt><dd>{{kpi.overrides}}</dd><small>Recorded changes from the recommended provider this month</small></div>
       </dl>
     </section>

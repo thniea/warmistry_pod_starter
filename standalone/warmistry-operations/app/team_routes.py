@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from .customer_export import csv_text
 from . import rbac, team_accounts as accounts
 from .customer_workspace import when
 from .models import Activity, User
@@ -35,14 +36,6 @@ def is_session_active(record, now):
     if expiration.tzinfo is None:
         expiration = expiration.replace(tzinfo=timezone.utc)
     return record.ended_at is None and expiration > now
-
-
-def csv_text(value):
-    text = '' if value is None else str(value)
-    # A spreadsheet must treat identifiers and other recorded values as text.
-    if text.startswith(('\t', '\r', '\n')) or text.lstrip().startswith(('=', '+', '-', '@')):
-        return "'" + text
-    return text
 
 
 def install(app, require_admin, get_db, guard, render, redirect, ph):

@@ -1,4 +1,5 @@
 """Staff activity and order-level metrics, using attributable audit evidence."""
+import re
 from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import String, cast, func, literal, or_, select, union_all
@@ -17,8 +18,10 @@ ACTIVITY_FILTERS = {
 # event: (filter, action, result)
 EVENTS = {
     'review': ('review', 'Approved print file', 'Approved'),
+    'review_returned': ('review', 'Returned print file for correction', 'Returned'),
     'approval_rework': ('review', 'Prior approval reopened', 'Review required'),
     'dispatched': ('dispatch', 'Sent order to provider', 'Submitted'),
+    'uncertain': ('dispatch', 'Attempted dispatch', 'Needs reconciliation'),
     'dispatch_failed': ('dispatch', 'Attempted dispatch', 'Failed'),
     'dispatch_blocked': ('dispatch', 'Attempted dispatch', 'Blocked'),
     'reconciled': ('dispatch', 'Reconciled provider order', 'Reconciled'),
@@ -59,7 +62,7 @@ EVENTS = {
 }
 ORDER_WORK = {code for code, (group, _, _) in EVENTS.items()
               if group in ('design', 'dispatch', 'mapping', 'review', 'notes')}
-ORDER_WORK -= {'approval_rework', 'dispatch_failed', 'dispatch_blocked'}
+ORDER_WORK -= {'approval_rework', 'dispatch_failed', 'dispatch_blocked', 'uncertain'}
 
 
 def record_rework(db, item):
@@ -193,6 +196,10 @@ def _timeline_row(at, event, oid, order_name, cid, detail):
             target, url = f'Customer {cid}', f'/customers/{cid}'
         elif event.startswith('staff_') or event in ('customer_data_viewed', 'customer_export', 'dispatch_policy', 'operating_mode', 'sku_mapping', 'mapping_approved', 'mapping_draft'):
             target = detail[:220] or 'Workspace'
+            if event.startswith('staff_') and (staff_id := re.search(r'(?:account|staff) #(\d+)\b', detail, re.I)):
+                url = f'/staff/{staff_id[1]}'
+            if event == 'customer_data_viewed' and (customer_id := re.fullmatch(r'Viewed contact details for customer #(\d+)\.', detail)):
+                target, url = f'Customer {customer_id[1]}', f'/customers/{customer_id[1]}'
         elif event == 'permission_matrix':
             target = 'Permissions matrix'
         elif event in ('login', 'logout'):

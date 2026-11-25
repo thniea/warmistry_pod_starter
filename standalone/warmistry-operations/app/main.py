@@ -623,6 +623,26 @@ def check_design(order_id:int, item_id:int, request:Request, design_key:str=Form
     return redirect(f'/orders/{order_id}','Design check recorded.')
 
 
+@app.post('/orders/{order_id}/items/{item_id}/return-for-review')
+def return_for_review(order_id:int, item_id:int, reason:str=Form(...), version:str=Form(...),
+                      _=Depends(guard), u:User=Depends(permit('review')), db:Session=Depends(get_db)):
+    order = db.get(Order, order_id, with_for_update=True)
+    item = db.get(Item, item_id)
+    if not order or not item or item.order_id != order_id:
+        raise HTTPException(404)
+    if edit_lock(item, order) or not item.reviewed or version != review_form_signature(item):
+        raise HTTPException(409, detail='This approval has changed or the item is already closed.')
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise HTTPException(400, detail='Enter a correction of 1 to 500 characters.')
+    record_rework(db, item)
+    item.reviewed, item.review_signature, item.reviewed_by = False, '', None
+    db.add(Activity(order_id=order_id, actor=str(u.id), event='review_returned',
+                    detail=f'{item_id} · {reason}'))
+    db.commit()
+    return redirect(f'/orders/{order_id}', 'Returned for correction. A new design check and approval are required.')
+
+
 @app.post('/orders/{order_id}/items/{item_id}/review')
 def approve_item(order_id:int,item_id:int,request:Request,confirm:str=Form(''),viewed_signature:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('review')),db:Session=Depends(get_db)):
     guard(request,csrf)
@@ -672,7 +692,7 @@ def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=For
     guard(request,csrf)
     job=db.get(Job,job_id)
     if not job:raise HTTPException(status_code=404)
-    permission = 'dispatch_test' if obj(job.submitted_snapshot, {}).get('test_order') else 'dispatch_live'
+    permission = 'dispatch_test' if obj(job.submitted_snapshot, {}).get('test_order') is True else 'dispatch_live'
     if permission not in request.state.permissions:
         raise HTTPException(403)
     try:reconcile(job_id,remote_id,u.id);return redirect(f'/orders/{job.order_id}','Provider order reconciled.')
@@ -809,7 +829,7 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
     guard(request,csrf)
     sku=sku.strip()
     if any(flag!='yes' for flag in (source_verified,product_verified,variant_verified,areas_verified)):
-        return redirect('/mappings','An admin must verify the sources, material, size, variant, and print areas.')
+        return redirect('/mappings','An authorized mapping operator must verify the sources, material, size, variant, and print areas.')
     row=db.get(DirectSku,sku,with_for_update=True)
     if not row or row.confirmed or row.provider not in ('printway','dreamship'):
         return redirect('/mappings','The draft mapping is missing, already approved, or assigned to a different provider.')
@@ -857,6 +877,7 @@ def guided_mapping_approve(request:Request,sku:str=Form(''),
     if not existing:
         db.add(Mapping(sku=sku,**fields))
     row.confirmed=True;row.confirmed_by=u.id
+    db.add(Activity(actor=str(u.id), event='mapping_approved', detail=f'SKU {sku}'))
     db.commit()
     return redirect('/mappings','Mapping approved after API verification. No production order was sent.')
 
@@ -931,8 +952,9 @@ def guided_mapping_draft(request:Request,
     row.maker_location=maker_location.strip()[:80] if provider=='printway' else ''
     row.product_location=product_location.strip()[:80] if provider=='printway' else ''
     row.confirmed=False;row.confirmed_by=None
+    db.add(Activity(actor=str(u.id), event='mapping_draft', detail=f'SKU {sku}'))
     db.commit()
-    return redirect('/mappings','Draft mapping saved from the provider API. An admin must verify the material, size, and print areas and approve the mapping before dispatch.')
+    return redirect('/mappings','Draft mapping saved from the provider API. An authorized mapping operator must verify the material, size, and print areas and approve the mapping before dispatch.')
 
 @app.get('/mappings/catalog/{provider}',response_class=HTMLResponse)
 def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str='',
@@ -959,6 +981,7 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     m=db.get(Mapping,sku,with_for_update=True)
     if not m:m=Mapping(sku=sku);db.add(m)
     for key,val in dict(provider=provider,catalog_id=catalog_id,product_id=product_id,variant_id=variant_id,blueprint_id=blueprint_id,print_provider_id=print_provider_id,printarea_key=printarea_key,maker_location=maker_location,product_location=product_location).items():setattr(m,key,val[:250])
+    db.add(Activity(actor=str(u.id), event='sku_mapping', detail=f'SKU {sku}'))
     db.commit()
     return redirect('/mappings','SKU saved for new orders. Confirm existing orders individually.')
 
@@ -1005,6 +1028,7 @@ def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_bas
         existing.product_id=teeinblue_product_base_id.strip()
         existing.catalog_id=dreamship_item_id.strip()
         existing.printarea_key=areas[0]
+    db.add(Activity(actor=str(u.id), event='mapping_approved' if approved else 'mapping_draft', detail=f'SKU {sku}'))
     db.commit()
     return redirect('/mappings','Dreamship mapping approved. No order was sent.' if approved else 'Dreamship mapping saved as a draft.')
 
@@ -1067,6 +1091,7 @@ def save_direct_printway(request:Request,sku:str=Form(''),teeinblue_product_base
         existing.printarea_key=areas[0]
         existing.maker_location=maker_location.strip()
         existing.product_location=product_location.strip()
+    db.add(Activity(actor=str(u.id), event='mapping_approved' if approval else 'mapping_draft', detail=f'SKU {sku}'))
     db.commit()
     return redirect('/mappings','Direct Printway mapping approved' if approval else 'Draft mapping saved. It has not been applied to orders.')
 

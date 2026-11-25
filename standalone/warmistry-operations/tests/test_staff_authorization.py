@@ -291,3 +291,38 @@ def test_operations_manager_can_review_activity_but_cannot_administer_staff(auth
     assert login(browser, email).status_code == 303
     assert browser.get('/activity', follow_redirects=False).status_code == 403
     assert 'anna@example.com' not in browser.get(f'/customers/{cid}').text
+
+
+def test_returning_an_approved_file_requires_another_design_check(auth):
+    from app.ingestion import review_form_signature
+    from app.models import Activity, Item
+    from app.order_detail import checked_keys
+    from .test_workflow import prepare
+
+    browser, _ = auth
+    order_id, item_id = prepare()
+    key = f'{item_id} verified-test-design'
+    with SessionLocal.begin() as db:
+        version = review_form_signature(db.get(Item, item_id))
+        db.add(Activity(actor='1',event='design_checked',order_id=order_id,detail=key))
+    route = f'/orders/{order_id}/items/{item_id}/return-for-review'
+    form = {'csrf':csrf(browser, f'/orders/{order_id}'), 'reason':'Correct the crop', 'version':version}
+    assert browser.post(route, data=form, follow_redirects=False).status_code == 303
+    assert browser.post(route, data=form, follow_redirects=False).status_code == 409
+    with SessionLocal() as db:
+        assert not db.get(Item, item_id).reviewed
+        assert key not in checked_keys(db, order_id)
+        assert db.scalar(select(Activity).where(Activity.event == 'approval_rework', Activity.order_id == order_id))
+
+
+def test_admin_customer_export_is_audited(auth):
+    from app.models import Activity
+
+    browser, _ = auth
+    example_order()
+    response = browser.get('/customers/export.csv')
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('text/csv')
+    assert 'anna@example.com' in response.text
+    with SessionLocal() as db:
+        assert db.scalar(select(Activity).where(Activity.event == 'customer_export'))

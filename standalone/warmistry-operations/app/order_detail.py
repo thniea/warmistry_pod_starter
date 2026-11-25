@@ -55,8 +55,16 @@ def item_work(item, checked_keys, mapping_ok, cards):
 
 
 def checked_keys(db, order_id):
-    return set(db.scalars(select(Activity.detail).where(Activity.order_id == order_id,
-                                                         Activity.event == 'design_checked')))
+    checks = {}
+    events = db.execute(select(Activity.event, Activity.detail).where(Activity.order_id == order_id,
+                        Activity.event.in_(('design_checked', 'review_returned'))).order_by(Activity.id))
+    for event, detail in events:
+        item_id = detail.partition(' ')[0]
+        if event == 'review_returned':
+            checks.pop(item_id, None)
+        else:
+            checks.setdefault(item_id, set()).add(detail)
+    return {key for keys in checks.values() for key in keys}
 
 
 def progress(order, work, inspections, parcels, test_mode, live_enabled):
