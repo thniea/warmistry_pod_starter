@@ -232,7 +232,7 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/ai-sources')
-def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)):
+def read_ai_sources(order_id:int, draft:bool=False, _=Depends(guard), u:User=Depends(require_user)):
     from .teeinblue import refresh_customization, TeeinblueSellerError
     try:
         photos, fields = refresh_customization(order_id)
@@ -240,7 +240,11 @@ def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)
         if not photos and not fields:
             notice += ' API chưa trả về ảnh hoặc nội dung ghép được với mặt in.'
     except TeeinblueSellerError as exc:
+        if draft:
+            raise HTTPException(422,str(exc)) from exc
         notice = str(exc)
+    if draft:
+        return {'photos':photos,'fields':fields}
     return redirect(f'/orders/{order_id}', notice)
 
 
@@ -257,7 +261,7 @@ def chat_extension(u:User=Depends(require_user)):
 
 
 @app.get('/orders/{order_id}/items/{item_id}/chat-reference/{area}/{key}')
-def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str,
+def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str, framed:bool=False,
                    u:User=Depends(require_user), db:Session=Depends(get_db)):
     from . import ai_image
     try:
@@ -272,7 +276,10 @@ def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str,
         source = ai_image.fetch_reference(url)
         if guide:
             from .photo_expansion import guide as photo_guide
-            data = photo_guide(source)
+            data = photo_guide(source,ctx['region'],ctx['size'])
+            if framed:
+                from .photo_expansion import framed_reference
+                data = framed_reference(data,ctx['size'])
         else:
             data = ai_image.reference(source)
     except ai_image.DesignError as exc:
@@ -280,15 +287,45 @@ def chat_reference(order_id:int, item_id:int, area:str, key:str, version:str,
     return Response(data, media_type='image/png', headers={'Cache-Control':'private, no-store'})
 
 
+@app.post('/orders/{order_id}/items/{item_id}/photo-window')
+def register_photo_window(order_id:int, item_id:int, area:str=Form(...), version:str=Form(...),
+    template:UploadFile=File(...), confirm:str=Form(''), _=Depends(guard),
+    u:User=Depends(require_user), db:Session=Depends(get_db)):
+    from sqlalchemy.exc import IntegrityError
+    from . import ai_image
+    from .models import ArtworkFile
+    try:
+        _, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
+        if ctx['snapshot'] != version or ctx['guide_key'] or ctx['size_conflict'] or confirm != 'yes':
+            raise ai_image.DesignError('Hãy tải lại đơn và đối chiếu khuôn với đúng vùng đặt ảnh của mặt này.')
+        alpha = ai_image.mask_alpha(template.file.read(ai_image.MAX_BYTES+1),ctx['size'][:2])
+        db.add(ArtworkFile(object_key=ctx['mask_id'], content=ai_image.png(alpha)))
+        db.add(Activity(order_id=order_id, actor=str(u.id), event='photo_window_registered',
+                        detail=f'Dòng {item_id} · {area}'))
+        db.commit()
+        notice = 'Đã lưu khuôn vùng ảnh. Nút tạo ảnh sẽ dùng khuôn này.'
+    except IntegrityError:
+        db.rollback()
+        if not db.get(ArtworkFile,ctx['mask_id']):
+            raise
+        notice = 'Khuôn đã được lưu. Hãy tải lại mặt in để đối chiếu.'
+    except ai_image.DesignError as exc:
+        db.rollback()
+        notice = str(exc)
+    return redirect(f'/orders/{order_id}',notice)
+
+
 @app.post('/orders/{order_id}/items/{item_id}/chat-import')
 def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str=Form(...),
     version:str=Form(...), result:UploadFile=File(...), template:UploadFile|None=File(None),
-    full_canvas:str=Form(''), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
+    full_canvas:str=Form(''), reframe:str=Form(''), _=Depends(guard), u:User=Depends(require_user), db:Session=Depends(get_db)):
     from . import ai_image
     from .models import AiArtwork
     import uuid
     try:
         item, ctx = ai_artwork.bound_face(db,order_id,item_id,area)
+        if ctx['size_conflict']:
+            raise ai_image.DesignError('Kích thước file Teeinblue khác mặt in. Cần đối chiếu trước khi nhập ảnh.')
         if version != ctx['snapshot'] or not re.fullmatch('[0-9a-f]{32}',token):
             raise ai_image.DesignError('Nguồn đã thay đổi. Vui lòng mở lại mặt in.')
         existing = db.scalar(select(AiArtwork).where(AiArtwork.request_key==token))
@@ -302,7 +339,7 @@ def import_chat_artwork(order_id:int, item_id:int, area:str=Form(...), token:str
         if ctx['guide_key']:
             from .photo_expansion import compose
             db.rollback()
-            data = compose(upload, ai_image.fetch_reference(ctx['layout']))
+            data = compose(upload, ai_image.fetch_reference(ctx['layout']), ctx['region'], size, reframe=reframe=='yes')
             item, current = ai_artwork.bound_face(db, order_id, item_id, area)
             if current['snapshot'] != version:
                 raise ai_image.DesignError('Nguồn đã thay đổi trong lúc chuẩn bị ảnh. Mở lại mặt in.')

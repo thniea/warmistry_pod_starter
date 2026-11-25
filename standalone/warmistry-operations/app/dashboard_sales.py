@@ -88,17 +88,18 @@ def refresh_catalog(db, http):
     row = db.get(State, CATALOG)
     now = datetime.now(timezone.utc)
     cached = json.loads(row.value) if row else {}
-    if 'images' in cached and now - datetime.fromisoformat(cached['updated']) < timedelta(hours=6):
+    if 'campaigns' in cached and now - datetime.fromisoformat(cached['updated']) < timedelta(hours=6):
         return
     query = """query Products($after: String) {
       products(first: 100, after: $after) {
-        nodes { id title handle onlineStoreUrl featuredImage { url(transform: {maxWidth: 120, maxHeight: 120}) } }
+        nodes { id title handle onlineStoreUrl variants(first:1){nodes{sku}} featuredImage { url(transform: {maxWidth: 120, maxHeight: 120}) } }
         pageInfo { hasNextPage endCursor }
       }
     }"""
     cursor = None
     products = {}
     images = {}
+    campaigns = {}
     while True:
         response = http.post('https://warmistry.com/api/2026-10/graphql.json',
                              json={'query': query, 'variables': {'after': cursor}})
@@ -112,6 +113,10 @@ def refresh_catalog(db, http):
             handle = node['handle']
             if pid and re.fullmatch(r'[\w%-]+', handle) and node.get('onlineStoreUrl'):
                 products[pid] = [node['title'], handle]
+                variants = (node.get('variants') or {}).get('nodes') or []
+                campaign = re.fullmatch(r'4nv_([0-9]+)_[0-9]+', str(variants[0].get('sku') or '')) if variants else None
+                if campaign:
+                    campaigns[campaign[1]] = pid
                 image = (node.get('featuredImage') or {}).get('url')
                 if image and image.startswith('https://'):
                     images[pid] = image
@@ -121,7 +126,7 @@ def refresh_catalog(db, http):
         if not next_cursor or next_cursor == cursor:
             raise ValueError('Incomplete storefront catalog')
         cursor = next_cursor
-    value = json.dumps({'updated': now.isoformat(), 'products': products, 'images': images}, ensure_ascii=False)
+    value = json.dumps({'updated': now.isoformat(), 'products': products, 'images': images, 'campaigns': campaigns}, ensure_ascii=False)
     if row:
         row.value = value
     else:

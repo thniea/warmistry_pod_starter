@@ -71,6 +71,7 @@ def run():
             args=[f'--disable-extensions-except={EXT}',f'--load-extension={EXT}'])
         occupied = False
         mode = "desktop"
+        refreshed = []
         def intercept(route):
             url = route.request.url
             if url == CHAT:
@@ -80,6 +81,17 @@ def run():
                 route.fulfill(content_type='application/javascript; charset=utf-8',path=EXT.parent/'static/app.js')
             elif url.startswith(OPS+'/orders/') and '/chat-reference/' in url:
                 route.fulfill(content_type='image/png',body=PNG)
+            elif url == OPS+'/orders/3/ai-sources?draft=1' and route.request.method == 'POST':
+                assert route.request.post_data == 'csrf=fixture'
+                refreshed.append(True)
+                route.fulfill(content_type='application/json',body='{}')
+            elif url.startswith(OPS+'/orders/3'):
+                page = order_page('3').replace('class="chat-handoff"', 'class="chat-handoff" data-chat-item="3" data-chat-area="front" data-chat-refresh="fixture"')
+                if refreshed:
+                    base = OPS+'/orders/3/items/3/chat-reference/front/'
+                    page = page.replace('WARMISTRY TEST 3','UPDATED TEMPLATE').replace('<textarea data-chat-prompt>',
+                        '<input checked type="checkbox" data-chat-photo value="'+base+'a'*64+'?version=test"><textarea data-chat-prompt>')
+                route.fulfill(content_type='text/html; charset=utf-8',body=page)
             elif url in (OPS+'/orders/1',OPS+'/orders/2'):
                 route.fulfill(content_type='text/html; charset=utf-8',body=order_page(url[-1]))
             else:
@@ -105,6 +117,21 @@ def run():
             target.reload()
             expect(target.locator('#prompt-textarea')).to_be_empty()
         expect(unrelated.locator('#prompt-textarea')).to_have_text('Existing draft')
+        missing = browser.new_page()
+        missing.goto(OPS+'/orders/3')
+        with browser.expect_page() as opened:
+            missing.locator('[data-chat-launch]').click()
+        ready = opened.value
+        expect(missing.locator('[data-chat-status]')).to_contain_text('Đã điền bản nháp',timeout=20000)
+        expect(ready.locator('#prompt-textarea')).to_have_text('UPDATED TEMPLATE Pet sample 3',use_inner_text=True,timeout=20000)
+        assert attachment_names(ready) == ['customer-1.png','teeinblue.png']
+        assert refreshed == [True] and ready.locator('body').get_attribute('data-sent') is None
+        # A product with an ambiguous photo window must stay on the staff order.
+        missing.locator('.chat-handoff').evaluate("p => p.setAttribute('data-chat-needs-window','')")
+        before = len(browser.pages)
+        missing.locator('[data-chat-launch]').click()
+        expect(missing.locator('[data-chat-status]')).to_contain_text('cần khuôn vùng ảnh')
+        assert len(browser.pages) == before
         # An optional locally supplied original and mask still belong to this face.
         photo = {'name':'photo.png','mimeType':'image/png','buffer':PNG}
         source.locator('[data-chat-local]').set_input_files([photo] * 5)

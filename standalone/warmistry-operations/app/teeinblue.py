@@ -247,7 +247,10 @@ def _face_sources(remote, previous):
                 'customization_id': stamp or old.get('customization_id','')}
         fresh = sources(raw)
         if isinstance(raw.get('customization'), dict) and ('data' in raw['customization'] or '1306775' in raw['customization']):
-            face.pop('photo_template', None)
+            for key in ('photo_template','versions','templates','upload_layers','layer_values','layer_photos'):
+                face.pop(key, None)
+        if isinstance(raw.get('artworks'), list):
+            face.pop('artwork_ids', None)
         face.update(fresh)
         if any(face.values()):
             result[area] = face
