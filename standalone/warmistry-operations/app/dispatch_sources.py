@@ -66,6 +66,31 @@ def printway_check(ref, http):
     # alone cannot prove absence across differently prefixed order names.
     supplier = Printway(http)
     key = ref.lstrip('#')
+    detail_path = supplier.configured_path('PRINTWAY_DETAIL_PATH')
+    if '{id}' not in detail_path:
+        absent = True
+        for reference in dict.fromkeys((ref, key)):
+            response = http.request('GET', supplier.base + detail_path, headers=supplier.headers(),
+                                    json={'order_name': reference})
+            if response.status_code not in (200, 400, 404):
+                response.raise_for_status()
+            try:
+                body = response.json()
+            except ValueError:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            detail = supplier.order_data(body)
+            if detail.get('pw_order_id') and str(detail.get('order_name', '')).lstrip('#').casefold() == key.casefold():
+                raise CheckFailed("An order with this reference already exists at Printway.")
+            # An endpoint-level 404, empty data or unsuccessful generic response
+            # does not establish absence. Fall back to the paginated order list.
+            message = str(body.get('message') or '').strip().casefold().rstrip('.')
+            if body.get('success') is not False or message not in ('order not found', 'order does not exist'):
+                absent = False
+                break
+        if absent:
+            return
     seen = set()
     total = None
     for page in range(1, 21):

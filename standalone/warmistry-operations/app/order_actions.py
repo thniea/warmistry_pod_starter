@@ -146,8 +146,7 @@ def inspect(db, order, state):
                 else:
                     density = f'{dpi} DPI embedded' if dpi else f'{target} DPI at template size'
                     row(label, f'{width} × {height} px · {density}.')
-        submitted = {job.provider for job in order.jobs if job.status in ACCEPTED}
-        for name, error in reconcile_sources(order, sorted(set(PROVIDERS) - submitted), http):
+        for name, error in reconcile_sources(order, state['groups'], http):
             row(name + ' · duplicate check', error or 'No prior submission found.', 'error' if error else 'ok',
                 {'Shopify': address_fix, 'Teeinblue': 'https://portal.teeinblue.com/',
                  'Dreamship': 'https://app.dreamship.com/', 'Printway': 'https://printway.io/app/login'}.get(name, '#order-tracking') if error else '')

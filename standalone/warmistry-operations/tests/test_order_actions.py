@@ -111,7 +111,10 @@ def test_real_lookup_contracts(monkeypatch):
             data={'data':{'shopify_order_id':'10001','tib_status':6,'items':[{'shopify_line_item_id':'11',
                   'status':8 if condition['source']=='Teeinblue' else 2}]}}
         elif host=='apis.printway.io':
-            assert req.method == 'GET' and req.url.path.endswith('/order/list')
+            assert req.method == 'GET'
+            if req.url.path.endswith('/order/detail'):
+                return httpx.Response(404, json={'detail':'Route not found'})
+            assert req.url.path.endswith('/order/list')
             rows=[{'order_name':'#10001','pw_order_id':'PW42'}] if condition['source']=='Printway' else []
             data={'success':True,'page':1,'totalPage':int(bool(rows)),'data':rows}
         else:
