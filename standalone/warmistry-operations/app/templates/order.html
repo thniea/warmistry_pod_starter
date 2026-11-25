@@ -10,7 +10,7 @@
 <header class="work-header">
   <div class="work-heading"><div><div class="work-title"><h1>{{order.name}}</h1>
     <span class="pill {{'success' if order.payment=='PAID' else 'amber'}}">{{paid}}</span></div>
-    <p>{{order.customer_name|customer_display_name}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
+    <p>{{order.customer_name|customer_display_name|contact_text}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
   </div><a href="/orders" class="btn outline small">← Back to orders</a></div>
   <ol class="work-progress" aria-label="Order progress">{% for step in flow.steps %}
     <li class="{{'complete' if step.done else 'current' if step.active else 'later'}}" {% if step.active %}aria-current="step"{% endif %}>
@@ -54,7 +54,7 @@
       </div>
       <details class="custom-fields" open><summary>Customer personalization</summary>
         {% if state.fields %}<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>
-          {% for field in state.fields %}<tr><td>{{field.key|personalization_label}}</td><td>{{field.value}}</td></tr>{% endfor %}
+          {% for field in state.fields %}<tr><td>{{field.key|personalization_label|contact_text}}</td><td>{{field.value|contact_text(field.key)}}</td></tr>{% endfor %}
         </tbody></table>{% else %}<p class="work-muted">No personalization text has synced. Check the personalization in Teeinblue.</p>{% endif %}
       </details>
     </div>
@@ -62,7 +62,19 @@
   {% include 'ai_artwork.html' %}
   <details class="work-mapping" id="mapping-{{item.id}}"><summary>Provider and mapping <span>{{'Confirmed' if state.mapped else 'Needs review'}}</span></summary>
     {% if state.locked %}<p>{{state.locked}}</p><p>{{item.provider|capitalize}} · Variant {{item.variant_id or 'unavailable'}}</p>
-    {% else %}{% include 'order_mapping.html' %}{% endif %}
+    {% elif can('mapping') %}{% include 'order_mapping.html' %}
+    {% else %}<p>{{item.provider|capitalize or 'Unassigned'}} · Variant {{item.variant_id or 'unavailable'}}</p>{% endif %}
+    {% if can('propose_provider') and not state.locked %}
+    <details><summary>Propose a provider change</summary>
+      <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/provider-proposal" class="mapping-form">
+        <input type="hidden" name="csrf" value="{{csrf}}">
+        <div class="fields two"><label>Proposed provider<select name="provider" required><option value="">Select a provider</option>
+          {% for provider in ['printway','dreamship'] if provider != item.provider %}<option value="{{provider}}">{{provider|capitalize}}</option>{% endfor %}
+        </select></label>
+        <label>Reason<input name="reason" required maxlength="500"></label></div>
+        <button class="btn outline small">Submit proposal</button>
+      </form>
+    </details>{% endif %}
   </details>
   <a class="review-jump quiet-link" href="#review-{{item.id}}">Go to review and approval →</a>
 </section>
@@ -74,44 +86,50 @@
   <section id="review-{{item.id}}" class="work-review">
     {% if order.items|length>1 %}<strong>{{item.title}} · {{item.sku}} · Line {{loop.index}}</strong>{% endif %}
     <div class="qa-status"><span>Check design</span><b>{{'Checked' if state.checked else 'Awaiting review'}}</b></div>
-    {% if not state.locked and not state.checked %}
+    {% if can('design_check') and not state.locked and not state.checked %}
     <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/design-check">
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="design_key" value="{{state.key}}">
       <label class="checkrow"><input type="checkbox" required name="confirm" value="yes" {% if not state.files %}disabled{% endif %}>I checked each print area against the customer's personalization.</label>
       <button class="btn outline small" {% if not state.files %}disabled{% endif %}>Confirm design check</button></form>{% endif %}
     <div class="qa-status"><span>Confirm provider</span><a href="#mapping-{{item.id}}">{{'Mapping confirmed' if state.mapped else 'Review mapping →'}}</a></div>
-    <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/review">
+    {% if can('review') %}<form method="post" action="/orders/{{order.id}}/items/{{item.id}}/review">
       <input type="hidden" name="viewed_signature" value="{{artwork_signature(item)}}"><input type="hidden" name="csrf" value="{{csrf}}">
       {% set blocked=state.locked or not state.checked or not state.mapped or state.approved %}
-      <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if blocked %}disabled{% endif %}>I checked the product, print area and shipping address.</label>
+      <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if blocked %}disabled{% endif %}>I checked the product, print area and {{'shipping address' if can('customer_contact') else 'address validation status'}}.</label>
       <button class="btn primary small" {% if blocked %}disabled{% endif %}>{{'✓ Print files approved' if state.approved else 'Approve print files'}}</button>
-    </form>
+    </form>{% endif %}
+    {% if can('review') and state.approved and not state.locked %}<details><summary>Return for correction</summary>
+      <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/return-for-review">
+        <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{artwork_signature(item)}}">
+        <label>Correction needed<input name="reason" required maxlength="500"></label>
+        <button class="btn small outline">Return print file</button>
+      </form></details>{% endif %}
     {% if state.locked %}<small>{{state.locked}}</small>{% endif %}
   </section>{% endfor %}
   <section id="dispatch"><h2>Send order to provider</h2>
     <p class="work-muted">{% if test_mode %}Test mode · Printway dispatch is disabled. Dreamship accepts test orders only.{% elif live_dispatch_enabled %}Staff confirmation is required to send this order.{% else %}Live dispatch is disabled.{% endif %}</p>
-    {% for job in order.jobs if job.needs_attention %}<div class="warning">Needs reconciliation {{job.provider}} · {{job.last_error|system_error}}</div>{% endfor %}
+    {% for job in order.jobs if job.needs_attention %}<div class="warning">Needs reconciliation {{job.provider}} · {{job.last_error|system_error|contact_text}}</div>{% endfor %}
     {% include 'order_dispatch.html' %}
   </section>
 </aside>
 <div class="work-support"><section class="panel work-card"><h2>Customer and Shopify</h2>
-  <div class="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name|customer_display_name or 'Name unavailable'}}</strong>
+  <div class="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name|customer_display_name|contact_text or 'Name unavailable'}}</strong>
     {% if order.customer_id %}<a class="quiet-link" href="/customers/{{order.customer_id}}">View customer profile →</a>{% endif %}
     <div class="work-muted">{{contact.masked_email}}{% if contact.masked_email and contact.masked_phone %} · {% endif %}{{contact.masked_phone}}</div>
-    {% if contact.email or contact.phone %}<details><summary>Show contact details</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}
+    {% if can('customer_contact') %}{% if contact.email or contact.phone %}<details><summary>Show contact details</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}
     <div class="address-copy"><h3>Shipping address</h3><span data-field-value>{{contact.address}}</span>{{copy_button('address')}}</div>
-    <small>{{contact.validation}}</small>
+    {% else %}<p class="work-muted">Contact details restricted</p>{% endif %}<small>{{contact.validation}}</small>
   </div><div><h3>Shopify</h3><dl><dt>Payment</dt><dd>{{paid}}</dd><dt>Fulfillment</dt><dd>{{fulfillment}}</dd>
     <dt>Total</dt><dd>{{order.amount}} {{order.currency}}</dd></dl>
-    {% for a in obj(order.attrs_json,[]) %}<div class="meta-line"><span>{{a.key or a.name}}</span><b class="breakall">{{(a.value or '')[:100]}}</b></div>{% endfor %}
+    {% if can('customer_contact') %}{% for a in obj(order.attrs_json,[]) %}<div class="meta-line"><span>{{a.key or a.name}}</span><b class="breakall">{{(a.value or '')[:100]}}</b></div>{% endfor %}{% endif %}
   </div></div>
 </section>
 <section class="panel work-card"><h2>Internal notes</h2>
-  <form method="post" action="/orders/{{order.id}}/note" class="note-compose"><input type="hidden" name="csrf" value="{{csrf}}">
+  {% if can('notes') %}<form method="post" action="/orders/{{order.id}}/note" class="note-compose"><input type="hidden" name="csrf" value="{{csrf}}">
     <label class="sr-only" for="new-note">Note</label><textarea id="new-note" name="note" rows="2" required maxlength="2000" placeholder="Add a note about the artwork or the customer’s request…"></textarea>
-    <button class="btn outline small">Save note</button></form>
-  <div class="note-history">{% for note in notes %}<article><strong>{{note.actor}}</strong> <small>{{when(note.created_at)}}</small><p>{{note.detail}}</p></article>{% endfor %}
-    {% if order.internal_note %}<article><strong>{{legacy.actor if legacy else 'Earlier note'}}</strong> <small>{{when(legacy.created_at) if legacy else 'Date unavailable'}}</small><p>{{order.internal_note}}</p></article>
+    <button class="btn outline small">Save note</button></form>{% endif %}
+  <div class="note-history">{% for note in notes %}<article><strong>{{actor_names.get(note.actor,note.actor)}}</strong> <small>{{when(note.created_at)}}</small><p>{{note.detail|contact_text}}</p></article>{% endfor %}
+    {% if order.internal_note %}<article><strong>{{legacy.actor if legacy else 'Earlier note'}}</strong> <small>{{when(legacy.created_at) if legacy else 'Date unavailable'}}</small><p>{{order.internal_note|contact_text}}</p></article>
     {% elif not notes %}<p class="work-muted">No saved notes.</p>{% endif %}
   </div>
 </section>
@@ -119,7 +137,7 @@
 <details class="panel work-history" id="history"><summary>Order history</summary>
   {% for event,count in history %}<article><b>{{ {'sync':'Order synced','enrich':'Order data updated','design_checked':'Design checked','order_note':'Note saved','review':'Print files approved','fulfillment_sync':'Provider status synced'}.get(event.event,event.event) }}</b>
     {% if count>1 %} · {{count}} times{% endif %}<small>{{when(event.created_at)}} · {{event.actor}}</small>
-    {% if event.event not in ('design_checked','order_note') %}<p>{{event.detail|activity_detail(event.event)}}</p>{% endif %}</article>{% else %}<p>No activity yet.</p>{% endfor %}
+    {% if (can('activity') or event.event == 'provider_proposal') and event.event not in ('design_checked','order_note') %}<p>{{event.detail|activity_detail(event.event)|contact_text}}</p>{% endif %}</article>{% else %}<p>No activity yet.</p>{% endfor %}
 </details>
 <span class="sr-only" role="status" data-copy-status></span>
 {% include 'artwork_lightbox.html' %}

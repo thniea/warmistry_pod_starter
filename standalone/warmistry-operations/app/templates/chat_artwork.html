@@ -34,7 +34,7 @@ Personalization for this side (print only the values requested by the customer):
 {{view.info.lettering or 'No personalization text has synced. Preserve the lettering visible on the template. Ask for clarification if it is illegible.'}}</textarea></label>
     {% set asset_url=endpoint ~ '/chat-reference/' ~ card.area ~ '/' %}
     {% for key, photo in view.info.photos.items() %}
-    <label class="checkrow"><input type="checkbox" data-chat-photo value="{{asset_url}}{{key}}?version={{view.info.snapshot}}" {% if view.info.photos|length<=4 %}checked{% endif %}>{{photo[0]}}</label>
+    <label class="checkrow"><input type="checkbox" data-chat-photo value="{{asset_url}}{{key}}?version={{view.info.snapshot}}" {% if view.info.photos|length<=4 %}checked{% endif %}>{{photo[0]|contact_text}}</label>
     <a href="{{asset_url}}{{key}}?version={{view.info.snapshot}}" download="customer-{{loop.index}}.png">Download customer photo {{loop.index}}</a>
     {% endfor %}
     <label>Original customer photos (optional)<input data-chat-local type="file" accept="image/jpeg,image/png,image/webp" multiple></label>

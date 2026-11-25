@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}Customers{% endblock %}{% block title %}Customers · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">WORKSPACE / CUSTOMERS</div><h1>Customers</h1><p>{{count}} matching profiles</p></div></div>
+<div class="pageheading"><div><div class="overline">WORKSPACE / CUSTOMERS</div><h1>Customers</h1><p>{{count}} matching profiles</p></div>{% if can('customer_export') %}<a class="btn outline" href="/customers/export.csv">Export customers (CSV)</a>{% endif %}</div>
 <section class="panel customer-directory">
   <form class="customer-filters" method="get" action="/customers">
-    <label>Find a customer<input type="search" name="q" value="{{q}}" placeholder="Name or email"></label>
+    <label>Find a customer<input type="search" name="q" value="{{q}}" placeholder="Name{% if can('customer_contact') %} or email{% endif %}"></label>
     <label>Customer type<select name="group"><option value="">All customers</option><option value="new" {% if group=='new' %}selected{% endif %}>New · 1 order</option><option value="returning" {% if group=='returning' %}selected{% endif %}>Returning · 2+ orders</option></select></label>
     <label>Created from<input type="date" name="start" value="{{start}}"></label><label>Through<input type="date" name="end" value="{{end}}"></label>
     <label>Sort by<select name="sort">{% for k,v in sorts.items() %}<option value="{{k}}" {% if k==sort %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
@@ -16,7 +16,7 @@
   <div class="table-wrap"><table class="customer-table"><thead><tr><th>Customer</th><th>Orders</th><th>Total spend</th><th>Latest order</th><th title="Orders with confirmed Teeinblue personalization">Custom orders<small>Teeinblue</small></th><th>Alerts</th></tr></thead>
   <tbody>{% for row in rows %}{% set c=row.customer %}
     <tr data-customer-row><td><div class="withavatar"><span class="avatar light">{{(c.name|customer_display_name or '·')[:1]|upper}}</span><div>
-      <a class="row-link" data-customer-link href="/customers/{{c.id}}">{{c.name|customer_display_name or 'Name unavailable'}}</a><small>{{c.email or 'Email unavailable'}}</small></div></div></td>
+      <a class="row-link" data-customer-link href="/customers/{{c.id}}">{{c.name|customer_display_name|contact_text or 'Name unavailable'}}</a>{% if can('customer_contact') %}<small>{{c.email or 'Email unavailable'}}</small>{% endif %}</div></div></td>
       <td><b>{{row.count}}</b><small>{{'Returning' if row.count>1 else 'New' if row.count==1 else ''}}</small></td>
       <td class="crm-money">{{row.spent}}{% if row.unknown %}<small>{{row.unknown}} orders missing payment amounts</small>{% endif %}</td>
       <td>{% if row.last %}{% set o=row.last.order %}<a class="quiet-link" href="/orders/{{o.id}}">{{o.name}}</a><small>{{row.last.date or 'Order date unavailable'}}</small>{% include 'order_status.html' %}{% else %}—{% endif %}</td>

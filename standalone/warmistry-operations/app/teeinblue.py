@@ -20,6 +20,7 @@ from .config import settings
 from .db import SessionLocal
 from .ingestion import j, obj, safe_http_url, customization_uuid, customer_fields, recipient_name
 from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
+from .staff_metrics import record_rework
 from .operations_queue import review_lines
 
 logger = logging.getLogger(__name__)
@@ -388,6 +389,7 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
             new_extra = [f for f in fields if f not in local_fields]
             if new_extra != old_extra and item.reviewed:
                 if not order.cancelled and item.remaining > 0 and not held and not any(j.status != 'ready' for j in order.jobs):
+                    record_rework(db, item)
                     item.reviewed = False
                     item.review_signature = ''
         elif old.get('customer_fields'):
@@ -525,6 +527,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
             if merged != old_address:
                 order.shipping_json=j(merged);changed=True
                 for line in order.items:
+                    record_rework(db, line)
                     line.reviewed=False
                     line.review_signature=''
             if order.customer_id and all(new_address.get(k) for k in required):
@@ -549,6 +552,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                     recovered_design_items += 1
                 if j(files)!=j(previous_files):
                     item.designs_json=j(files)
+                    record_rework(db, item)
                     item.reviewed=False
                     item.review_signature=''
                     changed=True
@@ -565,6 +569,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                         item.reviewed=False;item.review_signature='';changed=True
                 elif not getattr(item,key):
                     setattr(item,key,value)
+                    record_rework(db, item)
                     item.reviewed=False;item.review_signature='';changed=True
         if changed:
             for job in order.jobs:

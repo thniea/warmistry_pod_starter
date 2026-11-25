@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}<a href="/customers">Customers</a> / Profile{% endblock %}
-{% block title %}{{customer.name|customer_display_name or 'Customer profile'}} · Warmistry{% endblock %}
+{% block title %}{{customer.name|customer_display_name|contact_text or 'Customer profile'}} · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading crm-heading"><div class="withavatar"><span class="avatar light">{{(customer.name|customer_display_name or '·')[:1]|upper}}</span><div><h1>{{customer.name|customer_display_name or 'Customer profile'}}</h1><p>{{source}} · Profile created {{when(customer.created_at)}}</p></div></div><a class="btn outline small" href="/customers">← All customers</a></div>
+<div class="pageheading crm-heading"><div class="withavatar"><span class="avatar light">{{(customer.name|customer_display_name or '·')[:1]|upper}}</span><div><h1>{{customer.name|customer_display_name|contact_text or 'Customer profile'}}</h1><p>{{source}} · Profile created {{when(customer.created_at)}}</p></div></div><a class="btn outline small" href="/customers">← All customers</a></div>
 {% if flags %}<div class="crm-flags">{% for flag in flags %}<span class="pill amber">{{flag}}</span>{% endfor %}</div>{% endif %}
 <div class="crm-stats">
 {% for label,value in [('Total orders',count),('Total spend',spent),('Average order value',average),('Custom orders',custom),('Canceled orders',cancelled),('Orders with complaints',complaint_orders)] %}
@@ -28,22 +28,22 @@
     {% else %}<p class="crm-empty">No saved photos or designs.</p>{% endif %}</section>
     <section class="panel" id="customer-timeline"><div class="panel-heading"><h2>Activity timeline</h2></div>
     <ol class="crm-timeline">{% for e in timeline %}<li><div><strong>{{e.title}}</strong>{% if e.order %} · <a class="quiet-link" href="/orders/{{e.order.id}}">{{e.order.name}}</a>{% endif %}</div>
-      <small>{{e.date}}{% if e.actor %} · {{e.actor}}{% endif %}</small>{% if e.detail %}<p>{{e.detail}}</p>{% endif %}</li>{% else %}<li>No activity yet.</li>{% endfor %}</ol></section>
+      <small>{{e.date}}{% if e.actor %} · {{e.actor}}{% endif %}</small>{% if e.detail %}<p>{{e.detail|contact_text}}</p>{% endif %}</li>{% else %}<li>No activity yet.</li>{% endfor %}</ol></section>
   </div>
   <aside class="crm-stack">
-    <section class="panel" id="customer-contact"><div class="panel-heading"><h2>Contact information</h2></div><dl class="crm-contact"><dt>Email</dt><dd>{{customer.email or 'Not provided'}}</dd><dt>Phone</dt><dd>{{phone or 'Not provided'}}</dd><dt>Shipping addresses</dt><dd>{% for addr in addresses %}<address>{{addr.lines|join('\n')}}</address>{% else %}No shipping address{% endfor %}</dd></dl></section>
+    <section class="panel" id="customer-contact"><div class="panel-heading"><h2>Contact information</h2></div>{% if can('customer_contact') %}<dl class="crm-contact"><dt>Email</dt><dd>{{customer.email or 'Not provided'}}</dd><dt>Phone</dt><dd>{{phone or 'Not provided'}}</dd><dt>Shipping addresses</dt><dd>{% for addr in addresses %}<address>{{addr.lines|join('\n')}}</address>{% else %}No shipping address{% endfor %}</dd></dl>{% else %}<p class="crm-empty">Contact details restricted</p>{% endif %}</section>
     <section class="panel" id="customer-notes"><div class="panel-heading"><h2>Internal notes</h2></div><div class="crm-notes">
-      {% if customer.notes %}<p>{{customer.notes}}</p><small>Previously saved note</small>{% endif %}
-      {% for entry in entries if entry.kind=='note' %}<article><p>{{entry.body}}</p><small>{{entry.actor_name}} · {{when(entry.created_at)}}</small></article>
+      {% if customer.notes %}<p>{{customer.notes|contact_text}}</p><small>Previously saved note</small>{% endif %}
+      {% for entry in entries if entry.kind=='note' %}<article><p>{{entry.body|contact_text}}</p><small>{{entry.actor_name}} · {{when(entry.created_at)}}</small></article>
       {% else %}{% if not customer.notes %}<p>No notes yet.</p>{% endif %}{% endfor %}</div></section>
-    <section class="panel"><div class="panel-heading"><h2>Add an entry</h2></div>
+    {% if can('notes') %}<section class="panel"><div class="panel-heading"><h2>Add an entry</h2></div>
     <form method="post" class="crm-entry" action="/customers/{{customer.id}}/entries">
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="request_id" value="{{request_id}}">
       <label>Entry type<select name="kind">{% for k,v in kinds.items() if k!='resolved' or open_cases %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
       <label>Related order<select name="order_id"><option value="">Entire profile</option>{% for h in orders %}<option value="{{h.order.id}}">{{h.order.name}}</option>{% endfor %}</select></label>
-      {% if open_cases %}<label data-resolution>Complaint to resolve<select name="resolves_id"><option value="">Select a complaint</option>{% for c in open_cases %}<option value="{{c.id}}">{{when(c.created_at)}} · {{c.body[:65]}}</option>{% endfor %}</select></label>{% endif %}
+      {% if open_cases %}<label data-resolution>Complaint to resolve<select name="resolves_id"><option value="">Select a complaint</option>{% for c in open_cases %}<option value="{{c.id}}">{{when(c.created_at)}} · {{(c.body|contact_text)[:65]}}</option>{% endfor %}</select></label>{% endif %}
       <label>Details<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
       <button class="btn primary small" type="submit">Save entry</button>
-    </form></section>
+    </form></section>{% endif %}
   </aside>
 </div>{% endblock %}

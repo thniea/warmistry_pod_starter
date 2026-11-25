@@ -37,7 +37,7 @@
         {% if preview_only and card.originals|length>1 and not override %}
           {% for src in card.originals %}<div><a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer" data-zoom-artwork="{{card.label}} · {{loop.index}}">Open file {{loop.index}} ↗</a> {{original_download(order.id,src.url,card.label ~ ' ' ~ loop.index)}}</div>{% endfor %}
         {% elif override or card.originals|length>1 %}{% for src in card.originals %}<a class="quiet-link" href="{{src.url}}" target="_blank" rel="noopener noreferrer">Open original Teeinblue artwork{% if not loop.first or card.originals|length>1 %} {{loop.index}}{% endif %} ↗</a>{% endfor %}{% endif %}
-        {% if not preview_only and not locked and card.can_upload %}
+        {% if can('design_edit') and not preview_only and not locked and card.can_upload %}
         <details class="artwork-edit"><summary>Replace {{card.label|lower}} file</summary>
           <form action="{{endpoint}}/artwork-upload" method="post" enctype="multipart/form-data" class="artwork-picker">
             <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="area" value="{{card.area}}">
@@ -54,6 +54,6 @@
     <p>No print files or print areas available.</p>
   {% endfor %}
   </div>
-  {% if locked %}<p class="soft-note">{{locked}}</p>{% elif not preview_only %}<p class="soft-note">After replacing or restoring a file, approve the artwork again before sending the order to the provider.</p>{% endif %}
+  {% if locked %}<p class="soft-note">{{locked}}</p>{% elif not preview_only and can('design_edit') %}<p class="soft-note">After replacing or restoring a file, approve the artwork again before sending the order to the provider.</p>{% endif %}
   {% if item.preview_url %}<a class="quiet-link" href="{{item.preview_url}}" target="_blank" rel="noopener noreferrer">Open product preview ↗</a>{% endif %}
 </section>

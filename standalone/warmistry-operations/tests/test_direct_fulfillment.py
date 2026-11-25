@@ -90,18 +90,19 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
     monkeypatch.setenv('PRINTWAY_CREATE_PATH','/order/create-new-order')
     monkeypatch.setenv('ENABLE_LIVE_DISPATCH','true')
     fake=replace(settings,printway_token='mock-token')
-    for module in ('direct_fulfillment','main','providers','workflows'):
+    for module in ('direct_fulfillment','main','providers','workflows','dispatch_policy'):
         monkeypatch.setattr(f'app.{module}.settings',fake)
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         monkeypatch.setattr('app.workflows.adapter',lambda name,client:Printway(http))
         page=browser.get(f'/orders/{order.id}').text
         csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
-        form={'csrf':csrf,'provider':'printway','source_checked':'yes'}
+        form={'csrf':csrf,'provider':'printway','source_checked':'yes','expected_mode':'test'}
         assert 'Live supplier creation is disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
 
         fake=replace(fake,provider_test_mode=False)
-        for module in ('direct_fulfillment','main','providers','workflows'):
+        for module in ('direct_fulfillment','main','providers','workflows','dispatch_policy'):
             monkeypatch.setattr(f'app.{module}.settings',fake)
+        form['expected_mode']='live'
         monkeypatch.setenv('ENABLE_LIVE_DISPATCH','false')
         assert 'Live supplier submission disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
         assert not calls

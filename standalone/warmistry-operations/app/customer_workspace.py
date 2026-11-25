@@ -54,7 +54,7 @@ def date_limit(value, following=False):
         raise HTTPException(422, 'Invalid filter date.')
 
 
-def directory(db, q, group, processing, complaint, start, end, sort, size, page):
+def directory(db, q, group, processing, complaint, start, end, sort, size, page, *, search_email=True):
     size = size if size in SIZES else 25
     sort = sort if sort in SORTS else 'recent'
     q = q.strip()[:120]
@@ -87,7 +87,10 @@ def directory(db, q, group, processing, complaint, start, end, sort, size, page)
     query = (select(Customer).outerjoin(facts, facts.c.cid == Customer.id)
              .outerjoin(touches, touches.c.cid == Customer.id).outerjoin(entries, entries.c.cid == Customer.id))
     if q:
-        query = query.where(Customer.name.icontains(q, autoescape=True) | Customer.email.icontains(q, autoescape=True))
+        match = Customer.name.icontains(q, autoescape=True)
+        if search_email:
+            match |= Customer.email.icontains(q, autoescape=True)
+        query = query.where(match)
     if group in ('new','returning'):
         query = query.where(n == 1 if group == 'new' else n > 1)
     if processing:

@@ -157,7 +157,7 @@ def drawer_context(db, order):
                 thumbs={i.id: storefront_thumb(i, ids, images, titles) for i in order.items})
 
 
-def listing(db, q, status, provider, stage, page):
+def listing(db, q, status, provider, stage, page, *, search_email=True):
     q = q.strip()[:100]
     provider = provider if provider in PROVIDERS else ''
     stage = stage if stage in STAGES else ''
@@ -165,8 +165,10 @@ def listing(db, q, status, provider, stage, page):
     tabs = {'needs_review': review, 'released': released(), 'attention': attention}
     base = []
     if q:
-        pattern = '%' + q + '%'
-        base.append(Order.name.ilike(pattern) | Order.customer_name.ilike(pattern) | Order.customer_email.ilike(pattern))
+        match = Order.name.icontains(q, autoescape=True) | Order.customer_name.icontains(q, autoescape=True)
+        if search_email:
+            match |= Order.customer_email.icontains(q, autoescape=True)
+        base.append(match)
     if provider:
         factory = func.lower(func.coalesce(func.nullif(Item.provider_hint, ''), Item.provider, ''))
         base.append(Order.items.any(factory == ('' if provider == 'unknown' else provider)))

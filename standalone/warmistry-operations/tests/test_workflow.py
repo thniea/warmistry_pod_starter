@@ -14,7 +14,7 @@ from .test_ingestion import fixture_order
 class FakeProvider:
     name='dreamship'
     def __init__(self):self.calls=0
-    def prepare_create(self,ref,order,items):
+    def prepare_create(self,ref,order,items,*,test_mode=None):
         assert ref == order.name
         assert items[0].reviewed is True
         return (ref,)
@@ -23,9 +23,16 @@ class FakeProvider:
         return 'ds-1000'
     def get(self,j):return {'remote_id':j.remote_id,'status':'shipped','shipments':[{'number':'TRACK888','carrier':'USPS','url':'https://carrier.example.com/track'}]}
 
+@pytest.fixture(autouse=True)
+def configured_mock_catalog(monkeypatch):
+    monkeypatch.setattr('app.direct_fulfillment.settings', replace(settings, dreamship_token='mock-ds', printway_token='mock-pw'))
+
+
 def prepare():
     with SessionLocal.begin() as db:
         db.add(Mapping(sku='ORN-PET-01',provider='dreamship',variant_id='12345',printarea_key='front'))
+        db.add(DirectSku(shopify_sku='ORN-PET-01',provider='dreamship',provider_variant_id='12345',
+                         printarea_keys_json='["front"]',confirmed=True))
         order=record_order(db,fixture_order())
         order_id=order.id;item_id=order.items[0].id
     with SessionLocal.begin() as db:review_item(db,item_id,1)
@@ -53,19 +60,23 @@ def test_provider_send_once_and_tracking():
 
 def test_split_order_keeps_one_shopify_reference_at_each_supplier(monkeypatch):
     oid,iid = prepare()
+    monkeypatch.setattr('app.dispatch_policy.settings', replace(settings,provider_test_mode=False))
+    monkeypatch.setenv('ENABLE_LIVE_DISPATCH','true')
     with SessionLocal.begin() as db:
         order = db.get(Order,oid)
         order.name = '#WIT90003'
         first = db.get(Item,iid)
         second = Item(order_id=oid,shopify_id='split-line',sku='SPLIT-PW',remaining=1,
                       provider='printway',variant_id='234',designs_json=first.designs_json)
+        db.add(DirectSku(shopify_sku='SPLIT-PW',provider='printway',provider_variant_id='234',fulfilled_sku='PW-SPLIT',
+                         printarea_keys_json='["front"]',maker_location='VN',confirmed=True))
         db.add(second)
         db.flush()
         review_item(db,second.id,1)
         db.add(Job(order_id=oid,provider='dreamship',status='ready',external_ref='WM-OLD-UNSENT'))
     fake = FakeProvider()
     monkeypatch.setattr('app.workflows.adapter',lambda name,client:fake)
-    ids = [release_order(oid,provider,1,client=fake) for provider in ('dreamship','printway')]
+    ids = [release_order(oid,provider,1,client=fake,expected_mode='live') for provider in ('dreamship','printway')]
     with SessionLocal.begin() as db:
         db.get(Order,oid).name = '#RENAMED-AFTER-SEND'
     with SessionLocal() as db:
@@ -108,13 +119,11 @@ def test_uncertain_delivery_never_retries():
     assert p.calls==1
     with SessionLocal() as db:assert db.scalar(select(Job)).status=='uncertain'
 
-@pytest.mark.parametrize('role',['staff','admin'])
+@pytest.mark.parametrize('role',['operations','admin'])
 def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role):
     client,_=auth
     oid,iid=prepare()
     with SessionLocal.begin() as db:
-        db.add(DirectSku(shopify_sku='ORN-PET-01',provider='dreamship',
-                         provider_variant_id='12345',printarea_keys_json='["front"]',confirmed=True))
         db.scalar(select(User)).role=role
         order = db.get(Order,oid)
         order.name = '#WIT90001'
@@ -151,7 +160,7 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
         assert 'name="source_checked"' in page
         assert 'Confirm test dispatch' in page
         csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
-        form={'csrf':csrf,'provider':'dreamship','source_checked':'yes'}
+        form={'csrf':csrf,'provider':'dreamship','source_checked':'yes','expected_mode':'test'}
         assert client.post(f'/orders/{oid}/release',data={**form,'source_checked':''}).status_code==200
         assert not calls
         response=client.post(f'/orders/{oid}/release',data=form)
@@ -195,7 +204,7 @@ def test_login_csrf_and_staff_restrictions(client):
     assert client.get('/orders').status_code==200
     token=re.search(r'name="csrf" value="([^"]+)"',client.get('/staff').text).group(1)
     assert client.post('/staff',data={'name':'Staff','email':'staff@example.com','password':'AnotherStrongPassword#2026','csrf':token},follow_redirects=False).status_code==303
-    with SessionLocal() as db:assert db.scalar(select(User).where(User.email=='staff@example.com')).role=='staff'
+    with SessionLocal() as db:assert db.scalar(select(User).where(User.email=='staff@example.com')).role=='reviewer'
     client.post('/logout',data={'csrf':token})
     token=re.search(r'name="csrf" value="([^"]+)"',client.get('/login').text).group(1)
     assert client.post('/login',data={'email':'staff@example.com','password':'AnotherStrongPassword#2026','csrf':token},follow_redirects=False).status_code==303

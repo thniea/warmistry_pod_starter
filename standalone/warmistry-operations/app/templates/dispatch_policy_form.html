@@ -1,0 +1,18 @@
+<section class="panel integration-card" style="margin-bottom:20px">
+  <div class="integration-head"><div><h2>Dispatch controls</h2><p>Applies to future submissions from the order page.</p></div></div>
+  <div class="integration-body"><form action="/integrations/dispatch-policy" method="post" class="fields">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <label for="dispatch-mode">Submission mode</label>
+    <select id="dispatch-mode" name="mode">
+      <option value="test" {% if dispatch_policy.test_mode or not dispatch_policy.live_available %}selected{% endif %}>Test</option>
+      <option value="live" {% if dispatch_policy.live_enabled %}selected{% endif %} {% if not dispatch_policy.live_available %}disabled{% endif %}>Live production</option>
+    </select>
+    {% if dispatch_policy.live_available %}
+      <label class="checkrow"><input type="checkbox" name="confirm_live" value="yes">I confirm that switching to live mode allows authorized staff to place production orders.</label>
+    {% else %}
+      <small>Live production requires both Render settings: PROVIDER_TEST_MODE=false and ENABLE_LIVE_DISPATCH=true.</small>
+    {% endif %}
+    <label class="checkrow"><input type="checkbox" name="separate_approver" value="yes" {% if dispatch_policy.separate_approver %}checked{% endif %}>Require a different staff member to approve each print file before live dispatch.</label>
+    <button class="btn outline" type="submit">Save dispatch controls</button>
+  </form></div>
+</section>
