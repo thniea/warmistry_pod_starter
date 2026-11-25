@@ -18,7 +18,7 @@ from sqlalchemy import String, cast, select
 from .teeinblue_personalization import face_uuid, sources
 from .config import settings
 from .db import SessionLocal
-from .ingestion import j, obj, safe_http_url, customization_uuid, customer_fields
+from .ingestion import j, obj, safe_http_url, customization_uuid, customer_fields, recipient_name
 from .models import Order, Item, Job, State, Activity, TeeinblueFulfillment
 from .operations_queue import review_lines
 
@@ -503,12 +503,25 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
             if not isinstance(old_address,dict):old_address={}
             merged={**old_address}
             required=('address1','city','zip','countryCodeV2')
-            if all(new_address.get(k) for k in required) and not all(old_address.get(k) for k in required):
+            replace_address = all(new_address.get(k) for k in required) and not all(old_address.get(k) for k in required)
+            old_name, new_name = recipient_name(old_address), recipient_name(new_address)
+            phone = new_address.pop('phone','')
+            same_recipient = not (old_name and new_name and old_name != new_name)
+            conflicting_destination = any(old_address.get(k) and new_address.get(k)
+                and old_address[k] != new_address[k] for k in ('address1','address2','zip'))
+            if replace_address:
                 # Replace an unstructured Airtable address with verified Seller shipping fields.
+                if not same_recipient:
+                    for key in ('phone','phone_number','phoneNumber','shipping_phone','order_contact_phone','phone_source'):
+                        merged.pop(key,None)
                 merged.update(new_address)
             else:
                 for key,value in new_address.items():
                     if not merged.get(key):merged[key]=value
+            if phone and (replace_address or (same_recipient and not conflicting_destination)):
+                new_address['phone'] = phone
+                if replace_address or not old_address.get('phone') or old_address.get('phone_source')=='teeinblue':
+                    merged.update(phone=phone,phone_source='teeinblue')
             if merged != old_address:
                 order.shipping_json=j(merged);changed=True
                 for line in order.items:

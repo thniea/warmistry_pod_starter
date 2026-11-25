@@ -32,6 +32,13 @@ def shipping_phone(address, *, recipient_only=False):
     return ''
 
 
+def reviewed_shipping(address):
+    """Compare what will be sent. Phone source metadata is internal."""
+    values = {k:v for k,v in address.items() if k not in (
+        'phone','phone_number','phoneNumber','shipping_phone','order_contact_phone','phone_source')}
+    return {**values,'phone':shipping_phone(address)}
+
+
 def recipient_name(address):
     name = address.get('name') or ' '.join(filter(None, (
         address.get('firstName') or address.get('first_name'), address.get('lastName') or address.get('last_name'))))
@@ -139,8 +146,11 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     same_destination = (recipient_name(old_shipping) == recipient_name(new_shipping)
                         and bool(new_shipping.get('address1')) and all(
                             old_shipping.get(k,'') == new_shipping.get(k,'') for k in ('address1','address2','zip')))
-    if same_destination and (source=='airtable' or 'phone' not in new_shipping) and not shipping_phone(new_shipping):
-        shipping.update({k:old_shipping[k] for k in ('phone','order_contact_phone') if old_shipping.get(k)})
+    if same_destination and not shipping_phone(new_shipping,recipient_only=True):
+        if source=='airtable' or old_shipping.get('phone_source')=='teeinblue':
+            shipping.update({k:old_shipping[k] for k in ('phone','phone_source') if old_shipping.get(k)})
+        if source=='airtable' and old_shipping.get('order_contact_phone'):
+            shipping['order_contact_phone'] = old_shipping['order_contact_phone']
     if keep_seller_shipping and not shipping.get('phone') and recipient_name(old_shipping) == recipient_name(new_shipping):
         if recipient := shipping_phone(new_shipping):
             shipping['phone'] = recipient
@@ -154,7 +164,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     existing.note=raw.get('note') or '';existing.cancelled=bool(raw.get('cancelledAt') or raw.get('cancelled_at'))
     existing.source_updated=source_updated
     raw_items=(raw.get('lineItems') or {}).get('nodes') if isinstance(raw.get('lineItems'),dict) else raw.get('line_items',[])
-    seen=set();address_changed=bool(shipping_before and obj(shipping_before)!=(obj(existing.shipping_json)))
+    seen=set();address_changed=bool(shipping_before and reviewed_shipping(old_shipping)!=reviewed_shipping(shipping))
     material_change=address_changed
     routes = get_routes(db)
     observed = observed_providers(existing) if routes else {}

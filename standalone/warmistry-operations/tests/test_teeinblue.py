@@ -411,3 +411,22 @@ def test_unmatched_artwork_is_visible_on_its_order_and_never_attached_to_a_line(
     with SessionLocal() as db:
         assert all(item.designs_json=='[]' and not item.reviewed for item in db.get(Order,oid).items)
         assert db.scalar(select(Job)) is None
+
+def test_recipient_phone_survives_shopify_refresh_for_same_address_only():
+    from app.ingestion import shipping_phone
+    oid = _insert()
+    with patch.object(teeinblue,'settings',_settings()):
+        teeinblue.merge_order(_seller_doc(),oid)
+    raw = fixture_order()
+    raw['shippingAddress']['phone'] = None
+    raw['phone'] = '+1 202-555-0190'
+    with SessionLocal.begin() as db:
+        order = record_order(db,raw)
+        assert shipping_phone(obj(order.shipping_json)) == '+1 202-555-0108'
+        raw['shippingAddress'].update(name='Gift Recipient',address1='Another street')
+        record_order(db,raw)
+        assert shipping_phone(obj(order.shipping_json)) == '+1 202-555-0190'
+    with patch.object(teeinblue,'settings',_settings()):
+        teeinblue.merge_order(_seller_doc(),oid)
+    with SessionLocal() as db:
+        assert shipping_phone(obj(db.get(Order,oid).shipping_json)) == '+1 202-555-0190'
