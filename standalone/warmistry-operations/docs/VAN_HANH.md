@@ -17,7 +17,7 @@
 
 - Trong giai đoạn chuẩn bị, giữ Live Dispatch tắt. Với phép thử nội bộ, dùng đơn giả và API giả lập.
 - Khi chủ shop cho phép gửi thật, chọn đơn và xưởng đã được phê duyệt cho lần gửi đầu. Kiểm tra chi phí, tài khoản xưởng và luồng tự gửi của Teeinblue. Mỗi đơn chỉ được chuyển qua một luồng gửi.
-- Sau khi đối chiếu Teeinblue, Shopify và xưởng, nhân viên xác nhận trong **Gửi đơn đến xưởng** bằng cụm `DIRECT SEND`. Lưu mã đơn xưởng trả về, theo dõi trạng thái và mã vận đơn trong chi tiết đơn. Kiểm tra từng kiện nếu giao một phần.
+- Sau khi đối chiếu Teeinblue, Shopify và xưởng, nhân viên tích ô xác nhận đã đối soát, bấm **Xác nhận gửi đơn** và xác nhận xưởng trong hộp thoại. Lưu mã đơn xưởng trả về, theo dõi trạng thái và mã vận đơn trong chi tiết đơn. Kiểm tra từng kiện nếu giao một phần.
 - Nếu hết thời gian chờ hoặc hệ thống báo **Cần đối soát**, tra mã tham chiếu Warmistry trên xưởng và lưu kết quả. Bấm gửi lần nữa có thể tạo đơn trùng. Nếu chưa xác định được đơn bên xưởng, giữ đơn để quản trị viên xử lý.
 - Đầu ca tiếp theo, đối chiếu mã tracking mới với mã đơn xưởng và kiện hàng. Hàng chờ duyệt, hàng chờ đối soát và nhật ký hoạt động là ba nơi bàn giao giữa các ca.
 

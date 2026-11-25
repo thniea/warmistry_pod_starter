@@ -92,7 +92,7 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
         monkeypatch.setattr('app.workflows.adapter',lambda name,client:Printway(http))
         page=browser.get(f'/orders/{order.id}').text
         csrf=re.search(r'name="csrf" value="([^"]+)"',page).group(1)
-        form={'csrf':csrf,'provider':'printway','source_checked':'yes','confirmation':'DIRECT SEND'}
+        form={'csrf':csrf,'provider':'printway','source_checked':'yes'}
         assert 'Live supplier creation is disabled' in browser.post(f'/orders/{order.id}/release',data=form).text
 
         fake=replace(fake,provider_test_mode=False)
@@ -147,12 +147,13 @@ def test_no_live_dispatch_without_independent_flag():
     with SessionLocal() as db:
         assert db.scalars(select(Job)).first() is None
 
-def test_release_requires_new_explicit_confirmation(auth):
+def test_release_requires_duplicate_check(auth):
     client,_=auth
     order=ready('dreamship')
     csrf=re.search(r'name="csrf" value="([^"]+)"',client.get(f'/orders/{order.id}').text).group(1)
     r=client.post(f'/orders/{order.id}/release',
-        data={'csrf':csrf,'provider':'dreamship','confirmation':'SEND'},
-        follow_redirects=False)
-    assert r.status_code==303
-    assert 'DIRECT%20SEND' in r.headers['location'] or 'DIRECT+SEND' in r.headers['location'] or 'DIRECT' in r.headers['location']
+        data={'csrf':csrf,'provider':'dreamship'})
+    assert r.status_code==200
+    assert 'Hãy đánh dấu xác nhận đã kiểm tra đơn' in r.text
+    with SessionLocal() as db:
+        assert db.scalar(select(Job)) is None

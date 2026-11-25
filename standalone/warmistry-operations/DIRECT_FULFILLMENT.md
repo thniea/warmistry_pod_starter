@@ -62,8 +62,8 @@ MCP and Seller API are **read-only**, never used to send orders.
 3. Per-order preflight checks paid/not cancelled/UNFULFILLED order, shipping
    completeness, reviewed item signature, correct linked printarea
    artwork, confirmed supplier mapping, and prior jobs.
-4. A staff member or admin enters `DIRECT SEND` and checks manual confirmation that the
-   order has not already gone to Teeinblue / Shopify / supplier.
+4. A staff member or admin checks that the order has not already been sent in Teeinblue,
+   Shopify or the supplier portal, clicks the send button and confirms the supplier in the dialog.
 5. After a supplier POST is started, ambiguous errors are **not retried**.
    The record stays `uncertain` until reconciled by provider order ID.
 6. No webhook or Cron automatically dispatches orders. Tracking-only

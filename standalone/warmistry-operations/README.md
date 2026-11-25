@@ -36,7 +36,7 @@ Mở http://localhost:8000. Có thể để chưa có Shopify credentials: giao 
 
 ## Luồng nghiệp vụ
 
-**Teeinblue Product Base** → Shopify product/SKU → Shopify order → lấy customer, line item properties (`_tib_design_link_1` v.v.) → ánh xạ SKU/nhà cung cấp → kiểm tra file và biến thể → nhân viên đánh dấu **Duyệt file** → nhập **DIRECT SEND** và xác nhận bằng hộp thoại → API tạo order (một job/xưởng/đơn) → cron 5 phút hoặc webhook Dreamship → cập nhật tracking.
+**Teeinblue Product Base** → Shopify product/SKU → Shopify order → lấy customer, line item properties (`_tib_design_link_1` v.v.) → ánh xạ SKU/nhà cung cấp → kiểm tra file và biến thể → nhân viên đánh dấu **Duyệt file** → tích ô đã đối soát, bấm **Xác nhận gửi đơn** và xác nhận trong hộp thoại → API tạo order (một job/xưởng/đơn) → cron 5 phút hoặc webhook Dreamship → cập nhật tracking.
 
 Teeinblue đã có Public API đọc order, nhưng tài liệu `partner-api-docs` xuất bản riêng **không phải** Seller API dùng để đọc dữ liệu của bạn. Vì chưa xác minh schema endpoint Seller Order Detail, phần mặc định lấy đường dẫn thiết kế từ Shopify properties và note attributes theo tài liệu Teeinblue. Có thể bật `TEEINBLUE_API_KEY` + `TEEINBLUE_ORDER_URL_TEMPLATE` sau khi có endpoint seller được nhà cung cấp xác minh. Nguồn xác minh: https://support.teeinblue.com/en/article/public-api-to-retrieve-teeinblue-data-1e3y72c/ và https://support.teeinblue.com/en/article/send-orders-to-fulfillment-providers-zqp1s0/.
 
