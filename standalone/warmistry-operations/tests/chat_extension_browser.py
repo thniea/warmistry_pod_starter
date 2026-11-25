@@ -75,13 +75,13 @@ def run():
             url = route.request.url
             if url == CHAT:
                 html = chat_page(mode, occupied)
-                route.fulfill(content_type='text/html',body=html)
+                route.fulfill(content_type='text/html; charset=utf-8',body=html)
             elif url == OPS+'/static/app.js':
-                route.fulfill(content_type='application/javascript',path=EXT.parent/'static/app.js')
+                route.fulfill(content_type='application/javascript; charset=utf-8',path=EXT.parent/'static/app.js')
             elif url.startswith(OPS+'/orders/') and '/chat-reference/' in url:
                 route.fulfill(content_type='image/png',body=PNG)
             elif url in (OPS+'/orders/1',OPS+'/orders/2'):
-                route.fulfill(content_type='text/html',body=order_page(url[-1]))
+                route.fulfill(content_type='text/html; charset=utf-8',body=order_page(url[-1]))
             else:
                 route.abort()
         browser.route('**/*',intercept)
