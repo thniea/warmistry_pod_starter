@@ -48,6 +48,17 @@ class Order(Base):
     teeinblue_fulfillment: Mapped[TeeinblueFulfillment | None]=relationship(
         'TeeinblueFulfillment', cascade='all,delete-orphan', lazy='selectin')
 
+    @property
+    def dispatch_reference(self):
+        """Use the Shopify display name. Imports can fall back to a source record ID."""
+        name = (self.name or '').strip()
+        source = self.shopify_id or ''
+        if (not name or not name.isprintable() or name.startswith(('gid://','airtable:'))
+                or name in (source, source.removeprefix('gid://shopify/Order/'), source.removeprefix('airtable:order:'))):
+            return ''
+        return name
+
+
 class OrderListSource(Base):
     """Source order timestamp and Shopify product identities used by the order list."""
     __tablename__ = 'order_list_sources'
@@ -130,6 +141,18 @@ class Job(Base):
     last_error: Mapped[str]=mapped_column(Text,default='')
     updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
     order: Mapped[Order]=relationship('Order',back_populates='jobs')
+
+    @staticmethod
+    def reference_key(provider, reference):
+        # The existing column is globally unique. Each supplier has its own reference namespace.
+        return f'{provider}:{reference}'
+
+    @property
+    def supplier_reference(self):
+        # Older submitted jobs already store the literal reference sent to the supplier.
+        return self.external_ref.removeprefix(self.provider + ':')
+
+
 class Event(Base):
     __tablename__='events'
     id: Mapped[int]=mapped_column(Integer,primary_key=True)

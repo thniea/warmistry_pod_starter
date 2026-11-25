@@ -1131,9 +1131,14 @@ async def dreamship_webhook(request:Request):
     remote=str(data.get('id') or data.get('order_id') or '')
     reference=str(data.get('reference_id') or '')
     with SessionLocal() as db:
-        job=db.scalar(select(Job).where(Job.provider=='dreamship',Job.external_ref==reference)) if reference else None
+        job = None
+        if reference:
+            keys = (Job.reference_key('dreamship',reference),reference)
+            job = db.scalar(select(Job).where(Job.provider=='dreamship',Job.external_ref.in_(keys)))
         if not job and remote:job=db.scalar(select(Job).where(Job.provider=='dreamship',Job.remote_id==remote))
         if not job:raise HTTPException(404,detail='Unrecognized Dreamship order')
+        if reference and reference != job.supplier_reference:
+            raise HTTPException(409,detail='Mã đối soát Dreamship không khớp lệnh gửi.')
         job_id=job.id
     from .workflows import apply_provider_status
     key='ds:'+hashlib.sha256(body).hexdigest()

@@ -22,6 +22,7 @@ def check(order:Order, provider:str, db):
     errors=[];notices=[];rows=[]
     if provider not in PROVIDERS:
         return {'ok':False,'errors':['Xưởng không hợp lệ'],'notices':[],'items':[],'live_enabled':False}
+    if not order.dispatch_reference:errors.append('Thiếu mã đơn Shopify để gửi xưởng.')
     if order.cancelled:errors.append('Đơn đã hủy')
     if order.payment!='PAID':errors.append('Đơn chưa được xác nhận thanh toán đầy đủ')
     if order.fulfillment not in ('UNFULFILLED',''):

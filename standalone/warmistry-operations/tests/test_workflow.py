@@ -15,7 +15,7 @@ class FakeProvider:
     name='dreamship'
     def __init__(self):self.calls=0
     def prepare_create(self,ref,order,items):
-        assert ref.startswith('WM-')
+        assert ref == order.name
         assert items[0].reviewed is True
         return (ref,)
     def send_create(self,ref):
@@ -51,6 +51,50 @@ def test_provider_send_once_and_tracking():
             assert 'TRACK888' in job.tracking_json
             assert 'print/milo.png' in job.submitted_snapshot
 
+def test_split_order_keeps_one_shopify_reference_at_each_supplier(monkeypatch):
+    oid,iid = prepare()
+    with SessionLocal.begin() as db:
+        order = db.get(Order,oid)
+        order.name = '#WIT90003'
+        first = db.get(Item,iid)
+        second = Item(order_id=oid,shopify_id='split-line',sku='SPLIT-PW',remaining=1,
+                      provider='printway',variant_id='234',designs_json=first.designs_json)
+        db.add(second)
+        db.flush()
+        review_item(db,second.id,1)
+        db.add(Job(order_id=oid,provider='dreamship',status='ready',external_ref='WM-OLD-UNSENT'))
+    fake = FakeProvider()
+    monkeypatch.setattr('app.workflows.adapter',lambda name,client:fake)
+    ids = [release_order(oid,provider,1,client=fake) for provider in ('dreamship','printway')]
+    with SessionLocal.begin() as db:
+        db.get(Order,oid).name = '#RENAMED-AFTER-SEND'
+    with SessionLocal() as db:
+        assert [db.get(Job,jid).supplier_reference for jid in ids] == ['#WIT90003','#WIT90003']
+        assert len(set(ids)) == 2 and fake.calls == 2
+
+
+def test_dispatch_rejects_source_id_or_duplicate_reference_before_network(monkeypatch):
+    oid,_ = prepare()
+    fake = FakeProvider()
+    monkeypatch.setattr('app.workflows.adapter',lambda name,client:fake)
+    with SessionLocal.begin() as db:
+        order = db.get(Order,oid)
+        order.name = order.shopify_id
+    with pytest.raises(WorkflowError,match='Thiếu mã đơn Shopify'):
+        release_order(oid,'dreamship',1,client=fake)
+    with SessionLocal.begin() as db:
+        db.get(Order,oid).name = '#WIT90004'
+        other = Order(shopify_id='other-order',name='#WIT90004')
+        db.add(other)
+        db.flush()
+        db.add(Job(order_id=other.id,provider='dreamship',status='submitted',
+                   external_ref=Job.reference_key('dreamship',other.name)))
+    with pytest.raises(WorkflowError,match='đã có lệnh gửi'):
+        release_order(oid,'dreamship',1,client=fake)
+    with SessionLocal() as db:
+        assert fake.calls == 0 and not db.get(Order,oid).jobs
+
+
 def test_uncertain_delivery_never_retries():
     oid,iid=prepare()
     class Failure(FakeProvider):
@@ -72,7 +116,9 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
         db.add(DirectSku(shopify_sku='ORN-PET-01',provider='dreamship',
                          provider_variant_id='12345',printarea_keys_json='["front"]',confirmed=True))
         db.scalar(select(User)).role=role
-        approved_address=json.loads(db.get(Order,oid).shipping_json)['address1']
+        order = db.get(Order,oid)
+        order.name = '#WIT90001'
+        approved_address=json.loads(order.shipping_json)['address1']
     calls=[]
 
     def handle(request):
@@ -83,7 +129,7 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
         with SessionLocal.begin() as db:
             job=db.scalar(select(Job))
             assert job.status=='creating'
-            assert body['reference_id']==job.external_ref
+            assert body['reference_id']==job.supplier_reference=='#WIT90001'
             assert body['address']['street1']==approved_address
             assert body['line_items']==[{'item_variant':12345,'quantity':1,'print_areas':[
                 {'key':'front','url':'https://cdn.teeinblue.com/print/milo.png'}]}]
@@ -152,11 +198,15 @@ def test_login_csrf_and_staff_restrictions(client):
     assert client.get('/integrations',follow_redirects=False).status_code==403
     assert client.get('/orders').status_code==200
 
-def test_reconcile_does_not_store_unverified_supplier_id():
+@pytest.mark.parametrize(('stored','supplier_ref'), [
+    ('WM-REF-RECONCILE','WM-REF-RECONCILE'),
+    ('dreamship:#WIT90005','#WIT90005'),
+])
+def test_reconcile_does_not_store_unverified_supplier_id(stored,supplier_ref):
     from app.workflows import reconcile
     oid,_=prepare()
     with SessionLocal.begin() as db:
-        job=Job(order_id=oid,provider='dreamship',status='uncertain',external_ref='WM-REF-RECONCILE')
+        job=Job(order_id=oid,provider='dreamship',status='uncertain',external_ref=stored)
         db.add(job);db.flush();jid=job.id
     class Reject:
         def get(self,job):
@@ -170,7 +220,7 @@ def test_reconcile_does_not_store_unverified_supplier_id():
         assert fresh.remote_id==''
         assert fresh.status=='uncertain'
     class Valid:
-        def get(self,job):return {'remote_id':job.remote_id,'external_ref':job.external_ref,'status':'shipped','shipments':[{'number':'NEWTRACK','carrier':'USPS'}]}
+        def get(self,job):return {'remote_id':job.remote_id,'external_ref':supplier_ref,'status':'shipped','shipments':[{'number':'NEWTRACK','carrier':'USPS'}]}
     with patch('app.workflows.adapter',lambda provider:Valid()):
         reconcile(jid,'VALID-123',1)
     with SessionLocal() as db:

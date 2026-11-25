@@ -14,6 +14,7 @@
       {% else %}<span style="color:#a33">Chưa sẵn sàng</span>{% endif %}
       · <a href="/orders/{{order.id}}/preflight/{{p}}" target="_blank" rel="noopener">Kiểm tra chi tiết</a>
     </small>
+    {% if order.dispatch_reference %}<small>Mã đối soát {{order.dispatch_reference}}</small>{% endif %}
     {% for err in report.errors[:3] %}<small style="color:#a33">{{err}}</small>{% endfor %}
     {% endif %}
   </div>
@@ -23,7 +24,7 @@
       {% set labels = {'creating': 'Đang chờ phản hồi từ xưởng', 'submitted': 'Xưởng đã nhận đơn', 'accepted':'Xưởng đã tiếp nhận', 'partial':'Đã giao một phần', 'delivered':'Đã giao đến khách', 'cancelled':'Xưởng đã hủy', 'attention':'Xưởng báo lỗi hoặc từ chối', 'production': 'Đang sản xuất', 'shipped': 'Đã giao cho đơn vị vận chuyển', 'uncertain': 'Cần đối soát tại xưởng'} %}
       <span class="pill {{'success' if job.status == 'shipped' else 'alert' if job.status == 'uncertain' else 'blue'}}">{{labels.get(job.status,job.status)}}</span>
       {% if snapshot.get('test_order') %}<small>Đơn thử nghiệm</small>{% endif %}
-      <small>Mã đối soát {{job.external_ref}}</small>
+      <small>Mã đối soát {{job.supplier_reference}}</small>
       {% if job.raw_status %}<small>Trạng thái xưởng · {{job.raw_status}}</small>{% endif %}
       {% if job.remote_id %}<small>Mã đơn tại xưởng {{job.remote_id}}</small>{% endif %}
       {% if job.status == 'uncertain' and user.role == 'admin' %}

@@ -74,11 +74,15 @@ def test_printway_recovers_id_using_only_order_detail(returned_ref,monkeypatch):
     assert methods==['POST','GET']
 
 
-def test_webhook_dreamship_hmac_and_tracking(client):
+@pytest.mark.parametrize(('stored','reference','remote'), [
+    ('WM-REF','WM-REF','ds-555'),
+    ('dreamship:#WIT90001','#WIT90001',''),
+])
+def test_webhook_dreamship_hmac_and_tracking(client,stored,reference,remote):
     order=ready('dreamship')
     with SessionLocal.begin() as db:
-        job=Job(order_id=order.id,provider='dreamship',status='submitted',external_ref='WM-REF',remote_id='ds-555',submitted_snapshot='{}');db.add(job)
-    webhook={'id':'ds-555','reference_id':'WM-REF','status':'shipped','shipments':[{'carrier':'USPS','tracking_number':'940001','tracking_url':'https://usps.example/track'}]}
+        job=Job(order_id=order.id,provider='dreamship',status='submitted',external_ref=stored,remote_id='ds-555',submitted_snapshot='{}');db.add(job)
+    webhook={'id':remote,'reference_id':reference,'status':'shipped','shipments':[{'carrier':'USPS','tracking_number':'940001','tracking_url':'https://usps.example/track'}]}
     body=json.dumps(webhook).encode()
     assert client.post('/webhooks/dreamship',content=body).status_code==401
     sig=hmac.new(b'test-dreamship-signing-secret',body,hashlib.sha256).hexdigest()
