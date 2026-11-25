@@ -232,7 +232,7 @@ def assign_item(order_id:int,item_id:int,request:Request,provider:str=Form(''),c
     except (WorkflowError,ValueError) as e:db.rollback();return redirect(f'/orders/{order_id}',str(e))
 
 @app.post('/orders/{order_id}/ai-sources')
-def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)):
+def read_ai_sources(order_id:int, draft:bool=False, _=Depends(guard), u:User=Depends(require_user)):
     from .teeinblue import refresh_customization, TeeinblueSellerError
     try:
         photos, fields = refresh_customization(order_id)
@@ -240,7 +240,11 @@ def read_ai_sources(order_id:int, _=Depends(guard), u:User=Depends(require_user)
         if not photos and not fields:
             notice += ' API chưa trả về ảnh hoặc nội dung ghép được với mặt in.'
     except TeeinblueSellerError as exc:
+        if draft:
+            raise HTTPException(422,str(exc)) from exc
         notice = str(exc)
+    if draft:
+        return {'photos':photos,'fields':fields}
     return redirect(f'/orders/{order_id}', notice)
 
 
