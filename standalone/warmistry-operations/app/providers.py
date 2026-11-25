@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import quote
 import httpx
 from .config import settings
-from .ingestion import obj, safe_http_url
+from .ingestion import obj, safe_http_url, shipping_phone
 logger=logging.getLogger(__name__)
 class ProviderError(Exception):pass
 class AmbiguousSend(ProviderError):pass
@@ -149,6 +149,8 @@ class Dreamship(Provider):
                          'city':sh.get('city',''),'state':sh.get('provinceCode') or sh.get('province',''),
                          'zip':sh.get('zip',''),'country':sh.get('countryCodeV2') or sh.get('country_code') or sh.get('country','')},
               'line_items':lines}
+        if phone := shipping_phone(sh):
+            body['address']['phone'] = phone
         return self.base+'/orders/',self.headers(),body
     def send_create(self,url,headers,body):
         data=self._request('POST',url,headers=headers,json=body)
@@ -211,7 +213,7 @@ class Printway(Provider):
             rows.append(row)
         body={'order_id':external_ref,'firstName':sh.get('firstName') or order.customer_name.split(' ')[0],
               'lastName':sh.get('lastName') or ' '.join(order.customer_name.split(' ')[1:]),
-              'shipping_email':order.customer_email,'shipping_phone':sh.get('phone',''),
+              'shipping_email':order.customer_email,'shipping_phone':shipping_phone(sh),
               'shipping_address1':sh.get('address1',''),'shipping_address2':sh.get('address2',''),
               'shipping_city':sh.get('city',''),'shipping_zip':sh.get('zip',''),
               'shipping_province':sh.get('province',''),'shipping_province_code':sh.get('provinceCode',''),

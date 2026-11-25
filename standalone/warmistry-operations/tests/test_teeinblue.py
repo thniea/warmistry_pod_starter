@@ -5,7 +5,7 @@ from dataclasses import replace
 from unittest.mock import patch
 from sqlalchemy import select
 from app import teeinblue
-from app.ingestion import record_order
+from app.ingestion import obj, record_order
 from app.db import SessionLocal
 from app.models import Order, Item, Job
 from .test_ingestion import fixture_order
@@ -20,7 +20,7 @@ def _seller_doc():
        'id': 'teeinblue-internal-id',
        'shopify_order_id':'10001',
        'shop':'warmistry-test.myshopify.com',
-       'shipping_address':{'address1':'1 Main St','city':'Boston','zip':'02101',
+       'shipping_address':{'address1':'1 Main St','city':'Boston','zip':'02101','phoneNumber':'+1 202-555-0108',
                            'country_code':'US','state_code':'MA'},
        'items':[{'sku':'ORN-PET-01','variant_title':'Ceramic / Round',
                  'design_urls':[{'key':'front','url':'https://cdn.teeinblue.com/prints/final.png'}],
@@ -45,7 +45,7 @@ def test_seller_enrichment_requires_exact_shopify_reference_and_sku():
         assert item.provider == ''
         assert item.provider_hint == 'printify'
         assert item.catalog_id == 'catalog-123'
-        assert o.shipping_json
+        assert obj(o.shipping_json)['phone'] == '+1 202-555-0108'
     bad=_seller_doc()
     bad['data']['order']['shopify_order_id']='999999'
     with patch.object(teeinblue,'settings',_settings()):
@@ -411,3 +411,22 @@ def test_unmatched_artwork_is_visible_on_its_order_and_never_attached_to_a_line(
     with SessionLocal() as db:
         assert all(item.designs_json=='[]' and not item.reviewed for item in db.get(Order,oid).items)
         assert db.scalar(select(Job)) is None
+
+def test_recipient_phone_survives_shopify_refresh_for_same_address_only():
+    from app.ingestion import shipping_phone
+    oid = _insert()
+    with patch.object(teeinblue,'settings',_settings()):
+        teeinblue.merge_order(_seller_doc(),oid)
+    raw = fixture_order()
+    raw['shippingAddress']['phone'] = None
+    raw['phone'] = '+1 202-555-0190'
+    with SessionLocal.begin() as db:
+        order = record_order(db,raw)
+        assert shipping_phone(obj(order.shipping_json)) == '+1 202-555-0108'
+        raw['shippingAddress'].update(name='Gift Recipient',address1='Another street')
+        record_order(db,raw)
+        assert shipping_phone(obj(order.shipping_json)) == '+1 202-555-0190'
+    with patch.object(teeinblue,'settings',_settings()):
+        teeinblue.merge_order(_seller_doc(),oid)
+    with SessionLocal() as db:
+        assert shipping_phone(obj(db.get(Order,oid).shipping_json)) == '+1 202-555-0190'

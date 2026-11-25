@@ -93,3 +93,12 @@ def test_unmatched_order_stays_out_of_dashboard():
 def test_reject_unconfigured_base():
  with patch.object(airtable,'settings',replace(configured(),airtable_token='')):
   assert airtable.sync_airtable()['status']=='not_configured'
+
+def test_shipping_phone_column_wins_over_order_contact():
+    fields = [{'id':'fldSP','name':'Shipping Phone'}, *SCHEMA[0]['fields']]
+    maps = {'orders':airtable._columns('orders',{'fields':fields}),
+            'items':airtable._columns('items',SCHEMA[1])}
+    order = {**ORDER,'fields':{**ORDER['fields'],'Shipping Phone':'+1 202-555-0111'}}
+    normalized,_ = airtable.build_orders([order],[ITEM],maps=maps)
+    assert normalized[0]['shippingAddress']['phone'] == '+1 202-555-0111'
+    assert normalized[0]['phone'] == ORDER['fields']['Customer Phone']

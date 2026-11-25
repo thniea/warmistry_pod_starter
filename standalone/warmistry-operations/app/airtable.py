@@ -31,6 +31,8 @@ ALIASES = {
    'updated':['Last Modified','Last Modified Time','Updated At','Updated Time'],
    'name':['Customer Name','Shipping Name','Customer Full Name'],
    'email':['Customer Email','Email'], 'phone':['Customer Phone','Phone'],
+   'recipient_name':['Shipping Name','Recipient Name'],
+   'shipping_phone':['Shipping Phone','Shipping Address Phone','Recipient Phone','Shipping Phone Number'],
    'address':['Shipping Address','Shipping Address Full','Customer Address'],
    'address1':['Shipping Address 1','Shipping Address1','Shipping Street','Address 1','Address1'],
    'address2':['Shipping Address 2','Shipping Address2','Address 2','Address2'],
@@ -339,8 +341,12 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         name=name or _str(cf,cm,'name')
         phone=phone or _str(cf,cm,'phone')
         address=_address(f,om) or _address(cf,cm)
-        if name:address.setdefault('name',name)
-        if phone:address.setdefault('phone',phone)
+        if ship_name := _str(f,om,'recipient_name'):
+            address['name'] = ship_name
+        elif name:
+            address.setdefault('name',name)
+        if recipient_phone := _str(f,om,'shipping_phone'):
+            address['phone'] = recipient_phone
         cid=_str(cf,cm,'id') or email or (_str(f,om,'id') if name else '')
         if cid and not cid.startswith('gid://'):cid='airtable:customer:'+cid
         source_id=_str(f,om,'id')
@@ -351,7 +357,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         except (TypeError,ValueError):date=datetime.now(timezone.utc).isoformat()
         normalized.append({'id':oid,'name':_str(f,om,'number') or source_id or row['id'],
             'createdAt':_str(f,om,'date'), 'source_created_at':_str(f,om,'created'), 'updatedAt':date,
-            'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
+            'phone':_str(f,om,'phone'), 'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
             'customer':{'id':cid,'displayName':name or 'Khách hàng',
               'defaultEmailAddress':{'emailAddress':email},'defaultPhoneNumber':{'phoneNumber':phone}},
             'shippingAddress':address,'displayFinancialStatus':_paid(_str(f,om,'payment')),

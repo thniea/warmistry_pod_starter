@@ -15,6 +15,7 @@
       · <a href="/orders/{{order.id}}/preflight/{{p}}" target="_blank" rel="noopener">Kiểm tra chi tiết</a>
     </small>
     {% if order.dispatch_reference %}<small>Mã đối soát {{order.dispatch_reference}}</small>{% endif %}
+    {% if not report.has_shipping_phone %}<small>Chưa có số điện thoại giao hàng cho đơn này.</small>{% endif %}
     {% for err in report.errors[:3] %}<small style="color:#a33">{{err}}</small>{% endfor %}
     {% endif %}
   </div>
