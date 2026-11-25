@@ -20,6 +20,24 @@ def customization_uuid(value):
     return value.lower() if isinstance(value, str) and re.fullmatch(TIB_UUID, value, re.I) else ''
 
 
+def shipping_phone(address, *, recipient_only=False):
+    """Recipient first, then the contact supplied with this particular order."""
+    keys = ('phone','phone_number','phoneNumber','shipping_phone')
+    if not recipient_only:
+        keys += ('order_contact_phone',)
+    for key in keys:
+        value = address.get(key)
+        if isinstance(value,str) and value.strip() and any(c.isdigit() for c in value):
+            return value.strip()
+    return ''
+
+
+def recipient_name(address):
+    name = address.get('name') or ' '.join(filter(None, (
+        address.get('firstName') or address.get('first_name'), address.get('lastName') or address.get('last_name'))))
+    return ' '.join(name.casefold().split())
+
+
 def parse_date(text):
     if not text:return datetime.now(timezone.utc)
     if isinstance(text,datetime):return text
@@ -67,6 +85,7 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     cid=str(customer_raw.get('id') or '')
     em=customer_raw.get('email') or (customer_raw.get('defaultEmailAddress') or {}).get('emailAddress') or raw.get('email') or ''
     name=customer_raw.get('displayName') or f"{customer_raw.get('first_name','')} {customer_raw.get('last_name','')}".strip()
+    buyer_name = norm_name(name)
     tel=customer_raw.get('phone') or (customer_raw.get('defaultPhoneNumber') or {}).get('phoneNumber') or ''
     address=raw.get('shippingAddress') or raw.get('shipping_address') or {}
     name=name or address.get('name') or ' '.join(filter(None,(address.get('first_name'),address.get('last_name'))))
@@ -102,7 +121,9 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     shipping_before=existing.shipping_json
     old_shipping=obj(shipping_before,{})
     if not isinstance(old_shipping,dict):old_shipping={}
-    new_shipping=address if isinstance(address,dict) else {}
+    new_shipping=dict(address) if isinstance(address,dict) else {}
+    if recipient := shipping_phone(new_shipping,recipient_only=True):
+        new_shipping['phone'] = recipient
     required_shipping=('address1','city','zip','countryCodeV2')
     keep_seller_shipping=(source=='airtable' and existing.id is not None
          and all(old_shipping.get(k) for k in required_shipping)
@@ -113,7 +134,22 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     existing.payment=str(raw.get('displayFinancialStatus') or raw.get('financial_status') or 'PENDING').upper()
     existing.fulfillment=str(raw.get('displayFulfillmentStatus') or raw.get('fulfillment_status') or 'UNFULFILLED').upper()
     existing.amount=str(amount);existing.currency=currency
-    existing.shipping_json=shipping_before if keep_seller_shipping else j(address)
+    shipping = dict(old_shipping) if keep_seller_shipping else new_shipping
+    # Sparse Airtable refreshes can omit the shipping phone previously read from Teeinblue.
+    same_destination = (recipient_name(old_shipping) == recipient_name(new_shipping)
+                        and bool(new_shipping.get('address1')) and all(
+                            old_shipping.get(k,'') == new_shipping.get(k,'') for k in ('address1','address2','zip')))
+    if same_destination and (source=='airtable' or 'phone' not in new_shipping) and not shipping_phone(new_shipping):
+        shipping.update({k:old_shipping[k] for k in ('phone','order_contact_phone') if old_shipping.get(k)})
+    if keep_seller_shipping and not shipping.get('phone') and recipient_name(old_shipping) == recipient_name(new_shipping):
+        if recipient := shipping_phone(new_shipping):
+            shipping['phone'] = recipient
+    contact = raw.get('phone')
+    if not contact and buyer_name and recipient_name(shipping)==buyer_name:
+        contact = tel
+    if contact and not shipping_phone(shipping,recipient_only=True):
+        shipping['order_contact_phone'] = contact
+    existing.shipping_json=j(shipping)
     existing.attrs_json=j(props)
     existing.note=raw.get('note') or '';existing.cancelled=bool(raw.get('cancelledAt') or raw.get('cancelled_at'))
     existing.source_updated=source_updated

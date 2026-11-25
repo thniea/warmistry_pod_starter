@@ -7,7 +7,7 @@ from __future__ import annotations
 import os,re
 from sqlalchemy import select
 from .models import Order,Item,Job,DirectSku
-from .ingestion import obj,signature
+from .ingestion import obj,signature,shipping_phone
 from .providers import ProviderError,validated_artworks
 from .source_routing import get_routes, source_for, observed_providers
 from .config import settings
@@ -117,5 +117,6 @@ def check(order:Order, provider:str, db):
     if settings.provider_test_mode and provider!='dreamship':
         notices.append('Chế độ thử nghiệm: Printway không tạo đơn.')
     return {'ok':not errors,'errors':errors,'notices':notices,'items':rows,
+            'has_shipping_phone':bool(shipping_phone(shipping)),
             'live_enabled':live_dispatch_enabled(),
             'test_mode':settings.provider_test_mode,'provider':provider,'order_id':order.id}

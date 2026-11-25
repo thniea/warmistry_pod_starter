@@ -109,7 +109,7 @@ def _shipping(document: dict) -> dict:
         'province':('province','state','region'),
         'zip':('zip','postal_code','postcode','zipcode'),
         'countryCodeV2':('country_code','countryCode','country_code_v2','countryCodeV2'),
-        'phone':('phone','phone_number')
+        'phone':('phone','phone_number','phoneNumber','shipping_phone')
     }
     for key,variants in aliases.items():
         value = _get(raw,*variants)

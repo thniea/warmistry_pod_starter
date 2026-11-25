@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from .artwork_gallery import edit_lock
 from .customer_workspace import display_phone, when
-from .ingestion import customer_fields, j, obj, observed_fields, signature
+from .ingestion import customer_fields, j, obj, observed_fields, signature, shipping_phone
 from .models import Activity
 from .providers import artwork_manifest, ProviderError
 from .tracking import drawer_shipments
@@ -129,7 +129,7 @@ def contact(order):
         validation = 'Cần kiểm tra định dạng ZIP của Mỹ.'
     else:
         validation = '✓ Đủ trường địa chỉ' + (' và đúng định dạng ZIP' if usa else '') + ' · Chưa xác minh khả năng giao hàng.'
-    phone = display_phone(ship.get('phone') or '',country)
+    phone = display_phone(shipping_phone(ship),country)
     digits = re.sub(r'\D','',phone)
     email = order.customer_email or ''
     local, at, domain = email.partition('@')

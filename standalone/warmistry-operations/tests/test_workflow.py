@@ -118,7 +118,10 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
         db.scalar(select(User)).role=role
         order = db.get(Order,oid)
         order.name = '#WIT90001'
-        approved_address=json.loads(order.shipping_json)['address1']
+        shipping = json.loads(order.shipping_json)
+        shipping.update(phone='+1 202-555-0107',order_contact_phone='+1 202-555-0186')
+        order.shipping_json = json.dumps(shipping)
+        approved_address=shipping['address1']
     calls=[]
 
     def handle(request):
@@ -131,6 +134,7 @@ def test_confirmation_sends_one_prepared_dreamship_order(auth, monkeypatch,role)
             assert job.status=='creating'
             assert body['reference_id']==job.supplier_reference=='#WIT90001'
             assert body['address']['street1']==approved_address
+            assert body['address']['phone'] == '+1 202-555-0107'
             assert body['line_items']==[{'item_variant':12345,'quantity':1,'print_areas':[
                 {'key':'front','url':'https://cdn.teeinblue.com/print/milo.png'}]}]
             assert body['test_order'] is True

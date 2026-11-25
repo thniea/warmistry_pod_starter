@@ -15,7 +15,7 @@ class ShopifyError(Exception):
         self.oauth_code = oauth_code
 
 
-ORDER_FIELDS='''id name createdAt updatedAt cancelledAt note displayFinancialStatus displayFulfillmentStatus email
+ORDER_FIELDS='''id name createdAt updatedAt cancelledAt note displayFinancialStatus displayFulfillmentStatus email phone
 test netPaymentSet { shopMoney { amount currencyCode } }
 currentTotalPriceSet { shopMoney { amount currencyCode } }
 customAttributes { key value }

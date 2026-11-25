@@ -53,3 +53,48 @@ def test_guest_order_keeps_customer_and_new_address_requires_review():
         assert order.customer_id==cid and not order.items[0].reviewed
         assert order.items[0].review_signature==''
         assert db.query(Customer).count()==1
+
+
+def test_recipient_phone_then_order_contact_then_same_buyer(monkeypatch):
+    from app.ingestion import shipping_phone
+    from app.providers import Dreamship
+
+    monkeypatch.setattr(Dreamship,'headers',lambda self:{})
+    raw = fixture_order()
+    raw['customer']['defaultPhoneNumber'] = {'phoneNumber':'+1 202-555-0101'}
+    raw['phone'] = '+1 202-555-0102'
+    raw['shippingAddress']['phone'] = '+44 7700 900123'
+    with SessionLocal.begin() as db:
+        order = record_order(db,raw)
+        def check(expected):
+            address = obj(order.shipping_json)
+            assert shipping_phone(address) == expected
+            payload = Dreamship().prepare_create('test',order,[])[2]['address']
+            assert payload.get('phone','') == expected
+            if not expected:
+                assert 'phone' not in payload
+        check('+44 7700 900123')
+        raw['shippingAddress']['phone'] = None
+        record_order(db,raw)
+        check('+1 202-555-0102')
+        raw.pop('phone')
+        record_order(db,raw)
+        check('+1 202-555-0101')
+        raw['shippingAddress'].update(name='Other Recipient',firstName='Other',lastName='Recipient')
+        record_order(db,raw)
+        check('')
+
+
+def test_sparse_sync_does_not_lose_or_move_recipient_phone():
+    from app.ingestion import shipping_phone
+    raw = fixture_order()
+    raw['shippingAddress']['phone'] = '+1 202-555-0134'
+    with SessionLocal.begin() as db:
+        order = record_order(db,raw)
+        raw['shippingAddress'].pop('phone')
+        raw['phone'] = '+1 202-555-0102'
+        record_order(db,raw,source='airtable')
+        assert shipping_phone(obj(order.shipping_json)) == '+1 202-555-0134'
+        raw['shippingAddress'].update(name='Gift Recipient',address1='20 Sample Ave')
+        record_order(db,raw,source='airtable')
+        assert shipping_phone(obj(order.shipping_json)) == '+1 202-555-0102'
