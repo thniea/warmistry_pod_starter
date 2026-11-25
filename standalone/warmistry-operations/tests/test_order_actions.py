@@ -186,3 +186,62 @@ def test_separate_approver_cannot_submit_their_own_live_approval(auth, automatic
     assert not api.calls
     with SessionLocal() as db:
         assert db.scalar(select(Job)) is None
+
+
+def test_airtable_mode_checks_current_order_without_shopify(monkeypatch):
+    from app import airtable
+    from .test_airtable import SCHEMA
+    oid, _ = pending()
+    config = replace(settings, order_source='airtable', airtable_token='mock', airtable_base_id='appTest',
+                     teeinblue_api_key='mock', teeinblue_order_url_template='https://api.teeinblue.com/orders/{order_id}',
+                     dreamship_token='mock', shopify_client_id='', shopify_client_secret='')
+    for module in (airtable, dispatch_sources, dispatch_sources.tib):
+        monkeypatch.setattr(module, 'settings', config)
+    monkeypatch.setattr('app.providers.settings', config)
+    state = dict(mode='ok')
+    visited = []
+    def handle(req):
+        assert req.method == 'GET'
+        host = req.url.host
+        visited.append(host)
+        if host == 'api.teeinblue.com':
+            payload = {'data':{'shopify_order_id':'10001','tib_status':6,
+                               'items':[{'shopify_line_item_id':'11','status':2}]}}
+        elif host == 'api.dreamship.com':
+            payload = {'count':0,'results':[],'next':None}
+        elif host == 'api.airtable.com':
+            if '/meta/' in req.url.path:
+                extra = ('Fulfillment Status','Tracking Number','Shipment Status','Shipped At','Total Refunded','Cancelled')
+                table = dict(SCHEMA[0], fields=SCHEMA[0]['fields'] + [{'name': col} for col in extra])
+                payload = {'tables': [table]}
+            else:
+                assert '10001' in req.url.params['filterByFormula']
+                assert 'Customer Email' not in req.url.params.get_list('fields[]')
+                assert req.url.params['maxRecords'] == '2'
+                fields={'Order ID':'10001','Order Number':'#10001','Payment Status':'paid','Fulfillment Status':'unfulfilled'}
+                mode=state['mode']
+                if isinstance(mode,tuple):
+                    fields[mode[0]]=mode[1]
+                records=[{'id':'rec1','fields':fields}]
+                if mode == 'duplicate':
+                    records *= 2
+                if mode == 'not found':
+                    records = []
+                if mode == 'offline':
+                    return httpx.Response(503)
+                payload = {'records':records}
+        else:
+            pytest.fail('Unexpected network request to ' + host)
+        return httpx.Response(200,json=payload)
+    modes=['ok','duplicate','not found','offline',('Order ID','10002'),('Order Number','different'),
+           ('Payment Status','refunded'),('Cancelled',True),('Total Refunded',1),('Total Refunded','unknown'),
+           ('Fulfillment Status','fulfilled'),('Fulfillment Status',''),('Tracking Number','TRACK'),
+           ('Shipped At','2026-11-25'),('Shipment Status','shipped')]
+    with SessionLocal() as db, httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        for mode in modes:
+            state['mode']=mode
+            visited.clear()
+            result=dict(dispatch_sources.reconcile_sources(db.get(Order, oid), ['dreamship'], http))
+            assert set(result)=={'Airtable','Teeinblue','Dreamship'}
+            assert {k for k,v in result.items() if v} == (set() if mode == 'ok' else {'Airtable'}), (mode,result)
+            assert set(visited) == {'api.airtable.com','api.teeinblue.com','api.dreamship.com'}

@@ -1,4 +1,7 @@
 """Read-only evidence used before staff can release a shipment."""
+from decimal import Decimal, InvalidOperation
+
+from . import airtable
 from . import teeinblue as tib
 from .config import settings
 from .providers import Dreamship, Printway
@@ -21,6 +24,33 @@ def shopify_check(order, http):
         raise CheckFailed("Shopify reports an unpaid or cancelled order.")
     if data.get('displayFulfillmentStatus') != 'UNFULFILLED' or data.get('fulfillments') != []:
         raise CheckFailed("Shopify fulfillment is active or could not be ruled out.")
+
+
+def airtable_check(order, http):
+    platform_id = tib._order_number(order)
+    reference = order.dispatch_reference.removeprefix('#')
+    if not platform_id or not reference:
+        raise CheckFailed("Airtable order ID or order number missing. Reconcile the order.")
+    try:
+        fields = airtable.Airtable(http, retry_rate_limit=False).dispatch_record(platform_id, reference)
+    except airtable.AirtableError as exc:
+        raise CheckFailed(str(exc)) from exc
+    if (tib._shopify_id(fields['id']) != platform_id or
+            fields['number'].removeprefix('#') != reference):
+        raise CheckFailed("Airtable order ID and order number do not match this order.")
+    if airtable._paid(fields['payment']) != 'PAID' or fields.get('cancelled', '').casefold() not in ('', 'false', 'no', '0'):
+        raise CheckFailed("Airtable reports an unpaid or cancelled order.")
+    try:
+        refund = Decimal(fields.get('refunded') or '0')
+    except InvalidOperation:
+        refund = None
+    if refund is None or not refund.is_finite() or refund != 0:
+        raise CheckFailed("Airtable reports a refund or an unverified refund amount.")
+    if fields['fulfillment'].casefold() != 'unfulfilled':
+        raise CheckFailed("Airtable must confirm this order is unfulfilled.")
+    if (fields.get('shipment', '').casefold() not in ('', 'unfulfilled', 'unshipped', 'not shipped', 'pending') or
+            any(fields.get(key) for key in ('tracking', 'tracking_url', 'shipped_at'))):
+        raise CheckFailed("Airtable has shipment or tracking information. Reconcile before sending.")
 
 
 def teeinblue_check(order, http):
@@ -119,7 +149,13 @@ def printway_check(ref, http):
 
 
 def reconcile_sources(order, providers, http):
-    reads = [('Shopify', lambda: shopify_check(order, http)), ('Teeinblue', lambda: teeinblue_check(order, http))]
+    if settings.order_source == 'airtable':
+        upstream = ('Airtable', lambda: airtable_check(order, http))
+    elif settings.order_source == 'shopify':
+        upstream = ('Shopify', lambda: shopify_check(order, http))
+    else:
+        return [('Order source', 'Unrecognized order source. Check the configuration.')]
+    reads = [upstream, ('Teeinblue', lambda: teeinblue_check(order, http))]
     for provider in providers:
         lookup = {'dreamship': dreamship_check, 'printway': printway_check}[provider]
         reads.append((provider.capitalize(), lambda fn=lookup: fn(order.dispatch_reference, http)))

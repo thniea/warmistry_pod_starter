@@ -43,6 +43,9 @@ ALIASES = {
    'currency':['Currency','Currency Code'],
    'payment':['Financial Status','Payment Status','Payment'],
    'fulfillment':['Fulfillment Status','Fulfillment'],
+   'shipment':['Shipment Status','Shipping Status'],
+   'tracking':['Tracking Number','Tracking Numbers'], 'tracking_url':['Tracking URL','Tracking Link'],
+   'shipped_at':['Shipped At','Shipped Date'], 'refunded':['Total Refunded','Refunded Amount'],
    'cancelled':['Cancelled','Canceled','Cancel Status'],
    'customer_link':['Customer','Customer Link','Customer Record'],
    'notes':['Notes','Order Note','Customer Note']},
@@ -101,7 +104,8 @@ def _config():
     raise AirtableError('AIRTABLE_FIELDS_JSON must be a JSON object')
 
 class Airtable:
-    def __init__(self,client=None):
+    def __init__(self,client=None,*,retry_rate_limit=True):
+        self.retry_rate_limit=retry_rate_limit
         self.client=client or httpx.Client(timeout=25,follow_redirects=False)
         self.owned=client is None
     def close(self):
@@ -113,7 +117,7 @@ class Airtable:
             try:
                 response=self.client.get('https://api.airtable.com/v0/'+path,params=params,headers=headers)
             except httpx.HTTPError as exc:raise AirtableError('Airtable network error') from exc
-            if response.status_code==429 and attempt<2:
+            if response.status_code==429 and self.retry_rate_limit and attempt<2:
                 time.sleep(30);continue
             if response.status_code!=200:
                 code='unknown'
@@ -138,6 +142,31 @@ class Airtable:
             if not offset:return rows
             time.sleep(.23)
         raise AirtableError('Table exceeds safe page limit; no partial sync performed')
+
+    def dispatch_record(self, platform_id, reference):
+        """Read only identity and dispatch fields. Multiple matches require reconciliation."""
+        table = _tables(self.schema()).get('orders')
+        columns = _columns('orders', table) if table else {}
+        required = {'id', 'number', 'payment', 'fulfillment'}
+        if not required <= columns.keys():
+            raise AirtableError('Orders table is missing identity, payment or fulfillment fields.')
+        keys = required | {'cancelled', 'shipment', 'tracking', 'tracking_url', 'shipped_at', 'refunded'}
+        fields = {key: name for key, name in columns.items() if key in keys}
+        terms = []
+        for key, values in [('id', (platform_id, 'gid://shopify/Order/' + platform_id)),
+                            ('number', (reference, '#' + reference))]:
+            name = fields[key]
+            if any(char in name for char in '{}\\'):
+                raise AirtableError('Unsupported Airtable identity field name.')
+            terms.extend('({' + name + '}&"")=' + json.dumps(value) for value in values)
+        response = self._get(quote(settings.airtable_base_id, safe='') + '/' + quote(table['id'], safe=''),
+                             {'filterByFormula': 'OR(' + ','.join(terms) + ')', 'maxRecords': 2,
+                              'fields[]': list(fields.values())})
+        records = response.get('records')
+        if not isinstance(records, list) or len(records) != 1 or response.get('offset'):
+            raise AirtableError('A single matching Airtable order is required.')
+        values = records[0]['fields']
+        return {key: _val(values.get(name)) for key, name in fields.items()}
 
 def _tables(schema):
     config={'orders':settings.airtable_orders_table or TABLES['orders'],

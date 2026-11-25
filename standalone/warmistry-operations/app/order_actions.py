@@ -102,7 +102,7 @@ def inspect(db, order, state):
     valid = address.startswith('✓') and bool(order.customer_name.strip() or json.loads(order.shipping_json or '{}').get('name'))
     shop = re.fullmatch(r'([a-z0-9-]+)\.myshopify\.com', settings.shop_domain)
     number = re.fullmatch(r'gid://shopify/Order/(\d+)', order.shopify_id)
-    address_fix = f'https://admin.shopify.com/store/{shop[1]}/orders/{number[1]}' if shop and number else '#order-contact'
+    address_fix = f'https://admin.shopify.com/store/{shop[1]}/orders/{number[1]}' if settings.order_source == 'shopify' and shop and number else '#order-contact'
     row('Shipping address', address.lstrip('✓ ') if valid else 'Check the recipient, street, city, region and postal code.',
         'ok' if valid else 'error', '' if valid else address_fix)
     for p in state['groups']:
@@ -148,7 +148,8 @@ def inspect(db, order, state):
                     row(label, f'{width} × {height} px · {density}.')
         for name, error in reconcile_sources(order, state['groups'], http):
             row(name + ' · duplicate check', error or 'No prior submission found.', 'error' if error else 'ok',
-                {'Shopify': address_fix, 'Teeinblue': 'https://portal.teeinblue.com/',
+                {'Airtable': '/integrations' if not settings.airtable_base_id else 'https://airtable.com/' + settings.airtable_base_id,
+                 'Shopify': address_fix, 'Teeinblue': 'https://portal.teeinblue.com/',
                  'Dreamship': 'https://app.dreamship.com/', 'Printway': 'https://printway.io/app/login'}.get(name, '#order-tracking') if error else '')
     approvals = {}
     for item in state['active']:

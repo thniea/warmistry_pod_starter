@@ -88,14 +88,14 @@
       <button class="btn small outline">Return print file</button>
     </form></details>{% endfor %}
 </aside>
-<div class="work-support"><section class="panel work-card"><h2>Customer and Shopify</h2>
+<div class="work-support"><section class="panel work-card"><h2>Customer and order details</h2>
   <div class="order-contact" id="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name|customer_display_name|contact_text or 'Name unavailable'}}</strong>
     {% if order.customer_id %}<a class="quiet-link" href="/customers/{{order.customer_id}}">View customer profile →</a>{% endif %}
     <div class="work-muted">{{contact.masked_email}}{% if contact.masked_email and contact.masked_phone %} · {% endif %}{{contact.masked_phone}}</div>
     {% if can('customer_contact') %}{% if contact.email or contact.phone %}<details><summary>Show contact details</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}
     <div class="address-copy"><h3>Shipping address</h3><span data-field-value>{{contact.address}}</span>{{copy_button('address')}}</div>
     {% else %}<p class="work-muted">Contact details restricted</p>{% endif %}<small>{{contact.validation}}</small>
-  </div><div><h3>Shopify</h3><dl><dt>Payment</dt><dd>{{paid}}</dd><dt>Fulfillment</dt><dd>{{fulfillment}}</dd>
+  </div><div><h3>{{"Airtable" if config.order_source == "airtable" else "Shopify"}}</h3><dl><dt>Payment</dt><dd>{{paid}}</dd><dt>Fulfillment</dt><dd>{{fulfillment}}</dd>
     <dt>Total</dt><dd>{{order.amount}} {{order.currency}}</dd></dl>
     {% if can('customer_contact') %}{% for a in obj(order.attrs_json,[]) %}<div class="meta-line"><span>{{a.key or a.name}}</span><b class="breakall">{{(a.value or '')[:100]}}</b></div>{% endfor %}{% endif %}
   </div></div>

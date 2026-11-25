@@ -98,7 +98,7 @@ def startup():
     from .provider_catalog_audit import run_readonly_catalog_audit
     run_readonly_catalog_audit()
     # Opt-in read-only diagnostic. Never log customer content or credentials.
-    if os.getenv('SHOPIFY_PREFLIGHT_ON_BOOT','').lower()=='true':
+    if settings.order_source == 'shopify' and os.getenv('SHOPIFY_PREFLIGHT_ON_BOOT','').lower()=='true':
         from .preflight import run_shopify_preflight
         threading.Thread(target=run_shopify_preflight,daemon=True,name='shopify-preflight').start()
     if settings.admin_email and settings.admin_password_hash:
@@ -1153,6 +1153,8 @@ def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=
 def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(permit('api_admin'))):
     """Read-only preflight: validate store identity and read scopes without importing orders."""
     guard(request,csrf)
+    if settings.order_source != 'shopify':
+        return redirect('/integrations','Direct Shopify access is disabled for this order source.')
     s=Shopify()
     try:
         store=(s.graph('query { shop { name myshopifyDomain } }').get('shop') or {})
@@ -1280,8 +1282,15 @@ async def internal_sync(request:Request):
     token=request.headers.get('X-Scheduler-Key','')
     if not settings.scheduler_key or not hmac.compare_digest(token,settings.scheduler_key):raise HTTPException(403)
     result={'orders':0,'shipments':None,'errors':[]}
-    try:result['orders']=sync_orders(max_pages=8)
-    except Exception as e:result['errors'].append('shopify:'+str(e)[:160])
+    try:
+        if settings.order_source == 'airtable':
+            result['orders'] = sync_airtable().get('orders', 0)
+        elif settings.order_source == 'shopify':
+            result['orders'] = sync_orders(max_pages=8)
+        else:
+            raise ValueError('Unrecognized order source')
+    except Exception as exc:
+        result['errors'].append(settings.order_source + ':' + type(exc).__name__)
     result['shipments']=poll_tracking(max_jobs=100)
     return result
 
