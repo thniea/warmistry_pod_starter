@@ -63,7 +63,7 @@ Hỗ trợ POST `https://api.dreamship.com/v1/orders/`, `reference_id`, `test_or
 - Đăng nhập riêng với Argon2id password hash; CSRF trên forms; signed, HTTP-only cookie, HTTPS-only trong production; đăng nhập bị giới hạn sau 5 lần sai trong 15 phút theo tài khoản+IP.
 - Vai trò admin và staff; chỉ admin thêm nhân viên, cấu hình mapping và xem trạng thái tích hợp. Nhân viên có thể duyệt và gửi đơn theo quyền cấp. Các API secret và customer data chỉ lưu trong DB/private server environment, không gửi tới GitHub.
 - Shopify order webhook kiểm tra HMAC và domain; Dreamship webhook kiểm tra HMAC; các webhook chưa xác thực của Printway không được chấp nhận công khai.
-- Không tự retry nếu API create trả về kết quả không rõ, phải đối soát `external_ref` với đơn nhà cung cấp để tránh trùng.
+- Không tự retry nếu API create trả về kết quả không rõ, phải đối soát mã đã gửi với đơn tại xưởng để tránh trùng. Lần gửi mới dùng nguyên mã đơn Shopify (gồm cả dấu `#`) cho Dreamship `reference_id` và Printway `order_id`. Đơn đã gửi tra theo mã ghi nhận tại thời điểm gửi.
 - File thiết kế không bị tải lên GitHub. Các đường dẫn file HTTPS chỉ lộ cho người đã đăng nhập. Nhân viên cần xác minh file có thể xem được trước khi duyệt.
 - Shopify customer data là protected customer data; cần đủ quyền Shopify và đảm bảo chính sách bảo mật, lưu trữ và xóa dữ liệu khi vận hành thực tế.
 

@@ -69,6 +69,7 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
     browser,_=auth
     order=ready('printway')
     with SessionLocal.begin() as db:
+        db.get(Order,order.id).name = '#WIT90002'
         db.add(DirectSku(shopify_sku='ORN-PET-01',provider='printway',fulfilled_sku='PW-TEST-SKU',
                          provider_variant_id='12345',printarea_keys_json='["front"]',
                          maker_location='VN',product_location='PW-2',confirmed=True))
@@ -78,7 +79,7 @@ def test_printway_confirmation_respects_both_flags_before_post(auth, monkeypatch
         assert request.method=='POST'
         assert request.url.path=='/v3/order/create-new-order'
         body=json.loads(request.content)
-        assert body['order_id'].startswith('WM-')
+        assert body['order_id'] == '#WIT90002'
         assert body['order_items'][0]['quantity']==1
         calls.append(body)
         return httpx.Response(200,json={'result':{'pw_order_id':'PW-MOCK-42'}})
