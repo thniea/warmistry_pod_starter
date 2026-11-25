@@ -93,7 +93,7 @@ def test_seller_get_only_never_submit():
         result=teeinblue.sync_teeinblue(max_orders=2,client=stub)
     assert result['status']=='ok' and result['matched']==1
     assert len(stub.calls)==1
-    assert stub.calls[0][0]=='https://api.teeinblue.com/openapi/v1/orders/10001'
+    assert stub.calls[0][0]=='https://api.teeinblue.com/openapi/v1/orders/10001?include_customization=1'
 
 def test_wrong_host_or_unknown_template_is_blocked():
     with patch.object(teeinblue,'settings',replace(_settings(),
