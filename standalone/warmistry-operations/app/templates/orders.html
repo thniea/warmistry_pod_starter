@@ -38,7 +38,7 @@
           <small class="order-placed">{{row.placed or 'Order date unavailable'}}</small></td>
         <td rowspan="{{span}}">{% if row.waiting and row.time %}<time class="wait-badge wait-{{row.time.color}}" data-wait-start="{{row.time.start}}" title="Placed {{row.time.placed}}">{{row.time.label}}</time>
           {% elif row.waiting %}<small>Order time unavailable</small>{% else %}<span class="queue-ended">—</span>{% endif %}</td>
-        <td rowspan="{{span}}"><strong {% if o.customer_email %}title="{{o.customer_email}}"{% endif %}>{{o.customer_name}}</strong></td>
+        <td rowspan="{{span}}"><strong {% if o.customer_email %}title="{{o.customer_email}}"{% endif %}>{{o.customer_name|customer_display_name}}</strong></td>
         {% endif %}
         <td><div class="order-thumb">{% if line and line.image %}<img src="{{line.image}}" alt="{{line.item.title}}" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% else %}<span aria-label="No product image">—</span>{% endif %}</div></td>
         <td class="line-product">{{line.item.title if line else '—'}}</td>

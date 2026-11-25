@@ -10,7 +10,7 @@
 <header class="work-header">
   <div class="work-heading"><div><div class="work-title"><h1>{{order.name}}</h1>
     <span class="pill {{'success' if order.payment=='PAID' else 'amber'}}">{{paid}}</span></div>
-    <p>{{order.customer_name}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
+    <p>{{order.customer_name|customer_display_name}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
   </div><a href="/orders" class="btn outline small">← Back to orders</a></div>
   <ol class="work-progress" aria-label="Order progress">{% for step in flow.steps %}
     <li class="{{'complete' if step.done else 'current' if step.active else 'later'}}" {% if step.active %}aria-current="step"{% endif %}>
@@ -54,7 +54,7 @@
       </div>
       <details class="custom-fields" open><summary>Customer personalization</summary>
         {% if state.fields %}<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>
-          {% for field in state.fields %}<tr><td>{{field.key}}</td><td>{{field.value}}</td></tr>{% endfor %}
+          {% for field in state.fields %}<tr><td>{{field.key|personalization_label}}</td><td>{{field.value}}</td></tr>{% endfor %}
         </tbody></table>{% else %}<p class="work-muted">No personalization text has synced. Check the personalization in Teeinblue.</p>{% endif %}
       </details>
     </div>
@@ -95,7 +95,7 @@
   </section>
 </aside>
 <div class="work-support"><section class="panel work-card"><h2>Customer and Shopify</h2>
-  <div class="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name or 'Name unavailable'}}</strong>
+  <div class="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name|customer_display_name or 'Name unavailable'}}</strong>
     {% if order.customer_id %}<a class="quiet-link" href="/customers/{{order.customer_id}}">View customer profile →</a>{% endif %}
     <div class="work-muted">{{contact.masked_email}}{% if contact.masked_email and contact.masked_phone %} · {% endif %}{{contact.masked_phone}}</div>
     {% if contact.email or contact.phone %}<details><summary>Show contact details</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}

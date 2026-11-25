@@ -70,3 +70,11 @@ def activity_detail(detail, event):
 
 def system_error(message):
     return _STORED_ERRORS.get(message, message)
+
+
+def customer_display_name(name):
+    return 'Customer' if name == 'Khách hàng' else name
+
+
+def personalization_label(key):
+    return {'Tên': 'Name', 'Năm': 'Year'}.get(key, key)

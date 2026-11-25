@@ -20,7 +20,7 @@ from .workflows import review_item,update_item_mapping,release_order,reconcile,p
 from .shopify import Shopify,sync_orders,fetch_teeinblue_order,ShopifyError
 from .airtable import sync_airtable,describe,AirtableError
 from .providers import normalize_shipments,ProviderError
-from .ui_text import activity_detail, system_error
+from .ui_text import activity_detail, customer_display_name, personalization_label, system_error
 from .tracking import drawer_shipments, usps_label
 from . import ai_artwork, customer_workspace, order_detail
 from .order_list import drawer_context, listing, variant_chips
@@ -44,6 +44,8 @@ app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
 templates.env.globals['usps_label'] = usps_label
 templates.env.filters['activity_detail'] = activity_detail
+templates.env.filters['customer_display_name'] = customer_display_name
+templates.env.filters['personalization_label'] = personalization_label
 templates.env.filters['system_error'] = system_error
 templates.env.filters['download_key'] = download_key
 templates.env.filters['variant_chips'] = variant_chips

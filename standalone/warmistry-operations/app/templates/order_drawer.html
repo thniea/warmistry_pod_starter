@@ -51,7 +51,7 @@
   </section>
   {% else %}<p>No line items.</p>{% endfor %}
   {% set ship = obj(order.shipping_json, {}) %}
-  {% set name = order.customer_name or (customer.name if customer else '') %}
+  {% set name = (order.customer_name or (customer.name if customer else ''))|customer_display_name %}
   <section class="drawer-card" aria-label="Customer">
     <h3>Customer</h3>
     <div class="customer-identity"><span class="avatar light" aria-hidden="true">{{name[:1]|upper or '·'}}</span>
