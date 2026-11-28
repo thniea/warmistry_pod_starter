@@ -86,8 +86,8 @@ def test_search_and_progress_fail_closed():
     api=Merchize()
     api.read=Mock(return_value=[])
     api.check_unused('#WIT123')
-    args=api.read.call_args.kwargs['json']['orders']
-    assert args==[{'external_number':'#WIT123'},{'external_number':'WIT123'}]
+    queried = [call.kwargs['json']['orders'] for call in api.read.call_args_list]
+    assert queried == [[{'external_number':'#WIT123'}], [{'external_number':'WIT123'}]]
     api.read.return_value=[{'code':'RB-X','external_number':'#WIT123','identifier':'other'}]
     job=Job(provider='merchize',status='submitted',external_ref='merchize:#WIT123',remote_id='import:x')
     with pytest.raises(ProviderError):api.get(job)
@@ -97,6 +97,29 @@ def test_search_and_progress_fail_closed():
                           [{'name':'RB-X-F1','has_tracking':True,'tracking_number':'123'}]]
     result=api.get(job)
     assert result['status']=='submitted' and result['shipments'][0]['tracking_number']=='123'
+
+
+def test_real_store_order_absence_and_alias_collision(monkeypatch):
+    monkeypatch.setattr('app.merchize.settings', replace(settings,
+                        merchize_base='https://bo-test.merchize.com/store/bo-api', merchize_token='fixture'))
+    missing = {'success': False, 'message': 'Order does not exist'}
+    replies = {'#WIT123': (200, missing), 'WIT123': (200, missing)}
+
+    def handler(request):
+        assert request.url.path.endswith('/order/external/orders/list-orders-detail')
+        [order] = json.loads(request.content)['orders']
+        status, body = replies[order['external_number']]
+        return httpx.Response(status, json=body)
+
+    api = Merchize(httpx.Client(transport=httpx.MockTransport(handler)))
+    api.check_unused('#WIT123')
+    replies['WIT123'] = (200, {'success': True, 'data': [{'code': 'EXISTING'}]})
+    with pytest.raises(ProviderError, match='existing'):
+        api.check_unused('#WIT123')
+    for rejected in [(200, {'success': False, 'message': 'Unauthorized'}), (403, missing)]:
+        replies['#WIT123'] = rejected
+        with pytest.raises(ProviderError):
+            api.search_orders(['#WIT123'])
 
 
 def test_manual_production_push_only_once(monkeypatch):
