@@ -17,6 +17,7 @@
 </header>
 <section id="order-tracking" class="panel work-tracking" aria-label="Fulfillment and tracking">
   <div class="tracking-summary"><b>Shipment tracking</b> · {{'Tracking available' if parcels else 'Awaiting tracking'}}</div>
+  {% if order.airtable_shipment and order.airtable_shipment.status %}<small>Airtable · {{order.airtable_shipment.status|replace('_', ' ')|capitalize}}{% if order.airtable_shipment.numbers %} · {{order.airtable_shipment.numbers|join(', ')}}{% endif %}</small>{% endif %}
   {% if evidence %}<small>Teeinblue · {{tib_status_labels.get(evidence.status,'Unknown')}}{% if evidence.checked_at %} · Updated {{when(evidence.checked_at)}}{% endif %}</small>{% endif %}
   {% if parcels %}
   <div class="table-wrap"><table><thead><tr><th>Source / product</th><th>Shipping and tracking</th></tr></thead><tbody>

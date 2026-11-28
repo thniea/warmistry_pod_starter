@@ -8,7 +8,7 @@
 <section class="panel orders-board" aria-label="Order list">
   <div class="toolbar orders-tools">
     <nav class="tabs" aria-label="Order queues">{% for key,label in tabs.items() %}
-      <a href="{{list_url(status=key)}}" {% if status==key %}class="selected" aria-current="page"{% endif %}>{{label}} <span class="tab-count">({{counts[key]}})</span></a>
+      <a href="{{list_url(status=key if key=='attention' else '', stage=key if key in stages else '', page=1)}}" {% if (stage or status)==key %}class="selected" aria-current="page"{% endif %}>{{label}} <span class="tab-count">({{counts[key]}})</span></a>
     {% endfor %}</nav>
     <form class="order-filters" method="get" action="/orders">
       {% if window %}<input type="hidden" name="start" value="{{window.first}}"><input type="hidden" name="end" value="{{window.last}}">{% endif %}
@@ -16,10 +16,9 @@
       <input type="search" name="q" value="{{q}}" placeholder="Order or customer…" aria-label="Search order number or customer name{% if can('customer_contact') %} or email{% endif %}">
       <select name="provider" aria-label="Filter by provider"><option value="">All providers</option>
         {% for key,label in providers.items() %}<option value="{{key}}" {% if key==provider %}selected{% endif %}>{{label}}</option>{% endfor %}</select>
-      <select name="stage" aria-label="Filter by status"><option value="">All statuses</option>
-        {% for key,label in stages.items() %}<option value="{{key}}" {% if key==stage %}selected{% endif %}>{{label}}</option>{% endfor %}</select>
+      {% if stage %}<input type="hidden" name="stage" value="{{stage}}">{% endif %}
       <button class="btn small outline">Filter</button>
-      {% if q or provider or stage %}<a href="{{list_url(q='', provider='', stage='')}}" class="quiet-link">Clear filters</a>{% endif %}
+      {% if q or provider or stage or status %}<a href="{{list_url(q='', provider='', stage='', status='', page=1)}}" class="quiet-link">Clear filters</a>{% endif %}
     </form>
   </div>
   <div class="orders-scroll" tabindex="0" role="region" aria-label="Order table">

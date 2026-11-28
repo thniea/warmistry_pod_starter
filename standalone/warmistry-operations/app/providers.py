@@ -157,6 +157,26 @@ class Dreamship(Provider):
         remote=data.get('id') or data.get('order_id')
         if not remote:raise AmbiguousSend('Dreamship did not return order ID. Use reference_id to reconcile.')
         return str(remote)
+    def delivered_by_reference(self, reference):
+        """Carrier delivery scans on a live order with the same merchant reference."""
+        confirmed = set()
+        for ref in dict.fromkeys((reference, reference.lstrip('#'))):
+            result = self._request('GET', self.base+'/orders/', headers=self.headers(),
+                                   params={'reference_id':ref, 'limit':2})
+            rows = result.get('data') or []
+            if len(rows) != 1 or rows[0].get('reference_id') != ref:
+                continue
+            oid = str(rows[0].get('id') or '')
+            if not oid.isdigit():
+                continue
+            order = self._request('GET', self.base+'/orders/'+oid+'/', headers=self.headers())
+            if str(order.get('id')) != oid or order.get('reference_id') != ref or order.get('test_order'):
+                continue
+            for parcel in normalize_shipments(dreamship_shipments(order)):
+                if parcel.get('status', '').lower() == 'delivered':
+                    confirmed.add(parcel['number'].upper())
+        return confirmed
+
     def get(self,job):
         d=self._request('GET',self.base+'/orders/'+quote(job.remote_id,safe='')+'/',headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),

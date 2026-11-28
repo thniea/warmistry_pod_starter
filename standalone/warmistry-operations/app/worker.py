@@ -327,6 +327,13 @@ def main():
         data['mapping_sources']=refresh_draft_bases()
     except Exception as exc:
         data['errors'].append('mapping_sources:'+type(exc).__name__)
+    if settings.order_source == 'airtable' and settings.dreamship_token:
+        from .shipment_evidence import refresh_delivery_exceptions
+        try:
+            with httpx.Client(timeout=12) as http:
+                data['delivery_exceptions'] = refresh_delivery_exceptions(http)
+        except Exception as exc:
+            data['errors'].append('delivery_exceptions:' + type(exc).__name__)
     try:
         available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token)}
         data['tracking']=poll_tracking(max_jobs=300,providers=[p for p,enabled in available.items() if enabled],time_limit=180)

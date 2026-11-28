@@ -14,7 +14,7 @@ from .operations_queue import review_lines
 from .order_status import current_status, status_index, STAGES
 from .source_routing import get_routes, source_for
 
-TABS = {'': 'All', 'ready': 'Ready', 'attention': 'Needs attention'}
+TABS = {'': 'All', **STAGES, 'attention': 'Needs attention'}
 PROVIDERS = {'printway': 'Printway', 'dreamship': 'Dreamship', 'printify': 'Printify (legacy)',
              'unknown': 'Unknown provider'}
 def wait_badge(stamp, now):
@@ -129,18 +129,24 @@ def listing(db, q, status, provider, stage, page, *, search_email=True, window=N
         factory = func.lower(func.coalesce(func.nullif(Item.provider_hint, ''), Item.provider, ''))
         base.append(Order.items.any(factory == ('' if provider == 'unknown' else provider)))
     index = status_index(db, *base)
+    # Counts reflect the search, provider and date range across all result pages.
+    counts = dict.fromkeys(TABS, 0)
+    counts[''] = len(index)
+    for state in index.values():
+        if state.key:
+            counts[state.key] += 1
+        if state.issue:
+            counts['attention'] += 1
     if stage:
-        index = {oid:s for oid,s in index.items() if s.key == stage}
-    counts = {'':len(index), 'ready':sum(s.key == 'ready' for s in index.values()),
-              'attention':sum(bool(s.issue) for s in index.values())}
-    ids = list(index)
+        status = ''
+    elif status in STAGES:
+        stage, status = status, ''
+    ids = [oid for oid, state in index.items() if not stage or state.key == stage]
     if status in ('missing_mapping', 'missing_files'):
         line_orders = db.scalars(select(Item.order_id).where(Item.id.in_(review_lines(status)))).all()
         ids = list(set(ids).intersection(line_orders))
     elif status == 'attention':
         ids = [oid for oid,s in index.items() if s.issue]
-    elif status == 'ready':
-        ids = [oid for oid,s in index.items() if s.key == 'ready']
     else:
         status = ''
     count = len(ids)

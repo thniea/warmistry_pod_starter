@@ -79,3 +79,56 @@ def test_teeinblue_only_partial_and_complete():
     assert fulfillment(o).key == 'shipped'
     evidence.status = 'cancelled'
     assert fulfillment(o).key == 'canceled'
+
+
+def test_airtable_delivery_is_scoped_to_order_and_trackings(auth):
+    from app.airtable import build_orders
+    from app.ingestion import record_order
+    from app.models import TeeinblueFulfillment
+    from app.shipment_evidence import refresh_delivery_exceptions
+    from app.providers import Dreamship
+    from unittest.mock import patch
+    from .test_airtable import ORDER, ITEM
+    from app.airtable import _columns, _tables
+    from .test_airtable import SCHEMA
+    maps = {k:_columns(k,t) for k,t in _tables(SCHEMA).items()}
+    maps['orders'].update(shipment='Shipment Status', tracking='Tracking Number', fulfillment='Fulfillment Status',
+                          cancelled='Canceled')
+    def import_order(db, shipment, fulfillment_status='FULFILLED', canceled=''):
+        rec = {**ORDER, 'fields':{**ORDER['fields'], 'Shipment Status':shipment,
+               'Tracking Number':'00123456', 'Fulfillment Status':fulfillment_status, 'Canceled':canceled}}
+        raw, _ = build_orders([rec],[ITEM],maps=maps)
+        return record_order(db, raw[0], source='airtable')
+    with SessionLocal.begin() as db:
+        o = import_order(db, 'OUT_FOR_DELIVERY')
+        assert fulfillment(o).key == 'shipped'
+        o = import_order(db, 'DELIVERED')
+        assert fulfillment(o).key == 'delivered'
+        assert o.airtable_shipment.numbers == ['00123456']
+        o = import_order(db, 'DELIVERED', 'PARTIAL')
+        assert fulfillment(o).key != 'delivered'
+        o = import_order(db, 'DELIVERED')
+        line = {'item_id':o.items[0].id, 'status':'fulfilled', 'tracking':{
+            n:{'number':n} for n in ['00123456','00888888']}}
+        o.teeinblue_fulfillment = TeeinblueFulfillment(status='fulfilled', blocks_dispatch=True,
+                                                       lines_json=json.dumps({'line':line}))
+        db.flush()
+        assert fulfillment(o).key == 'shipped' and 'all items' in fulfillment(o).issue
+    with patch.object(Dreamship, 'delivered_by_reference', return_value={'00888888','OTHER-NUMBER'}) as lookup:
+        assert refresh_delivery_exceptions(None) == {'checked':1,'errors':0}
+        lookup.assert_called_once_with('#991111')
+        assert refresh_delivery_exceptions(None) == {'checked':0,'errors':0}
+    with SessionLocal.begin() as db:
+        o = db.scalar(select(Order))
+        assert fulfillment(o).key == 'delivered' and o.airtable_shipment.printer_delivered == ['00888888']
+        oid = o.id
+    client, _ = auth
+    markup = client.get('/orders?stage=delivered').text
+    assert 'milestone-delivered">Delivered' in markup and '#991111' in markup
+    assert 'Delivered <span class="tab-count">(1)' in markup and 'Canceled <span class="tab-count">(0)' in markup
+    assert 'milestone-delivered' in client.get(f'/orders/{oid}?preview=true').text
+    with SessionLocal.begin() as db:
+        o = import_order(db, 'DELIVERED', canceled='Canceled')
+        assert fulfillment(o).key == 'canceled' and 'conflicts' in fulfillment(o).issue
+    assert 'milestone-canceled">Canceled' in client.get('/orders?stage=canceled').text
+    assert 'No orders match' in client.get('/orders?stage=delivered').text
