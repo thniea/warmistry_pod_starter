@@ -7,7 +7,7 @@ import json
 import re
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, true
+from sqlalchemy import case, func, select, true
 
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import queue_counts
@@ -335,22 +335,31 @@ def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     workload = Counter(provider for _, provider in active)
     from .order_status import status_index
     states = status_index(db, window.order_filter(Order.id))
-    filters = {'total':true(), 'ready':Order.id.in_([oid for oid,s in states.items() if s.key == 'ready']),
-               'sent':Order.id.in_([oid for oid,s in states.items() if s.key == 'sent']),
-               'attention':Order.id.in_([oid for oid,s in states.items() if s.issue])}
+    ready = [oid for oid, status in states.items() if status.key == 'ready']
+    flagged = [oid for oid, status in states.items() if status.issue]
+    filters = {'total': true(), 'ready': Order.id.in_(ready),
+               'sent': Order.id.in_([oid for oid, status in states.items() if status.key == 'sent']),
+               'attention': Order.id.in_(flagged)}
     for name, day in [('today', today), ('yesterday', today - timedelta(days=1))]:
         if window.includes(day):
             filters[name] = OrderSales.sale_day == day
     totals = {name: order_totals(db, window.sales_filter() & condition) for name, condition in filters.items()}
     series, unit = order_volume(db, window)
-    latest = db.execute(select(Order, OrderSales.sale_day).outerjoin(OrderSales)
-                        .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
-                        .where(window.sales_filter()).order_by(OrderSales.sale_day.desc().nullslast(),
-                            OrderListSource.placed_at.desc().nullslast(), Order.id.desc()).limit(10)).all()
+    # Use the same period and readiness results as the cards and order filters.
+    priority = db.execute(
+        select(Order.id, Order.name, OrderSales.sale_day)
+        .outerjoin(OrderSales, OrderSales.order_id == Order.id)
+        .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
+        .where(Order.id.in_(set(ready) | set(flagged)))
+        .order_by(case((Order.id.in_(flagged), 0), else_=1), OrderSales.sale_day.asc().nullslast(),
+                  OrderListSource.placed_at.asc().nullslast(), Order.id)
+        .limit(6))
+    work_queue = [{'id': oid, 'name': name, 'day': day, 'issue': states[oid].issue}
+                  for oid, name, day in priority]
     undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales)
                         .where(OrderSales.sale_day.is_(None))) if window.first is None else 0
     return {'cards': totals, 'products': top_products(db, window), 'period': window.key,
-            'window': window, 'days': series, 'chart_unit': unit, 'orders': latest,
+            'window': window, 'days': series, 'chart_unit': unit, 'work_queue': work_queue,
             'queue': queue_counts(db, window.order_filter(Item.order_id)),
             'workload': {name.title(): workload[name] for name in ('printway', 'dreamship')},
             'undated': undated, 'today': today}

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block breadcrumb %}API connections{% endblock %}{% block title %}Connections · Warmistry{% endblock %}
-{% block content %}<div class="pageheading"><div><div class="overline">SETTINGS / INTEGRATIONS</div><h1>Integrations</h1><p>Credentials are stored in server environment variables. API tokens are hidden from this page.</p></div></div>
+{% block content %}<div class="pageheading"><div><h1>API connections</h1></div></div>
 {% if can('mode_admin') %}{% include 'dispatch_policy_form.html' %}{% endif %}
 <div class="notice subtle"><strong>Order source:</strong> {{states.order_source|upper}}. Airtable imports are read-only and never trigger dispatch.</div>
 <div class="panel integration-card" style="margin-bottom:20px">

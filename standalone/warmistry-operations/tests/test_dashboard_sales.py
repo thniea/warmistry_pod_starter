@@ -183,7 +183,8 @@ def test_whole_dashboard_filters_current_state_by_purchase_date_and_keeps_links_
         assert 'today' not in report['cards'] and 'yesterday' not in report['cards']
         assert report['queue'].lines == report['queue'].missing_files == 1
         assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
-        assert {o.name for o, day in report['orders']} == {'IN-review', 'IN-active', 'IN-flagged'}
+        assert [row['name'] for row in report['work_queue']] == ['IN-review', 'IN-flagged']
+        assert all(row['issue'] for row in report['work_queue'])
         assert [p['title'] for p in report['products']] == ['IN product']
         assert sum(b['count'] for b in report['days']) == 3
         all_time = dashboard_sales(db, 'all')
@@ -224,3 +225,20 @@ def test_chart_covers_full_selected_window_including_empty_and_long_ranges():
             assert sum(b['count'] for b in bars) == sales['cards']['total']['count'] == count
         days = dashboard_sales(db, '14days', date(2024, 1, 1))['days']
         assert len(days) == 14 and days[0]['day'] == date(2023, 12, 19)
+
+
+def test_work_queue_prioritizes_flags_then_oldest_ready_order(monkeypatch):
+    from app.order_status import Status
+
+    statuses = {}
+    with SessionLocal.begin() as db:
+        for n, stage in enumerate(['ready', 'sent', 'ready', 'shipped', 'ready', 'ready', 'ready', 'ready', 'delivered']):
+            order = Order(shopify_id=str(n), name=f'W{n}')
+            db.add(order)
+            db.flush()
+            db.add(OrderSales(order_id=order.id, sale_day=date(2026, 11, 20 - n)))
+            statuses[order.id] = Status(stage, 'Check shipment' if n == 1 else '')
+        monkeypatch.setattr('app.order_status.status_index', lambda *args: statuses)
+        queue = dashboard_sales(db, 'all')['work_queue']
+        assert [row['name'] for row in queue] == ['W1', 'W7', 'W6', 'W5', 'W4', 'W2']
+        assert [row['issue'] for row in queue] == ['Check shipment'] + [''] * 5
