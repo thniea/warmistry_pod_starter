@@ -130,8 +130,9 @@ def test_current_provider_load_counts_split_orders_and_excludes_dispatched_histo
             if job_state:
                 db.add(Job(order_id=order.id, provider='printway', status=job_state, external_ref=f'R{i}'))
         report = dashboard_sales(db, 'all')
-        assert report['workload'] == {'Printway': 1, 'Dreamship': 2}
-        assert report['cards']['sent']['count'] == 4
+        # The last Dreamship line has only a Teeinblue fulfillment flag.
+        assert report['workload'] == {'Printway': 1, 'Dreamship': 3}
+        assert report['cards']['sent']['count'] == 5
 
         test_order = Order(shopify_id='test-job', name='TEST')
         db.add(test_order)

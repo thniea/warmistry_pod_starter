@@ -328,7 +328,40 @@ def refresh_customization(order_id):
     return sum(len(f.get('photos', [])) for f in faces), sum(len(f.get('fields', [])) for f in faces)
 
 
-def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
+def _linked_id(remote):
+    fulfiller = remote.get('fulfiller')
+    value = str(fulfiller.get('fulfillment_linked_id') or '') if isinstance(fulfiller, dict) else ''
+    return value if re.fullmatch(r'[1-9][0-9]{0,19}', value) else ''
+
+
+def sync_seller_document(document, oid, http, *, fulfillment_only=False):
+    """Read Dreamship receipts outside the order lock, then merge the matched observation."""
+    from .providers import Dreamship, ProviderError
+    doc = _document(document)
+    receipts = {}
+    if settings.dreamship_token and any(_linked_id(line) for line in _lines(doc)):
+        with SessionLocal() as db:
+            order = db.get(Order, oid)
+            ids = set()
+            reference = order.dispatch_reference if order and _verified_document(doc, order) else ''
+            if reference:
+                for line, item in _matched_lines(order, doc):
+                    source, _ = _metadata(line)
+                    if item and (source or item.provider_hint or item.provider) == 'dreamship' and _linked_id(line):
+                        ids.add(_linked_id(line))
+        supplier = Dreamship(http)
+        for remote_id in ids:
+            try:
+                receipt = supplier.linked_receipt(remote_id, reference)
+            except ProviderError:
+                logger.warning('Dreamship receipt unavailable for local order %s', oid)
+                continue
+            if receipt:
+                receipts[remote_id] = receipt
+    return merge_order(doc, oid, fulfillment_only=fulfillment_only, receipts=receipts)
+
+
+def _observed_fulfillment(db, order, document, lines, *, include_artwork=False, receipts=None):
     observation = db.get(TeeinblueFulfillment, order.id)
     previous = obj(observation.lines_json, {}) if observation else {}
     merged = dict(previous)
@@ -336,11 +369,14 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
     store_status = _fulfillment_status(document.get('fulfillment_status'))
     held = store_status in ('partial', 'fulfilled', 'cancelled', 'not_eligible', 'restocked')
     for remote, item, provider in lines:
-        status = _fulfillment_status(remote.get('status'), LINE_TIB_STATUS)
+        seller_stage = _fulfillment_status(remote.get('status'), LINE_TIB_STATUS)
+        ds_line = (provider or (item.provider_hint or item.provider if item else '')) == 'dreamship'
+        status = seller_stage
         store_line_status = _fulfillment_status(remote.get('fulfillment_status'))
         if remote.get('is_fulfilled') is True or store_line_status == 'fulfilled':
             if status != 'cancelled':
-                status = 'fulfilled'
+                # is_fulfilled also becomes true when Teeinblue sends a job to Dreamship.
+                status = ('sent' if ds_line and seller_stage != 'fulfilled' else 'fulfilled')
         elif store_line_status in ('partial', 'cancelled', 'not_eligible', 'restocked'):
             if FULFILLMENT_RANK[store_line_status] > FULFILLMENT_RANK[status]:
                 status = store_line_status
@@ -354,8 +390,11 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
             continue
         key = 'tib:' + remote_id if remote_id else 'local:' + str(item.id)
         old = merged.get(key, {})
-        if FULFILLMENT_RANK.get(old.get('status'), 0) > FULFILLMENT_RANK[status]:
-            status = old['status']
+        old_stage = old.get('status')
+        if ds_line and old_stage == 'fulfilled' and not old.get('seller_stage'):
+            old_stage = 'sent'  # Legacy rows folded is_fulfilled into the shipping milestone.
+        if FULFILLMENT_RANK.get(old_stage, 0) > FULFILLMENT_RANK[status]:
+            status = old_stage
         # A replacement tracking number starts a new shipment record. Missing
         # fields on later snapshots do not erase previously seen tracking.
         tracking = dict(old.get('tracking', {}))
@@ -363,6 +402,7 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
             tracking_key = number or url
             last = tracking.get(tracking_key, {})
             tracking[tracking_key] = {
+                **last,
                 'number': number or last.get('number', ''),
                 'url': url or last.get('url', ''),
                 'carrier': carrier or last.get('carrier', ''),
@@ -375,6 +415,27 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False):
             'status': status,
             'tracking': tracking,
         }
+        if ds_line:
+            if FULFILLMENT_RANK.get(old.get('seller_stage'), 0) > FULFILLMENT_RANK[seller_stage]:
+                seller_stage = old['seller_stage']
+            merged[key]['seller_stage'] = seller_stage
+            linked_id = _linked_id(remote)
+            saved = old.get('dreamship_receipt', {})
+            if linked_id and saved.get('id') != linked_id:
+                saved = {}
+            fresh = (receipts or {}).get(linked_id)
+            if fresh:
+                from .order_status import milestone
+                levels = {'': 0, 'sent': 1, 'shipped': 2, 'delivered': 3, 'canceled': 4}
+                if levels[milestone(fresh['status'], fresh['parcels'])] >= levels[milestone(saved.get('status'), saved.get('parcels', []))]:
+                    saved = fresh
+            if saved:
+                merged[key]['provider'] = 'dreamship'
+                merged[key]['dreamship_receipt'] = saved
+                for parcel in saved['parcels']:
+                    prior = tracking.get(parcel['number'], {})
+                    tracking[parcel['number']] = {**prior, **{k:v for k,v in parcel.items() if v},
+                                                   'source': 'Dreamship'}
         if item:
             old_faces = old.get('face_sources', {}) if old.get('item_id') == item.id else {}
             faces = _face_sources(remote, old_faces)
@@ -476,7 +537,7 @@ def _metadata(remote: dict):
             meta[field]=str(value).strip()[:150]
     return provider,meta
 
-def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dict:
+def merge_order(document: dict, order_id: int, *, fulfillment_only=False, receipts=None) -> dict:
     """Merge only exact matched seller order. Preserve staff decisions and supplier snapshots."""
     document=_document(document)
     with SessionLocal.begin() as db:
@@ -495,7 +556,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
                 if item is not None and provider:
                     item.provider_hint = provider
                 matched.append((remote, item, provider))
-            updated, tracking_lines = _observed_fulfillment(db, order, document, matched)
+            updated, tracking_lines = _observed_fulfillment(db, order, document, matched, receipts=receipts)
             return {'status':'merged', 'items':len(used), 'designs':0, 'address':False,
                     'fulfillment_updated':updated, 'tracking_lines':tracking_lines}
         changed=False;matched_count=0;design_count=0;recovered_design_items=0
@@ -579,7 +640,7 @@ def merge_order(document: dict, order_id: int, *, fulfillment_only=False) -> dic
         if changed or matched_count:
             db.add(Activity(order_id=order.id,actor='teeinblue',event='enrich',
                             detail='Seller API enrichment; staff QA and dispatch remain manual'))
-        fulfillment_changed,tracking_lines=_observed_fulfillment(db,order,document,fulfillment_lines,include_artwork=True)
+        fulfillment_changed,tracking_lines=_observed_fulfillment(db,order,document,fulfillment_lines,include_artwork=True,receipts=receipts)
         return {'status':'merged','items':matched_count,'designs':design_count,'recovered_design_items':recovered_design_items,'address':bool(new_address),
                 'fulfillment_updated':fulfillment_changed,'tracking_lines':tracking_lines}
 
@@ -784,7 +845,7 @@ def sync_teeinblue(max_orders=10, client=None, *, initial_backfill=False, missin
                 raise TeeinblueSellerError('seller_invalid_json') from exc
             if diagnostic is None and os.getenv('TEEINBLUE_SCHEMA_DIAGNOSTICS','').lower()=='true':
                 diagnostic = _schema_outline(result)
-            applied=merge_order(result,oid,fulfillment_only=initial_backfill)
+            applied=sync_seller_document(result,oid,http,fulfillment_only=initial_backfill)
             if applied['status']=='merged':
                 matched+=1;designs+=applied['designs'];addresses+=int(applied['address'])
                 fulfillment_updated+=int(applied['fulfillment_updated']);tracking_lines+=applied['tracking_lines']

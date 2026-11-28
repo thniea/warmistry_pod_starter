@@ -77,5 +77,5 @@ def drawer_shipments(order):
             provider = line.get('provider') or ''
             source = 'Teeinblue' + (' · ' + provider.capitalize() if provider else '')
             for shipment in (line.get('tracking') or {}).values():
-                add(shipment, source)
+                add(shipment, 'Dreamship' if shipment.get('source') == 'Dreamship' else source)
     return list(parcels.values())

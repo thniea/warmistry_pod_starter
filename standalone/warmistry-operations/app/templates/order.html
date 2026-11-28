@@ -22,8 +22,8 @@
   {% if parcels %}
   <div class="table-wrap"><table><thead><tr><th>Source / product</th><th>Shipping and tracking</th></tr></thead><tbody>
     {% for line in lines.values() %}{% for t in (line.tracking or {}).values() %}
-      <tr><td>Teeinblue · {{line.provider|capitalize}}<small>{{line.title or line.sku}}</small></td>
-        <td>{{shipment_tracking(t, 'Teeinblue', tib_status_labels.get(line.status))}}</td></tr>
+      <tr><td>{{'Dreamship' if t.source == 'Dreamship' else ('Teeinblue · ' ~ (line.provider|capitalize) if line.provider else 'Teeinblue')}}<small>{{line.title or line.sku}}</small></td>
+        <td>{{shipment_tracking(t, t.source or 'Teeinblue', t.status or tib_status_labels.get(line.status))}}</td></tr>
     {% endfor %}{% endfor %}
     {% for job in order.jobs %}{% for t in obj(job.tracking_json,[]) %}
       <tr><td>{{job.provider|capitalize}}{% if obj(job.submitted_snapshot,{}).get('test_order') %} · Test order{% endif %}</td>
