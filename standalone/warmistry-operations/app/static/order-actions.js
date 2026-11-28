@@ -11,6 +11,11 @@
       const template = document.createElement('template');
       template.innerHTML = await response.text();
       if (!template.content.querySelector('[data-order-decision]')) throw new Error();
+      const milestone = template.content.querySelector('[data-current-milestone]');
+      if (milestone) {
+        document.querySelector('[data-order-milestone]')?.replaceChildren(milestone.content);
+        milestone.remove();
+      }
       panel.replaceChildren(template.content);
       const form = panel.querySelector('form');
       const button = form.querySelector('button');

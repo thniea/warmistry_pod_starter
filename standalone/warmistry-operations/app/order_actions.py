@@ -19,15 +19,15 @@ from .ingestion import review_form_signature, signature
 from .models import Activity, DirectSku, Item, Order, State, TeeinblueFulfillment
 from .order_detail import ACCEPTED, contact
 from .providers import artwork_manifest, ProviderError
-from .source_routing import CATALOG, get_routes, source_for, variant_profile
+from .source_routing import CATALOG, get_routes, observed_providers, source_for, variant_profile
 
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def describe(db, order, permissions, actor_id):
-    rules = policy(db)
+def describe(db, order, permissions, actor_id, *, rules=None):
+    rules = rules or policy(db)
     done = {job.provider for job in order.jobs if job.status in ACCEPTED}
     active = [item for item in order.items if item.remaining > 0 and item.provider not in done]
     sent = (order.fulfillment == 'FULFILLED' or
@@ -45,18 +45,19 @@ def describe(db, order, permissions, actor_id):
         elif review and not approved:
             mode = 'approve_send' if dispatch and not split else 'approve'
     routes = get_routes(db)
+    observed = observed_providers(order)
     evidence = []
     for item in active:
         mapping = db.get(DirectSku, item.sku) if item.sku else None
         route = source_for(routes, item.sku) or {}
         evidence.append([item.id, review_form_signature(item), item.reviewed, item.reviewed_by, item.review_signature,
                          variant_profile(mapping) if mapping and mapping.confirmed else None, route.get('spec'),
-                         route.get('print_areas'), route.get('changed')])
-    version = digest([order.id, order.dispatch_reference, order.customer_name, order.customer_email, evidence, mode,
+                         route.get('print_areas'), route.get('changed'), item.provider_hint, observed.get(item.id)])
+    version = digest([order.id, order.dispatch_reference, order.customer_name, order.customer_email, evidence,
                       order.cancelled, order.fulfillment, order.payment, rules.mode, rules.live_enabled, split,
                       [order.teeinblue_fulfillment.status, order.teeinblue_fulfillment.blocks_dispatch] if order.teeinblue_fulfillment else None,
                       [(job.id, job.status, job.needs_attention) for job in order.jobs]])
-    return dict(active=active, groups=groups, sent=sent, mode=mode, rules=rules, version=version,
+    return dict(active=active, groups=groups, sent=sent, mode=mode, rules=rules, check_version=version, version=digest([version, mode]),
                 checked=[], blocked=False, warning=False, proof='')
 
 
@@ -202,7 +203,12 @@ def decide(order_id, actor_id, token, reviewed_version, proof, reason):
 
     with SessionLocal() as db:
         order, state = current(db)
+        from datetime import datetime, timezone
+        from .order_readiness import remember
+        started = datetime.now(timezone.utc)
         inspect(db, order, state)
+        remember(db, order, state, started)
+        db.commit()
         failures = [r['detail'] for r in state['checked'] if r['level'] == 'error']
         if failures:
             raise WorkflowError('Dispatch blocked. ' + failures[0])

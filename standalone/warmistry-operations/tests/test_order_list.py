@@ -41,7 +41,7 @@ def test_badges_follow_filters_count_orders_once_and_use_source_timestamp(auth):
                 first, customer_id = order.id, order.customer_id
         db.flush()
         report = listing(db, 'ORDER', '', 'dreamship', '', 1)
-        assert report['counts'] == {'':2,'needs_review':1,'released':1,'attention':1}
+        assert report['counts'] == {'':2,'ready':0,'attention':2}
         by_name = {r['order'].name:r for r in report['rows']}
         assert by_name['#ORDER0']['waiting'] and not by_name['#ORDER1']['waiting']
         assert by_name['#ORDER0']['time']['start'] == int(datetime.fromisoformat(raw['createdAt']).timestamp())

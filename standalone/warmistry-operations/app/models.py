@@ -59,6 +59,15 @@ class Order(Base):
         return name
 
 
+class OrderCheckResult(Base):
+    """Last read-only dispatch check; never authorizes sending an order."""
+    __tablename__ = 'order_check_results'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    version: Mapped[str] = mapped_column(String(64))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    issue: Mapped[str] = mapped_column(String(200), default='')
+
+
 class OrderListSource(Base):
     """Source order timestamp and Shopify product identities used by the order list."""
     __tablename__ = 'order_list_sources'

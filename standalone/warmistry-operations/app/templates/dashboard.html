@@ -3,8 +3,8 @@
 {% block breadcrumb %}Overview <span class="overview-zone">Los Angeles time (PT)</span>{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/dashboard.css?v=2">{% endblock %}
 {% block content %}
-{% macro orders_url(status='') -%}
-  /orders{% if sales.window.first %}?start={{sales.window.first}}&amp;end={{sales.window.last}}{% if status %}&amp;status={{status}}{% endif %}{% elif status %}?status={{status}}{% endif %}
+{% macro orders_url(status='', stage='') -%}
+  /orders{% set params = [] %}{% if sales.window.first %}{% set params = ['start=' ~ sales.window.first, 'end=' ~ sales.window.last] %}{% endif %}{% if status %}{% set params = params + ['status=' ~ status] %}{% endif %}{% if stage %}{% set params = params + ['stage=' ~ stage] %}{% endif %}{% if params %}?{{params|join('&')}}{% endif %}
 {%- endmacro %}
 <div class="overview-page">
   <div class="pageheading">
@@ -37,9 +37,9 @@
   {% if sales %}
   {% set queue = sales.queue %}
   {% set metrics = [
-    ('review', 'Awaiting artwork approval', 'gold', '☑'),
-    ('attention', 'Needs reconciliation', 'red', '!'),
-    ('active', 'In production', 'blue', '⚒')
+    ('ready', 'Ready', 'gold', '☑'),
+    ('attention', 'Needs attention', 'red', '!'),
+    ('sent', 'Sent', 'blue', '⚒')
   ] %}
   <div class="stats sales-cards">
     {% for key, label, color, icon in metrics %}
@@ -49,15 +49,15 @@
       <strong>{{card.count}} <em>{{'order' if card.count == 1 else 'orders'}}</em></strong>
       <div class="sales-value">Total value <b>{{card.value}}</b></div>
       {% if card.missing %}<small>{{card.missing}} orders missing a value</small>{% endif %}
-      {% if key == 'review' %}<a href="{{orders_url('needs_review')}}">Review {{queue.lines}} line items</a>
+      {% if key == 'ready' %}<a href="{{orders_url('ready')}}">View ready orders</a>
       {% elif key == 'attention' %}<a href="{{orders_url('attention')}}">Review flagged orders</a>
-      {% else %}<a href="#provider-workload">View provider workload</a>{% endif %}
+      {% else %}<a href="{{orders_url(stage='sent')}}">View sent orders</a>{% endif %}
       <div aria-hidden="true" class="stat-icon {{color}}">{{icon}}</div>
     </section>
     {% endfor %}
   </div>
   {% if queue.lines %}
-  <p class="review-summary">Awaiting approval <b>{{queue.mapped}} mapped</b><span>·</span><a href="{{orders_url('missing_mapping')}}">{{queue.lines - queue.mapped}} missing mapping</a><span>·</span><a href="{{orders_url('missing_files')}}">{{queue.missing_files}} missing print file</a></p>
+  <p class="review-summary">Print file queue <b>{{queue.mapped}} mapped</b><span>·</span><a href="{{orders_url('missing_mapping')}}">{{queue.lines - queue.mapped}} missing mapping</a><span>·</span><a href="{{orders_url('missing_files')}}">{{queue.missing_files}} missing print file</a></p>
   {% endif %}
   <div class="overview-grid">
     <section class="panel recent-orders" aria-labelledby="recent-heading">
@@ -129,7 +129,7 @@
         </li>
         {% endfor %}
       </ul>
-      <p class="provider-note">Split orders count once per provider and once in the In production total.</p>
+      <p class="provider-note">Split orders count once per provider with open work.</p>
     </section>
   </div>
   {% endif %}

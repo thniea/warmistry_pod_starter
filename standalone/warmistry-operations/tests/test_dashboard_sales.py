@@ -131,7 +131,7 @@ def test_current_provider_load_counts_split_orders_and_excludes_dispatched_histo
                 db.add(Job(order_id=order.id, provider='printway', status=job_state, external_ref=f'R{i}'))
         report = dashboard_sales(db, 'all')
         assert report['workload'] == {'Printway': 1, 'Dreamship': 2}
-        assert report['cards']['active']['count'] == 2
+        assert report['cards']['sent']['count'] == 4
 
 
 def test_historical_teeinblue_rows_use_the_matching_item_and_completed_lines_leave_production():
@@ -155,7 +155,7 @@ def test_historical_teeinblue_rows_use_the_matching_item_and_completed_lines_lea
             db.add(OrderSales(order_id=order.id, amount=12))
         report = dashboard_sales(db, 'all')
         assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
-        assert report['cards']['active'] == {'count': 1, 'value': '12.00 USD', 'missing': 0}
+        assert report['cards']['sent'] == {'count': 3, 'value': '36.00 USD', 'missing': 0}
 
 
 def test_whole_dashboard_filters_current_state_by_purchase_date_and_keeps_links_scoped(auth):
@@ -177,8 +177,9 @@ def test_whole_dashboard_filters_current_state_by_purchase_date_and_keeps_links_
                                needs_attention=kind == 'flagged', status='attention' if kind == 'flagged' else 'production'))
         report = dashboard_sales(db, 'last_month', date(2026, 11, 25))
         assert report['cards']['total'] == {'count': 3, 'value': '30.00 USD', 'missing': 0}
-        for key in ('review', 'attention', 'active'):
-            assert report['cards'][key]['count'] == 1
+        assert report['cards']['ready']['count'] == 0
+        assert report['cards']['attention']['count'] == 2
+        assert report['cards']['sent']['count'] == 1
         assert 'today' not in report['cards'] and 'yesterday' not in report['cards']
         assert report['queue'].lines == report['queue'].missing_files == 1
         assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
@@ -192,11 +193,11 @@ def test_whole_dashboard_filters_current_state_by_purchase_date_and_keeps_links_
     bounds = 'start=2026-10-31&end=2026-10-31'
     html = client.get('/?period=custom&'+bounds).text
     assert html.count('<select name="period"') == 1 and 'Oct 31, 2026' in html
-    assert '/orders?start=2026-10-31&amp;end=2026-10-31&amp;status=needs_review' in html
+    assert '/orders?start=2026-10-31&amp;end=2026-10-31&amp;status=ready' in html
     assert 'OUT-' not in html and 'UNDATED-' not in html
-    listing = client.get('/orders?'+bounds+'&status=needs_review').text
+    listing = client.get('/orders?'+bounds+'&status=attention').text
     assert 'IN-review' in listing and 'OUT-review' not in listing and 'UNDATED-review' not in listing
-    assert 'Showing 1 of 1 orders' in listing and 'Clear date filter' in listing
+    assert 'Showing 2 of 2 orders' in listing and 'Clear date filter' in listing
     assert client.get('/?period=custom&start=2026-11-05&end=2026-11-01').status_code == 422
     incomplete = client.get('/?period=custom&end=2026-11-01')
     assert incomplete.status_code == 422 and 'Choose both' in incomplete.text
