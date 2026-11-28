@@ -339,18 +339,33 @@ def sync_seller_document(document, oid, http, *, fulfillment_only=False):
     from .providers import Dreamship, ProviderError
     doc = _document(document)
     receipts = {}
-    if settings.dreamship_token and any(_linked_id(line) for line in _lines(doc)):
+    if settings.dreamship_token:
         with SessionLocal() as db:
             order = db.get(Order, oid)
-            ids = set()
-            reference = order.dispatch_reference if order and _verified_document(doc, order) else ''
-            if reference:
-                for line, item in _matched_lines(order, doc):
-                    source, _ = _metadata(line)
-                    if item and (source or item.provider_hint or item.provider) == 'dreamship' and _linked_id(line):
-                        ids.add(_linked_id(line))
+            if not order or not _verified_document(doc, order):
+                return {'status':'unmatched_seller_order' if order else 'missing_local_order','items':0,'designs':0}
+            reference = order.dispatch_reference
+            matched = list(_matched_lines(order, doc))
+            ds_lines = {}
+            for line, item in matched:
+                source, _ = _metadata(line)
+                if item and (source or item.provider_hint or item.provider) == 'dreamship':
+                    ds_lines[item.id] = _linked_id(line)
+            numbers = set(order.airtable_shipment.numbers or []) if order.airtable_shipment else set()
+            # Without a provider ID only a single, unambiguous Dreamship item can own the parcel.
+            fallback = (reference and numbers and len(ds_lines) == 1 and not any(ds_lines.values())
+                        and {item.id for _, item in matched if item} == {i.id for i in order.items if i.quantity > 0}
+                        and all(item for _, item in matched) and not any(j.provider == 'dreamship' for j in order.jobs)
+                        and not order.cancelled)
         supplier = Dreamship(http)
-        for remote_id in ids:
+        try:
+            if fallback:
+                receipt = supplier.receipt_by_reference_and_parcel(reference, numbers)
+                if receipt:
+                    receipts[next(iter(ds_lines))] = receipt
+        except ProviderError:
+            logger.warning('Dreamship parcel lookup unavailable for local order %s', oid)
+        for remote_id in {value for value in ds_lines.values() if reference and value}:
             try:
                 receipt = supplier.linked_receipt(remote_id, reference)
             except ProviderError:
@@ -423,7 +438,7 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False, 
             saved = old.get('dreamship_receipt', {})
             if linked_id and saved.get('id') != linked_id:
                 saved = {}
-            fresh = (receipts or {}).get(linked_id)
+            fresh = (receipts or {}).get(linked_id or (item.id if item else None))
             if fresh:
                 from .order_status import milestone
                 levels = {'': 0, 'sent': 1, 'shipped': 2, 'delivered': 3, 'canceled': 4}

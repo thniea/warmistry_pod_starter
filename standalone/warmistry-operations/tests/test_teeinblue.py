@@ -503,3 +503,44 @@ def test_dreamship_acceptance_and_shipping_are_distinct_across_syncs(auth):
         raw.update(status='accepted', fulfillments=[])
         assert refresh()[0].key == 'delivered'
         assert len(received) == 8
+
+
+def test_historical_dreamship_reference_also_requires_matching_parcel():
+    from app import providers
+    from app.models import AirtableShipment
+    from app.order_status import fulfillment
+    from app.tracking import drawer_shipments
+
+    oid = _insert()
+    with SessionLocal.begin() as db:
+        o = db.get(Order, oid)
+        o.items[0].provider_hint = 'dreamship'
+        name = o.name
+        o.airtable_shipment = AirtableShipment(status='fulfilled', numbers=['0012345'])
+    doc = {'platform_order_id':'10001', 'tib_status':10, 'line_items':[
+        {'id':123, 'platform_sku':'ORN-PET-01', 'status':8, 'is_fulfilled':True}]}
+    rows = [{'id':54321, 'reference_id':name}, {'id':67890, 'reference_id':name}]
+    parcel = {'tracking_number':'some-other-parcel', 'status':'transit'}
+
+    def report(request):
+        assert request.method == 'GET'
+        if request.url.path == '/v1/orders/':
+            return httpx.Response(200, json={'data':[r for r in rows if r['reference_id'] == request.url.params['reference_id']]})
+        assert request.url.path == '/v1/orders/54321/'
+        return httpx.Response(200, json={**rows[0], 'status':'fulfilled', 'fulfillments':[parcel]})
+
+    def refresh(http):
+        teeinblue.sync_seller_document(doc, oid, http, fulfillment_only=True)
+        with SessionLocal() as db:
+            o = db.get(Order, oid)
+            return fulfillment(o).key, [p['number'] for p in drawer_shipments(o)]
+    with httpx.Client(transport=httpx.MockTransport(report)) as http, \
+         patch.object(teeinblue, 'settings', replace(_settings(), dreamship_token='fixture')), \
+         patch.object(providers, 'settings', replace(providers.settings, dreamship_token='fixture')):
+        assert refresh(http) == ('sent', [])
+        rows.pop()
+        assert refresh(http) == ('sent', [])
+        parcel['tracking_number'] = '0012345'
+        assert refresh(http) == ('shipped', ['0012345'])
+        parcel['status'] = 'delivered'
+        assert refresh(http) == ('delivered', ['0012345'])
