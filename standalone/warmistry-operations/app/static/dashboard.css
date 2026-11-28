@@ -28,6 +28,9 @@ body:has(.overview-page) .topbar { position: sticky; top: 0; z-index: 5; }
 .overview-grid .panel-heading h2 { font-size: 19px; letter-spacing: -.025em; margin: 0; }
 .overview-grid .panel-heading p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .work-queue table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.queue-action { overflow-wrap: anywhere; }
+.queue-action.flag { color: #8b3732; }
+.queue-action.ready { color: #6c5020; }
 .work-queue th:first-child { width: 25%; }
 .work-queue th:last-child { width: 25%; }
 .work-queue :is(td,th) { text-align: left; padding: 9px 16px; overflow-wrap: anywhere; }

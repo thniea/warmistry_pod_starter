@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select, true
 
+from .ingestion import obj
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import queue_counts
 
@@ -292,10 +293,12 @@ def active_provider_orders(db, window):
     supported = ('printway', 'dreamship')
     open_order = (window.order_filter(Order.id) & Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
                   ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(FINISHED_TIB)))
-    jobs = db.execute(select(Job.order_id, Job.provider, Job.status).join(Order)
+    jobs = db.execute(select(Job.order_id, Job.provider, Job.status, Job.submitted_snapshot).join(Order)
                       .where(open_order, Job.provider.in_(supported)))
     active, finished = set(), set()
-    for order_id, provider, status in jobs:
+    for order_id, provider, status, snapshot in jobs:
+        if obj(snapshot).get('test_order'):
+            continue
         if status in ACTIVE_JOBS:
             active.add((order_id, provider))
         elif status in ('shipped', 'delivered', 'cancelled'):

@@ -133,6 +133,13 @@ def test_current_provider_load_counts_split_orders_and_excludes_dispatched_histo
         assert report['workload'] == {'Printway': 1, 'Dreamship': 2}
         assert report['cards']['sent']['count'] == 4
 
+        test_order = Order(shopify_id='test-job', name='TEST')
+        db.add(test_order)
+        db.flush()
+        db.add(Job(order_id=test_order.id, provider='dreamship', status='production',
+                   external_ref='TEST', submitted_snapshot='{"test_order": true}'))
+        assert dashboard_sales(db, 'all')['workload'] == report['workload']
+
 
 def test_historical_teeinblue_rows_use_the_matching_item_and_completed_lines_leave_production():
     with SessionLocal.begin() as db:
