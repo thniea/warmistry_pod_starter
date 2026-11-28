@@ -6,7 +6,7 @@
   --muted: #6d625e;
   --bg: #f8f6f2;
   --border: #e5dfd6;
-  --nav: #482322;
+  --nav: var(--plum);
   --shadow: 0 2px 6px #432c1d05;
 }
 body { color: var(--ink); }
@@ -32,9 +32,14 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
 .sidebar-user .logout { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 4px; }
 .sidebar-user .logout:hover, .menu-toggle:hover { background: #ffffff15; }
 .menu-toggle { display: none; }
+.mapping-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 0 0 18px; }
+.mapping-reference { margin: 12px 0 18px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 7px; background: #fffcf7; }
+.mapping-reference summary { cursor: pointer; font-weight: 600; }
+.mapping-reference p { margin: 9px 0 0; }
+.sidebar :focus-visible { outline-color: #f9d48d; }
 .content .topbar { min-height: 44px; height: auto; padding-block: 10px; color: var(--muted); background: #fffdfa; font-weight: 600; }
 .workspace { max-width: 1550px; }
-.pageheading h1, .overview-header h1 { color: var(--plum); font: normal clamp(27px, 2.6vw, 41px)/1.14 Georgia, 'Times New Roman', serif; letter-spacing: -.035em; }
+.pageheading h1, .work-heading h1, .overview-header h1 { color: var(--plum); font: normal clamp(27px, 2.6vw, 41px)/1.14 Georgia, 'Times New Roman', serif; letter-spacing: -.035em; }
 .pageheading p, .panel-heading p { color: var(--muted); }
 .panel { border-color: var(--border); box-shadow: var(--shadow); }
 .panel-heading { border-bottom-color: var(--border); }

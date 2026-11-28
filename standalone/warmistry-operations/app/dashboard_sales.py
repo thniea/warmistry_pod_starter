@@ -9,7 +9,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select, true
 
-from .ingestion import obj
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import queue_counts
 
@@ -290,6 +289,7 @@ FINISHED_TIB = ('fulfilled', 'cancelled', 'not_eligible', 'restocked')
 
 def active_provider_orders(db, window):
     """Combine supplier jobs and per-line Teeinblue evidence for open production orders."""
+    from .ingestion import obj
     supported = ('printway', 'dreamship')
     open_order = (window.order_filter(Order.id) & Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
                   ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(FINISHED_TIB)))
