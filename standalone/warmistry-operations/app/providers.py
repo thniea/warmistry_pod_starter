@@ -14,6 +14,12 @@ logger=logging.getLogger(__name__)
 class ProviderError(Exception):pass
 class AmbiguousSend(ProviderError):pass
 
+
+class ProviderResponseError(ProviderError):
+    def __init__(self, provider, response):
+        super().__init__(f'{provider} returned an unsuccessful or invalid response')
+        self.response = response
+
 def artwork_area(raw):
     key = re.sub(r'^_?tib_design_link_?', '', str(raw or '').lower().strip())
     key = key.removeprefix('artwork_')
@@ -82,7 +88,9 @@ class Provider:
         except ValueError:data={}
         if not r.is_success:
             raise ProviderError(f'{self.name} HTTP {r.status_code}: {str(data.get("message") or data.get("error") or "API error")[:150]}')
-        if not isinstance(data,dict) or data.get('success') is False:
+        if isinstance(data, dict) and data.get('success') is False:
+            raise ProviderResponseError(self.name, data)
+        if not isinstance(data,dict):
             raise ProviderError(f'{self.name} returned an unsuccessful or invalid response')
         return data
     def create(self,external_ref:str,order,items)->str:

@@ -6,7 +6,7 @@ from .config import settings
 from .db import SessionLocal
 from .ingestion import obj, safe_http_url, shipping_phone
 from .models import DirectSku
-from .providers import AmbiguousSend, Provider, ProviderError, validated_artworks
+from .providers import AmbiguousSend, Provider, ProviderError, ProviderResponseError, validated_artworks
 
 IDENTIFIER = 'warmistry'
 ARTWORK_FIELDS = {'front', 'back', 'sleeve', 'hood'}
@@ -45,11 +45,20 @@ class Merchize(Provider):
         return matches[0]
 
     def search_orders(self, refs):
-        data = self.read('POST', '/order/external/orders/list-orders-detail',
-                         json={'orders': [{'external_number': ref} for ref in dict.fromkeys(refs)]})
-        if not isinstance(data, list):
-            raise ProviderError('Merchize did not confirm the external order search.')
-        return data
+        rows = []
+        for ref in dict.fromkeys(refs):
+            # Merchize reports absence for the request as a whole. Look up each alias alone.
+            try:
+                data = self.read('POST', '/order/external/orders/list-orders-detail',
+                                 json={'orders': [{'external_number': ref}]})
+            except ProviderResponseError as exc:
+                if exc.response == {'success': False, 'message': 'Order does not exist'}:
+                    continue
+                raise
+            if not isinstance(data, list):
+                raise ProviderError('Merchize did not confirm the external order search.')
+            rows.extend(data)
+        return rows
 
     def check_unused(self, ref):
         if self.search_orders([ref, ref.lstrip('#')]):
