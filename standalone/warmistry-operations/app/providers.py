@@ -347,6 +347,9 @@ def dreamship_shipments(order):
 PROVIDER_CLASSES={'printify':Printify,'printway':Printway,'dreamship':Dreamship}
 
 def adapter(name,http=None):
+    if name == 'merchize':
+        from .merchize import Merchize
+        return Merchize(http)
     if name not in PROVIDER_CLASSES:raise ProviderError('Unknown provider')
     return PROVIDER_CLASSES[name](http)
 

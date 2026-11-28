@@ -9,7 +9,7 @@ def verified_mapping():
     return exists(select(DirectSku.shopify_sku).where(
         DirectSku.shopify_sku == Item.sku, DirectSku.confirmed.is_(True),
         DirectSku.provider == Item.provider, DirectSku.provider_variant_id == Item.variant_id,
-        DirectSku.provider.in_(('dreamship', 'printway'))))
+        DirectSku.provider.in_(('dreamship', 'printway', 'merchize'))))
 
 
 def missing_files():

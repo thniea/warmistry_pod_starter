@@ -42,7 +42,7 @@ def review_item(db:Session,item_id:int,user_id:int):
     if not item:raise WorkflowError('Item not found')
     job=db.scalar(select(Job).where(Job.order_id==item.order_id,Job.provider==item.provider))
     if job and job.status!='ready':raise WorkflowError('Already dispatched; supplier order must be reconciled')
-    if item.provider not in ('printway','dreamship'):raise WorkflowError('Assign Printway or Dreamship first; Printify is retired for new fulfillments')
+    if item.provider not in ('printway','dreamship','merchize'):raise WorkflowError('Assign Printway, Dreamship or Merchize first; Printify is retired for new fulfillments')
     validated_artworks(item)
     if not item.variant_id:raise WorkflowError('Missing provider variant ID')
     item.reviewed=True;item.review_signature=signature(item);item.reviewed_by=user_id
@@ -64,7 +64,7 @@ def update_item_mapping(db:Session,item_id:int,fields:dict,user_id:int):
     for name in allowed:
         if name in fields:
             v=str(fields[name]).strip()[:250]
-            if name=='provider' and v not in ('','printway','dreamship'):raise WorkflowError('Printify is retired; choose Printway or Dreamship')
+            if name=='provider' and v not in ('','printway','dreamship','merchize'):raise WorkflowError('Printify is retired; choose Printway, Dreamship or Merchize')
             setattr(item,name,v)
     if 'designs_json' in fields:
         # Manual overrides require approved URL list and an explicit human re-review.
@@ -89,7 +89,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None, *, expect
     """Manual-only dispatch. Persist 'creating' + snapshot before external request.
     No retry after any network call of uncertain outcome.
     """
-    if provider not in ('printway','dreamship'):raise WorkflowError('Printify direct dispatch is disabled; only Printway and Dreamship are supported')
+    if provider not in ('printway','dreamship','merchize'):raise WorkflowError('Printify direct dispatch is disabled; choose Printway, Dreamship or Merchize')
     with SessionLocal.begin() as db:
         # Serialize the acceptance decision against policy changes and account revocations.
         lock_access_changes(db)
@@ -173,6 +173,13 @@ def finish_dispatch(job_id, order_id, provider, ref, actor_id, supplier, prepare
         if j2.status!='creating':raise WorkflowError('Job changed while provider call was running; reconcile')
         j2.remote_id=str(remote);j2.status='submitted';j2.raw_status='submitted';j2.updated_at=datetime.now(timezone.utc)
         db.add(Activity(order_id=order_id,actor=str(actor_id),event='dispatched',detail=f'{provider} remote_id {remote}'))
+    if provider == 'merchize':
+        from .merchize import release_import
+        try:
+            release_import(job_id, actor_id, supplier)
+        except Exception:
+            # The import is durable. Staff can verify it without repeating creation.
+            logger.info('Merchize import %s requires production release review', job_id)
     return job_id
 
 def apply_provider_status(job_id:int,raw_status:str,shipment_data:list|None,remote_id:str|None=None,source='poll',event_key=None):
@@ -234,7 +241,7 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
         db.add(Activity(order_id=job.order_id,actor=str(actor_id),event='reconciled',detail=f'{job.provider} {remote_id}'))
     apply_provider_status(job_id,result['status'],result.get('shipments',[]),remote_id,'reconcile')
 
-def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dreamship'),time_limit=None):
+def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dreamship','merchize'),time_limit=None):
     """Called from cron; every tracked job is polled; never sends orders."""
     with SessionLocal.begin() as db:
         cutoff=datetime.now(timezone.utc)-timedelta(minutes=10)
@@ -267,7 +274,7 @@ def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dream
 
 def poll_on_web_if_needed(provider_client=None):
     """Use the web service's existing credentials for the providers missing on cron."""
-    available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token)}
+    available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token),'merchize':bool(settings.merchize_base and settings.merchize_token)}
     with SessionLocal.begin() as db:
         tick_row=db.get(State,'supplier_tracking_last_poll',with_for_update=True)
         if tick_row is None:

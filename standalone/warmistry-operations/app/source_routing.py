@@ -13,7 +13,7 @@ from .teeinblue_crosswalk import parse_shopify_campaign_sku
 
 CATALOG = 'teeinblue_product_base_directory'
 REPORT = 'teeinblue_routing_report'
-SUPPORTED = {'dreamship', 'printway'}
+SUPPORTED = {'dreamship', 'printway', 'merchize'}
 PROVIDERS = SUPPORTED | {'printify', 'printbelle'}
 
 
@@ -87,12 +87,12 @@ def matches_source(row, route):
     return (row.provider in SUPPORTED and row.provider == route['provider']
             and row.teeinblue_product_base_id == route['base']
             and row.fulfillment_catalog_id == route['catalog']
-            and row.provider_variant_id == route['fulfilled'] and bool(route['fulfilled'])
+            and (row.fulfilled_sku if row.provider == 'merchize' else row.provider_variant_id) == route['fulfilled'] and bool(route['fulfilled'])
             and bool(route['areas']) and json.loads(row.printarea_keys_json) == route['areas']
             and (row.provider != 'printway' or bool(row.fulfilled_sku and row.maker_location)))
 
 
-def store_directory(db, routes):
+def store_directory(db, routes, *, partial=False):
     state = db.get(State, CATALOG, with_for_update=True)
     old = json.loads(state.value) if state else {}
     approved = {}
@@ -108,7 +108,7 @@ def store_directory(db, routes):
         elif len(profiles) == 1:
             route['profile'] = json.loads(next(iter(profiles)))
     for vid in old.keys() - routes.keys():
-        routes[vid] = dict(old[vid], changed=True)
+        routes[vid] = old[vid] if partial else dict(old[vid], changed=True)
     if not state:
         state = State(key=CATALOG)
         db.add(state)

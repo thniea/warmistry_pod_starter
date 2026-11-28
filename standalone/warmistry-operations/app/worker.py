@@ -335,13 +335,14 @@ def main():
         except Exception as exc:
             data['errors'].append('delivery_exceptions:' + type(exc).__name__)
     try:
-        available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token)}
+        available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token),'merchize':bool(settings.merchize_base and settings.merchize_token)}
         data['tracking']=poll_tracking(max_jobs=300,providers=[p for p,enabled in available.items() if enabled],time_limit=180)
         tracking_report={'checked':data['tracking']['checked'],'errors':len(data['tracking']['errors']),
                          'checked_at':datetime.now(timezone.utc).isoformat(),
                          'printway_configured':bool(settings.printway_token),
-                         'dreamship_configured':bool(settings.dreamship_token)}
-        data['tracking_configured']={name:tracking_report[name+'_configured'] for name in ('printway','dreamship')}
+                         'dreamship_configured':bool(settings.dreamship_token),
+                         'merchize_configured':available['merchize']}
+        data['tracking_configured']={name:tracking_report[name+'_configured'] for name in available}
         with SessionLocal.begin() as db:
             db.merge(State(key='supplier_tracking_last_poll',value=json.dumps(tracking_report)))
     except Exception as exc:data['errors'].append('poll:'+type(exc).__name__)

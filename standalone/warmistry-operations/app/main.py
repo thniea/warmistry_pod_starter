@@ -36,7 +36,7 @@ from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 from .source_routing import (REPORT, directory, get_routes, source_for,
                              observed_providers, store_directory, reconcile_orders)
-from .direct_fulfillment import check as direct_preflight
+from .direct_fulfillment import PROVIDERS as DIRECT_PROVIDERS, check as direct_preflight
 
 log=logging.getLogger(__name__)
 app=FastAPI(title='Warmistry Operations',docs_url=None,redoc_url=None,openapi_url=None)
@@ -90,7 +90,7 @@ def startup():
         migrated = team_accounts.migrate_staff_roles(db)
     if migrated:
         logging.getLogger('uvicorn.error').info('Staff rollout: %d accounts assigned Order reviewer.', migrated)
-    if settings.environment=='production' and (settings.printway_token or settings.dreamship_token):
+    if settings.environment=='production' and (settings.printway_token or settings.dreamship_token or settings.merchize_token):
         tracking_stop.clear()
         threading.Thread(target=scheduled_web_tracking,daemon=True,name='supplier-status-poll').start()
         threading.Thread(target=order_readiness.run_checks,args=(tracking_stop,),daemon=True,name='order-readiness').start()
@@ -272,10 +272,10 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
                           'customer': db.get(Customer, o.customer_id) if o.customer_id else None,
                           **drawer_context(db, o), 'shipments': drawer_shipments(o), 'order_sources': observed_providers(o),
                           'edit_lock': edit_lock, 'preview_only': True}, u)
-    inspections={p:direct_preflight(o,p,db,actor_id=u.id) for p in ('printway','dreamship')}
+    inspections={p:direct_preflight(o,p,db,actor_id=u.id) for p in DIRECT_PROVIDERS}
     return render(request,'order.html',{'order':o, **drawer_context(db, o),
                                        **order_detail.page_context(db,o,inspections,galleries),
-                                       'providers':['printway','dreamship'],
+                                       'providers':DIRECT_PROVIDERS,
                                        'action':order_actions.describe(db,o,request.state.permissions,u.id),
                                        'ai_faces':ai_artwork.gallery(db,o,routes,galleries),'ai_available':bool(ai_artwork.api_key()),
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
@@ -290,7 +290,7 @@ def propose_provider(order_id:int, item_id:int, provider:str=Form(...), reason:s
     if edit_lock(item, item.order):
         raise HTTPException(409, detail='This item is closed to fulfillment changes.')
     previous = item.provider or item.provider_hint
-    if provider not in ('dreamship','printway') or provider == previous:
+    if provider not in DIRECT_PROVIDERS or provider == previous:
         raise HTTPException(400, detail='Choose a different supported provider.')
     reason = reason.strip()
     if not reason or len(reason) > 500:
@@ -718,6 +718,21 @@ def note(order_id:int,request:Request,note:str=Form(''),csrf:str=Form(''),u:User
     db.commit()
     return redirect(f'/orders/{order_id}','Internal note saved.')
 
+@app.post('/jobs/{job_id}/merchize-release')
+def release_merchize_job(job_id:int, request:Request, csrf:str=Form(''),
+                         u:User=Depends(permit('dispatch_live')), db:Session=Depends(get_db)):
+    from .merchize import release_import
+    guard(request, csrf)
+    job = db.get(Job, job_id)
+    if not job or job.provider != 'merchize':
+        raise HTTPException(404)
+    try:
+        message = release_import(job_id, u.id)
+    except ProviderError as exc:
+        message = str(exc)
+    return redirect(f'/orders/{job.order_id}', message)
+
+
 @app.post('/jobs/{job_id}/reconcile')
 def reconcile_job(job_id:int,request:Request,remote_id:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('dispatch_test', 'dispatch_live')),db:Session=Depends(get_db)):
     guard(request,csrf)
@@ -1016,6 +1031,22 @@ def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalo
     db.commit()
     return redirect('/mappings','SKU saved for new orders. Confirm existing orders individually.')
 
+@app.post('/mappings/direct-merchize')
+def save_direct_merchize(request:Request, source:str=Form(...), verified:str=Form(''),
+                         csrf:str=Form(''), u:User=Depends(permit('mapping')), db:Session=Depends(get_db)):
+    from .merchize_mapping import save_base
+    guard(request, csrf)
+    if verified != 'yes' or len(source) > 60000:
+        return redirect('/mappings', 'Verify the source, Shopify SKUs, sizes and print areas first.')
+    try:
+        count = save_base(db, u, json.loads(source))
+        db.commit()
+    except (TypeError, ValueError, AttributeError, KeyError, IndexError, ProviderError) as exc:
+        db.rollback()
+        return redirect('/mappings', 'Merchize mapping blocked: ' + str(exc)[:180])
+    return redirect('/mappings', f'Approved {count} Merchize SKU mappings.')
+
+
 @app.post('/mappings/direct-dreamship')
 def save_direct_dreamship(request:Request,sku:str=Form(''),teeinblue_product_base_id:str=Form(''),
     teeinblue_variant_id:str=Form(''),dreamship_item_id:str=Form(''),
@@ -1155,9 +1186,25 @@ def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=
             'printify':bool(settings.printify_token and settings.printify_shop_id),
             'printway':bool(settings.printway_token and os.getenv('PRINTWAY_CREATE_PATH','/order/create-new-order')),
             'dreamship':bool(settings.dreamship_token),
+            'merchize':bool(settings.merchize_base and settings.merchize_token),
             'direct_live':request.state.dispatch_policy.live_enabled,
             'printify_manual':os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()=='true'}
     return render(request,'integrations.html',{'states':states},u)
+
+@app.post('/integrations/check-merchize')
+def check_merchize_connection(request:Request, csrf:str=Form(''), u:User=Depends(permit('api_admin'))):
+    from .merchize import Merchize
+    guard(request, csrf)
+    api = Merchize()
+    try:
+        catalog = api.read('GET', '/product/catalog', params={'limit': 1, 'page': 1})
+        if not isinstance(catalog, dict) or not isinstance(catalog.get('products'), list):
+            raise ProviderError('Merchize catalog response was incomplete.')
+        api.check_unused('#WARMISTRY-CHECK-' + secrets.token_hex(6))
+    except ProviderError as exc:
+        return redirect('/integrations', 'Merchize connection check failed: ' + str(exc))
+    return redirect('/integrations', 'Merchize catalog and external order lookup verified.')
+
 
 @app.post('/integrations/check-shopify')
 def check_shopify_connection(request:Request,csrf:str=Form(''),u:User=Depends(permit('api_admin'))):

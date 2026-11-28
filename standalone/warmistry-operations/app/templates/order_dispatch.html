@@ -7,6 +7,10 @@
     {% if snapshot.get('test_order') %}<small>Test order</small>{% endif %}
     <small>Reference ID {{job.supplier_reference}}</small>
     {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
+    {% if job.provider=='merchize' and job.status=='submitted' and can('dispatch_live') and not job.needs_attention %}
+    <form method="post" action="/jobs/{{job.id}}/merchize-release"><input type="hidden" name="csrf" value="{{csrf}}">
+      <button class="btn outline small">Check and release imported order at Merchize</button>
+    </form>{% endif %}
     {% if job.needs_attention %}<p>{{job.last_error|system_error|contact_text}}</p>{% endif %}
     {% if job.status=='uncertain' and can('dispatch_test' if snapshot.get('test_order') is sameas true else 'dispatch_live') %}
     <form method="post" action="/jobs/{{job.id}}/reconcile">
