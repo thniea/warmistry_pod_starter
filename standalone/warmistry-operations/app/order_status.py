@@ -141,10 +141,6 @@ def fulfillment(order):
         detail = f'{shipped} of {len(active)} lines shipped' if 0 < shipped < len(active) else ''
         if active and any(active) and not all(active):
             detail = detail or f'{sum(bool(step) for step in active)} of {len(active)} lines sent'
-        if not detail and active and all(step == 'sent' for step in active):
-            receipts = [line.get('dreamship_receipt', {}).get('status') for line in lines]
-            if receipts and all(state == 'accepted' for state in receipts):
-                detail = 'Accepted by Dreamship · In production'
         return Status('sent', issue, detail)
     if order.fulfillment == 'FULFILLED':
         return Status(issue='Verify shipment with the printer')
