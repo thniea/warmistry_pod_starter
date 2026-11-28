@@ -60,7 +60,7 @@ def inputs(item, area):
 
 def context(item, route, card, db=None):
     if (not route or not card or not card['area'] or route.get('changed') or
-            route.get('provider') not in ('dreamship', 'printway') or
+            route.get('provider') not in ('dreamship', 'printway', 'merchize') or
             (item.provider and item.provider != route['provider'])):
         raise DesignError('Verify the variant, print area and provider against the Product Base.')
     specs = [s for s in route.get('print_areas', []) if len(s) >= 6 and artwork_area(s[1]) == card['area']]

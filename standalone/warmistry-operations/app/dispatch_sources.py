@@ -121,6 +121,15 @@ def printway_check(ref, http):
 
 
 
+def merchize_check(ref, http):
+    from .merchize import Merchize
+    from .providers import ProviderError
+    try:
+        Merchize(http).check_unused(ref)
+    except ProviderError as exc:
+        raise CheckFailed('Merchize could not confirm there is no previous order for this reference.') from exc
+
+
 def reconcile_sources(order, providers, http):
     if settings.order_source == 'airtable':
         upstream = ('Airtable', lambda: airtable_check(order, http))
@@ -130,7 +139,7 @@ def reconcile_sources(order, providers, http):
         return [('Order source', 'Unrecognized order source. Check the configuration.')]
     reads = [upstream, ('Teeinblue', lambda: teeinblue_check(order, http))]
     for provider in providers:
-        lookup = {'dreamship': dreamship_check, 'printway': printway_check}[provider]
+        lookup = {'dreamship': dreamship_check, 'printway': printway_check, 'merchize': merchize_check}[provider]
         reads.append((provider.capitalize(), lambda fn=lookup: fn(order.dispatch_reference, http)))
     results = []
     for source, read in reads:

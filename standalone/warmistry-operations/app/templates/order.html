@@ -67,7 +67,7 @@
       <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/provider-proposal" class="mapping-form">
         <input type="hidden" name="csrf" value="{{csrf}}">
         <div class="fields two"><label>Proposed provider<select name="provider" required><option value="">Select a provider</option>
-          {% for provider in ['printway','dreamship'] if provider != item.provider %}<option value="{{provider}}">{{provider|capitalize}}</option>{% endfor %}
+          {% for provider in ['printway','dreamship','merchize'] if provider != item.provider %}<option value="{{provider}}">{{provider|capitalize}}</option>{% endfor %}
         </select></label>
         <label>Reason<input name="reason" required maxlength="500"></label></div>
         <button class="btn outline small">Submit proposal</button>

@@ -26,10 +26,12 @@
 <div class="integration-head"><div><h2>Direct provider dispatch — Option B</h2><p>Warmistry manages orders, reconciliation and approvals, then calls the provider API independently of Teeinblue’s fulfillment integration.</p></div><span class="pill {{'success' if states.direct_live else 'amber'}}">{{'Live dispatch enabled' if states.direct_live else 'Test mode only'}}</span></div>
 <div class="integration-body">
 <p><strong>Workflow:</strong> Import orders from Airtable → Fetch print files and addresses from Teeinblue Seller API → Verify Product Base IDs with Teeinblue MCP → Approve mappings → Review files and confirm dispatch → Submit to the provider API → Track shipments.</p>
-<p>The web service uses the Printway and Dreamship connections to submit approved orders. Each sync reads provider status using the cron job or web service connection.</p>
+<p>The web service uses the Printway, Dreamship and Merchize connections to submit approved orders. Each sync reads provider status using the cron job or web service connection.</p>
 <div class="code-label">PRINTWAY_ACCESS_TOKEN / PRINTWAY_CREATE_PATH / PRINTWAY_DETAIL_PATH · DREAMSHIP_API_KEY</div>
 <p><strong>Printify:</strong> Retired for new orders. A Shop ID is unnecessary. Warmistry does not connect to the Printify API or send orders to Printify.</p>
 <p><strong>Printway:</strong> {{'Token and order creation path configured' if states.printway else 'Missing Printway V3 token or endpoint'}}. Verify the <b>provider variant ID, fulfilled SKU, Made In location and any applicable product location code</b> separately.</p>
+<p><strong>Merchize:</strong> {{'Store API configured' if states.merchize else 'Configure MERCHIZE_ACCESS_TOKEN and MERCHIZE_BASE_URL'}}.</p>
+{% if states.merchize and can('api_admin') %}<form method="post" action="/integrations/check-merchize"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Check Merchize connection</button></form>{% endif %}
 <p><strong>Dreamship:</strong> {{'API token configured' if states.dreamship else 'API token missing'}}. Free test orders are available with test_order.</p>
 <p>Current mode: <b>{{'PRODUCTION' if states.direct_live else 'SAFE — TEST / LIVE BLOCKED'}}</b>. <code>PROVIDER_TEST_MODE=true</code> and <code>ENABLE_LIVE_DISPATCH=false</code> independently block live production until authorized.</p>
 {% if states.tracking_poll %}

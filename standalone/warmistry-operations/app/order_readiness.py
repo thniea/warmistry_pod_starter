@@ -18,7 +18,7 @@ def local_issue(db, order, mappings=None):
     for item in order.items:
         if item.remaining <= 0:
             continue
-        if item.provider not in ('dreamship', 'printway'):
+        if item.provider not in order_actions.PROVIDERS:
             return 'Check provider assignment'
         mapping = mappings.get(item.sku) if mappings is not None else db.get(DirectSku, item.sku)
         if not mapping or not mapping.confirmed or (mapping.provider, mapping.provider_variant_id) != (item.provider, item.variant_id):
@@ -53,7 +53,7 @@ def readiness(db, order, mappings=None, checks=None, rules=None):
 def remember(db, order, action, started):
     # An approval-only checklist can omit the dispatch-mode check.
     errors = [check['detail'] for check in action['checked'] if check['level'] == 'error']
-    if (action['rules'].test_mode and 'printway' in action['groups']) or (
+    if (action['rules'].test_mode and any(p != 'dreamship' for p in action['groups'])) or (
             not action['rules'].test_mode and not action['rules'].live_enabled):
         errors.append('Dispatch disabled for the selected mode')
     insert = pg_insert if db.get_bind().dialect.name == 'postgresql' else sqlite_insert

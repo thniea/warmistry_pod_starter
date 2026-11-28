@@ -34,6 +34,8 @@ class Settings:
     printify_shop_id: str = os.getenv('PRINTIFY_SHOP_ID','')
     printway_token: str = os.getenv('PRINTWAY_ACCESS_TOKEN','')
     printway_refresh_token: str = os.getenv('PRINTWAY_REFRESH_TOKEN','')
+    merchize_token: str = os.getenv('MERCHIZE_ACCESS_TOKEN','')
+    merchize_base: str = os.getenv('MERCHIZE_BASE_URL','')
     dreamship_token: str = os.getenv('DREAMSHIP_API_KEY','')
     dreamship_webhook_secret: str = os.getenv('DREAMSHIP_WEBHOOK_SECRET','')
     scheduler_key: str = os.getenv('SCHEDULER_KEY','')

@@ -14,7 +14,7 @@ from .config import settings
 from .ai_artwork import selected_are_current
 from .dispatch_policy import policy, separation_error
 
-PROVIDERS=('printway','dreamship')
+PROVIDERS=('printway','dreamship','merchize')
 
 def live_dispatch_enabled(db=None):
     return policy(db).live_enabled
@@ -78,6 +78,15 @@ def check(order:Order, provider:str, db, actor_id=None, rules=None, *, require_r
                 expected=obj(mapping.printarea_keys_json,[])
                 if not isinstance(expected,list) or not expected or set(expected)!=set(arts):
                     errors.append('SKU '+item.sku+': The Dreamship print areas differ from the approved mapping')
+        elif provider=='merchize':
+            from .source_routing import matches_source
+            from .ingestion import safe_http_url
+            mapping = db.get(DirectSku, item.sku)
+            if (not route or not mapping or not mapping.confirmed or not matches_source(mapping, route)
+                    or item.variant_id != mapping.provider_variant_id or set(arts) != set(route['areas'])):
+                errors.append('SKU '+item.sku+': Check the approved Merchize variant and print areas.')
+            if not safe_http_url(item.preview_url):
+                errors.append('SKU '+item.sku+': Merchize requires a product preview.')
         elif provider=='printway':
             mapping=db.get(DirectSku,item.sku) if item.sku else None
             if not mapping or not mapping.confirmed or mapping.provider!='printway':
@@ -111,6 +120,8 @@ def check(order:Order, provider:str, db, actor_id=None, rules=None, *, require_r
         try:Printway.configured_path('PRINTWAY_CREATE_PATH')
         except ProviderError:
             errors.append('The Printway V3 Create Order path needs verification')
+    if provider=='merchize' and not (settings.merchize_base and settings.merchize_token):
+        errors.append('The Merchize store URL and access token are required.')
     if provider=='dreamship':
         if not settings.dreamship_token:
             errors.append('The direct Dreamship API token is missing from the web service')
@@ -119,7 +130,7 @@ def check(order:Order, provider:str, db, actor_id=None, rules=None, *, require_r
     if not rules.test_mode and not rules.live_enabled:
         notices.append('Live dispatch is disabled (ENABLE_LIVE_DISPATCH=false).')
     if rules.test_mode and provider!='dreamship':
-        notices.append('Printway order creation is disabled in test mode.')
+        notices.append(provider.capitalize() + ' order creation is disabled in test mode.')
     return {'ok':not errors,'errors':errors,'notices':notices,'items':rows,
             'has_shipping_phone':bool(shipping_phone(shipping)),
             'live_enabled':rules.live_enabled,

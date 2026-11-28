@@ -8,7 +8,7 @@ from .staff_metrics import record_rework
 from .source_routing import get_routes, source_for, assign_source, observed_providers
 from .models import Customer,Order,Item,Mapping,Job,Activity
 
-PROVIDERS={'printify','printway','dreamship'}
+PROVIDERS={'printify','printway','dreamship','merchize'}
 
 def j(v): return json.dumps(v,ensure_ascii=False,default=str,sort_keys=True)
 def obj(s, fallback=None):

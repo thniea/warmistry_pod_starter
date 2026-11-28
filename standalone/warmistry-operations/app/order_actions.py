@@ -114,8 +114,8 @@ def inspect(db, order, state):
                 'ok' if status['mapping_ok'] else 'error', '' if status['mapping_ok'] else f'#mapping-{item.id}')
         for message in report['errors']:
             row(p.capitalize(), message, 'error', f'#mapping-{lines[0].id}' if 'SKU ' in message else '#order-contact' if 'shipping' in message.lower() else '#order-tracking')
-        if state['mode'] != 'approve' and ((rules.test_mode and p == 'printway') or (not rules.test_mode and not rules.live_enabled)):
-            row('Dispatch mode', 'Printway is disabled in test mode.' if rules.test_mode else 'Live dispatch is disabled.', 'error', '/integrations')
+        if state['mode'] != 'approve' and ((rules.test_mode and p != 'dreamship') or (not rules.test_mode and not rules.live_enabled)):
+            row('Dispatch mode', p.capitalize() + ' is disabled in test mode.' if rules.test_mode else 'Live dispatch is disabled.', 'error', '/integrations')
     with httpx.Client(timeout=8, follow_redirects=False) as http:
         for item in state['active']:
             route = source_for(get_routes(db), item.sku)
@@ -151,7 +151,7 @@ def inspect(db, order, state):
             row(name + ' · duplicate check', error or 'No prior submission found.', 'error' if error else 'ok',
                 {'Airtable': '/integrations' if not settings.airtable_base_id else 'https://airtable.com/' + settings.airtable_base_id,
                  'Shopify': address_fix, 'Teeinblue': 'https://portal.teeinblue.com/',
-                 'Dreamship': 'https://app.dreamship.com/', 'Printway': 'https://printway.io/app/login'}.get(name, '#order-tracking') if error else '')
+                 'Merchize': 'https://seller.merchize.com/', 'Dreamship': 'https://app.dreamship.com/', 'Printway': 'https://printway.io/app/login'}.get(name, '#order-tracking') if error else '')
     approvals = {}
     for item in state['active']:
         mapping = db.get(DirectSku, item.sku) if item.sku else None

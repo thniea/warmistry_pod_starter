@@ -290,7 +290,7 @@ FINISHED_TIB = ('fulfilled', 'cancelled', 'not_eligible', 'restocked')
 def active_provider_orders(db, window, states):
     """Combine supplier jobs and per-line Teeinblue evidence for open production orders."""
     from .ingestion import obj
-    supported = ('printway', 'dreamship')
+    supported = ('printway', 'dreamship', 'merchize')
     open_order = (window.order_filter(Order.id) & Order.cancelled.is_(False) & (Order.fulfillment != 'FULFILLED') &
                   ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(FINISHED_TIB)))
     jobs = db.execute(select(Job.order_id, Job.provider, Job.status, Job.submitted_snapshot).join(Order)
@@ -363,5 +363,5 @@ def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     return {'cards': totals, 'products': top_products(db, window), 'period': window.key,
             'window': window, 'days': series, 'chart_unit': unit, 'work_queue': work_queue,
             'queue': queue_counts(db, window.order_filter(Item.order_id)),
-            'workload': {name.title(): workload[name] for name in ('printway', 'dreamship')},
+            'workload': {name.title(): workload[name] for name in ('printway', 'dreamship', 'merchize') if name != 'merchize' or workload[name]},
             'undated': undated, 'today': today}
