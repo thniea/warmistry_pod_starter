@@ -177,6 +177,18 @@ class Dreamship(Provider):
                     confirmed.add(parcel['number'].upper())
         return confirmed
 
+    def linked_receipt(self, remote_id, reference):
+        """Confirm a Teeinblue-linked live order before using its production or parcel status."""
+        order = self._request('GET', self.base+'/orders/'+remote_id+'/', headers=self.headers())
+        if (str(order.get('id')) != remote_id or order.get('test_order')
+                or order.get('reference_id') not in (reference, reference.lstrip('#'))):
+            return None
+        status = normalize_status(order.get('status'))
+        if status not in ('submitted', 'accepted', 'production', 'partial', 'shipped', 'delivered', 'cancelled'):
+            return None
+        return {'id': remote_id, 'status': status,
+                'parcels': normalize_shipments(dreamship_shipments(order))}
+
     def get(self,job):
         d=self._request('GET',self.base+'/orders/'+quote(job.remote_id,safe='')+'/',headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),

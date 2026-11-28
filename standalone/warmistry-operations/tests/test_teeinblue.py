@@ -431,3 +431,75 @@ def test_recipient_phone_survives_shopify_refresh_for_same_address_only():
         teeinblue.merge_order(_seller_doc(),oid)
     with SessionLocal() as db:
         assert shipping_phone(obj(db.get(Order,oid).shipping_json)) == '+1 202-555-0190'
+
+
+def test_dreamship_acceptance_and_shipping_are_distinct_across_syncs(auth):
+    from app.models import TeeinblueFulfillment
+    from app.order_status import fulfillment
+    from app.dashboard_sales import dashboard_sales
+    from app import providers
+    from app.tracking import drawer_shipments
+    from app.ingestion import j
+
+    oid = _insert()
+    line = {'id': 123, 'platform_sku': 'ORN-PET-01', 'status': 8, 'is_fulfilled': True,
+            'fulfiller': {'fulfillment_linked_id': '54321'}}
+    doc = {'platform_order_id': '10001', 'tib_status': 10, 'line_items': [line]}
+    with SessionLocal.begin() as db:
+        order = db.get(Order, oid)
+        item = order.items[0]
+        item.provider = item.provider_hint = 'dreamship'
+        name = order.name
+        # This is the representation persisted by older releases.
+        order.teeinblue_fulfillment = TeeinblueFulfillment(status='sent', blocks_dispatch=True,
+            lines_json=j({'tib:123': {'item_id':item.id, 'status':'fulfilled', 'tracking':{}}}))
+        assert fulfillment(order).key == 'sent'
+
+    raw = {'id':54321, 'reference_id':name, 'status':'accepted', 'test_order':False,
+           'fulfillments':[{'expected_ship_by_date':'2026-12-03'}]}
+    received = []
+    def report(request):
+        assert request.method == 'GET' and request.url.path == '/v1/orders/54321/'
+        received.append(request.url.path)
+        return httpx.Response(200, json=raw)
+
+    with httpx.Client(transport=httpx.MockTransport(report)) as http, \
+         patch.object(teeinblue, 'settings', replace(_settings(), dreamship_token='fixture')), \
+         patch.object(providers, 'settings', replace(providers.settings, dreamship_token='fixture')):
+        def refresh():
+            teeinblue.sync_seller_document(doc, oid, http, fulfillment_only=True)
+            with SessionLocal() as db:
+                o = db.get(Order, oid)
+                entry = obj(o.teeinblue_fulfillment.lines_json)['tib:123']
+                assert o.teeinblue_fulfillment.blocks_dispatch and not o.jobs
+                return fulfillment(o), entry, drawer_shipments(o)
+        raw.update(reference_id='wrong-order')
+        state, entry, parcels = refresh()
+        assert entry['status'] == 'sent' and 'dreamship_receipt' not in entry and not parcels
+        raw.update(reference_id=name, test_order=True)
+        assert 'dreamship_receipt' not in refresh()[1]
+        raw['test_order'] = False
+        state, entry, parcels = refresh()
+        assert state.key == 'sent' and 'Accepted by Dreamship' in state.detail and not parcels
+        client, _ = auth
+        assert 'Accepted by Dreamship' in client.get(f'/orders/{oid}').text
+        assert name in client.get('/orders?stage=sent').text
+        assert name not in client.get('/orders?stage=shipped').text
+        raw['fulfillments'] = [{'tracking_number':'12345678','status':'pre_transit'}]
+        state, _, parcels = refresh()
+        assert state.key == 'sent' and parcels[0]['sources'] == ['Dreamship']
+        doc['tib_status'] = 12
+        assert refresh()[0].key == 'sent'
+        with SessionLocal() as db:
+            assert dashboard_sales(db, 'all')['workload']['Dreamship'] == 1
+        raw['fulfillments'][0]['status'] = 'transit'
+        state, _, parcels = refresh()
+        assert state.key == 'shipped' and parcels[0]['number'] == '12345678'
+        with SessionLocal() as db:
+            assert dashboard_sales(db, 'all')['workload']['Dreamship'] == 0
+        raw['status'] = 'fulfilled'
+        raw['fulfillments'][0]['status'] = 'delivered'
+        assert refresh()[0].key == 'delivered'
+        raw.update(status='accepted', fulfillments=[])
+        assert refresh()[0].key == 'delivered'
+        assert len(received) == 8

@@ -39,6 +39,20 @@ def milestone(status, parcels):
     return ''
 
 
+def seller_line_milestone(line, provider):
+    stage = line.get('status')
+    parcels = (line.get('tracking') or {}).values()
+    if provider == 'dreamship':
+        receipt = line.get('dreamship_receipt') or {}
+        if receipt and stage != 'cancelled':
+            return milestone(receipt['status'], receipt.get('parcels', []))
+        if stage == 'fulfilled' and not (line.get('seller_stage') in (None, 'fulfilled') and parcels):
+            # Historical Teeinblue rows can carry an administrative fulfillment flag
+            # without any carrier handoff. An actual parcel scan can still advance them.
+            stage = 'sent'
+    return milestone(stage, parcels)
+
+
 def fulfillment(order):
     evidence = order.teeinblue_fulfillment
     source = evidence.status if evidence else ''
@@ -78,21 +92,28 @@ def fulfillment(order):
         else:
             by_provider[provider] = provider
 
-    def line_step(line, provider):
-        if provider in job_steps:
-            used.add(provider)
-            step = job_steps[provider]
+    dreamship_pending = False
+
+    def line_step(line, provider, job_provider):
+        nonlocal dreamship_pending
+        if job_provider in job_steps:
+            used.add(job_provider)
+            step = job_steps[job_provider]
             if step:
                 return step
-        return milestone(line.get('status'), (line.get('tracking') or {}).values())
+        step = seller_line_milestone(line, provider)
+        if provider == 'dreamship' and step == 'sent':
+            dreamship_pending = True
+        return step
 
     for item in items:
         line = observations.get(item.id, {})
         provider = item.provider or line.get('provider') or item.provider_hint
-        steps.append(line_step(line, by_item.get(item.shopify_id, by_provider.get(provider))))
+        steps.append(line_step(line, line.get('provider') or item.provider_hint or provider,
+                               by_item.get(item.shopify_id, by_provider.get(provider))))
     for line in lines:
         if line.get('item_id') not in item_ids:
-            steps.append(line_step(line, line.get('provider')))
+            steps.append(line_step(line, line.get('provider'), line.get('provider')))
     steps.extend(step for provider, step in job_steps.items() if provider not in used)
 
     if steps and all(step == 'canceled' for step in steps):
@@ -100,23 +121,30 @@ def fulfillment(order):
     active = [step for step in steps if step != 'canceled']
     if active and all(step == 'delivered' for step in active):
         return Status('delivered', issue)
+    printer_pending = any(
+        seller_line_milestone(line, 'dreamship') == 'sent'
+        for line in lines if line.get('dreamship_receipt'))
     if shipment == 'delivered':
         from .shipment_evidence import uncovered_parcels
         # Airtable may carry just one tracking number on a multi-printer order.
         # A partial fulfillment or a known unsent printer job needs reconciliation.
-        if (order.fulfillment == 'FULFILLED' and not uncovered_parcels(order)
+        if (order.fulfillment == 'FULFILLED' and not printer_pending and not uncovered_parcels(order)
                 and all(step in ('shipped', 'delivered', 'canceled') for step in job_steps.values())):
             return Status('delivered', issue)
         issue = issue or 'Verify delivery for all items and tracking numbers'
-    if shipment in ('in_transit', 'out_for_delivery') and order.fulfillment == 'FULFILLED' and not live_jobs:
+    if shipment in ('in_transit', 'out_for_delivery') and order.fulfillment == 'FULFILLED' and not live_jobs and not printer_pending:
         return Status('shipped', issue)
     shipped = sum(step in ('shipped', 'delivered') for step in active)
-    if (active and shipped == len(active)) or (not live_jobs and source == 'fulfilled'):
+    if (active and shipped == len(active)) or (not live_jobs and source == 'fulfilled' and not dreamship_pending):
         return Status('shipped', issue)
     if any(active) or source in SENT or order.fulfillment == 'PARTIALLY_FULFILLED':
         detail = f'{shipped} of {len(active)} lines shipped' if 0 < shipped < len(active) else ''
         if active and any(active) and not all(active):
             detail = detail or f'{sum(bool(step) for step in active)} of {len(active)} lines sent'
+        if not detail and active and all(step == 'sent' for step in active):
+            receipts = [line.get('dreamship_receipt', {}).get('status') for line in lines]
+            if receipts and all(state == 'accepted' for state in receipts):
+                detail = 'Accepted by Dreamship · In production'
         return Status('sent', issue, detail)
     if order.fulfillment == 'FULFILLED':
         return Status(issue='Verify shipment with the printer')

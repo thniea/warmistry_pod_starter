@@ -287,7 +287,7 @@ ACTIVE_TIB = ('sending', 'partially_sending', 'sent', 'partially_sent', 'partial
 FINISHED_TIB = ('fulfilled', 'cancelled', 'not_eligible', 'restocked')
 
 
-def active_provider_orders(db, window):
+def active_provider_orders(db, window, states):
     """Combine supplier jobs and per-line Teeinblue evidence for open production orders."""
     from .ingestion import obj
     supported = ('printway', 'dreamship')
@@ -304,29 +304,28 @@ def active_provider_orders(db, window):
         elif status in ('shipped', 'delivered', 'cancelled'):
             finished.add((order_id, provider))
 
+    from .order_status import seller_line_milestone
     observed = db.execute(select(TeeinblueFulfillment.order_id, TeeinblueFulfillment.status,
-                                 TeeinblueFulfillment.lines_json).join(Order)
-                          .where(open_order, TeeinblueFulfillment.blocks_dispatch.is_(True)))
-    missing_provider = set()
-    for order_id, status, lines in observed:
+                                 TeeinblueFulfillment.lines_json, Order.fulfillment).join(Order)
+                          .where(window.order_filter(Order.id), Order.cancelled.is_(False),
+                                 TeeinblueFulfillment.status.not_in(('cancelled','not_eligible','restocked')),
+                                 TeeinblueFulfillment.blocks_dispatch.is_(True)))
+    original = func.lower(func.coalesce(func.nullif(Item.provider_hint, ''), Item.provider))
+    sources = {(oid, item_id): provider for oid, item_id, provider in db.execute(
+        select(Item.order_id, Item.id, original).where(window.order_filter(Item.order_id)))}
+    for order_id, status, lines, store_stage in observed:
         for line in json.loads(lines).values():
-            provider = (line.get('provider') or '').strip().lower()
+            provider = (line.get('provider') or sources.get((order_id, line.get('item_id'))) or '').lower()
             stage = line.get('status')
-            active_line = stage in ACTIVE_TIB or (status in ('sending', 'sent') and stage in (None, '', 'unknown'))
-            if not active_line or line.get('tracking'):
+            if provider == 'dreamship' and (line.get('dreamship_receipt') or stage == 'fulfilled'):
+                if (getattr(states.get(order_id), 'key', '') == 'sent'
+                        and seller_line_milestone(line, provider) == 'sent'):
+                    active.add((order_id, provider))
                 continue
-            if provider in supported:
-                active.add((order_id, provider))
-            elif not provider and isinstance(line.get('item_id'), int):
-                missing_provider.add((order_id, line['item_id']))
-
-    # Older observations save the matched item ID but omit the source provider's name.
-    if missing_provider:
-        original = func.lower(func.coalesce(func.nullif(Item.provider_hint, ''), Item.provider))
-        items = select(Item.order_id, Item.id, original).where(
-            Item.id.in_({item_id for _, item_id in missing_provider}), original.in_(supported))
-        for order_id, item_id, provider in db.execute(items):
-            if (order_id, item_id) in missing_provider:
+            if store_stage == 'FULFILLED' or status in FINISHED_TIB:
+                continue
+            active_line = stage in ACTIVE_TIB or (status in ('sending', 'sent') and stage in (None, '', 'unknown'))
+            if active_line and not line.get('tracking') and provider in supported:
                 active.add((order_id, provider))
     return active - finished
 
@@ -334,10 +333,10 @@ def active_provider_orders(db, window):
 def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     today = today or datetime.now(SHOP_TIME).date()
     window = order_period(period, today, start, end)
-    active = active_provider_orders(db, window)
-    workload = Counter(provider for _, provider in active)
     from .order_status import status_index
     states = status_index(db, window.order_filter(Order.id))
+    active = active_provider_orders(db, window, states)
+    workload = Counter(provider for _, provider in active)
     ready = [oid for oid, status in states.items() if status.key == 'ready']
     flagged = [oid for oid, status in states.items() if status.issue]
     filters = {'total': true(), 'ready': Order.id.in_(ready),
