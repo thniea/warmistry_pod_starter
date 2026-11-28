@@ -160,7 +160,7 @@ class Dreamship(Provider):
     def get(self,job):
         d=self._request('GET',self.base+'/orders/'+quote(job.remote_id,safe='')+'/',headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                'shipments':provider_shipments(d),'external_ref':d.get('reference_id') or ''}
+                'shipments':dreamship_shipments(d),'external_ref':d.get('reference_id') or ''}
 
 class Printway(Provider):
     name='printway'
@@ -286,6 +286,14 @@ def provider_shipments(data):
         rows.append(data)
     return rows
 
+def dreamship_shipments(order):
+    """Dreamship can report parcels on the order and on each fulfillment."""
+    rows = provider_shipments(order)
+    for fulfillment in order.get('fulfillments') or []:
+        if isinstance(fulfillment, dict):
+            rows.extend(provider_shipments(fulfillment))
+    return rows
+
 PROVIDER_CLASSES={'printify':Printify,'printway':Printway,'dreamship':Dreamship}
 
 def adapter(name,http=None):
@@ -310,7 +318,8 @@ def normalize_shipments(data):
         if not isinstance(x,dict):continue
         number=str(x.get('number') or x.get('tracking_number') or x.get('tracking_code') or '').strip()
         if not number:continue
-        shipment={'number':number,'carrier':str(x.get('carrier') or x.get('company') or x.get('tracking_company') or ''),
+        carrier = str(x.get('carrier') or x.get('company') or x.get('tracking_company') or '')
+        shipment={'number':number,'carrier':'UPS Mail Innovations' if carrier == 'ups_mail_innovations' else carrier,
                        'url':safe_http_url(x.get('url') or x.get('tracking_url') or x.get('carrier_url') or '')}
         if isinstance(x.get('status'),str) and x['status']:
             shipment['status']=x['status'][:80]
