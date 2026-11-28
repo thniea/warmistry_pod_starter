@@ -177,6 +177,24 @@ class Dreamship(Provider):
                     confirmed.add(parcel['number'].upper())
         return confirmed
 
+    def receipt_by_reference_and_parcel(self, reference, numbers):
+        """Historical seller rows can omit the provider ID. Require a unique order and a parcel match."""
+        ids = set()
+        for ref in dict.fromkeys((reference, reference.lstrip('#'))):
+            result = self._request('GET', self.base+'/orders/', headers=self.headers(),
+                                   params={'reference_id':ref, 'limit':2})
+            rows = result.get('data') or []
+            if len(rows) > 1:
+                return None
+            for row in rows:
+                if row.get('reference_id') == ref and str(row.get('id', '')).isdigit():
+                    ids.add(str(row['id']))
+        if len(ids) == 1:
+            receipt = self.linked_receipt(ids.pop(), reference)
+            if receipt and any(p['number'].upper() in numbers for p in receipt['parcels']):
+                return receipt
+        return None
+
     def linked_receipt(self, remote_id, reference):
         """Confirm a Teeinblue-linked live order before using its production or parcel status."""
         order = self._request('GET', self.base+'/orders/'+remote_id+'/', headers=self.headers())
