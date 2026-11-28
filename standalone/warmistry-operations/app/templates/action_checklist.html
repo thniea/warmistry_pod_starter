@@ -1,3 +1,4 @@
+<template data-current-milestone>{% with o=order %}{% include "order_status.html" %}{% endwith %}</template>
 <ul class="automatic-checks" aria-label="Automatic checks">
 {% for check in action.checked %}
   <li class="check-{{check.level}}">
@@ -15,6 +16,6 @@
   <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if action.blocked %}disabled{% endif %}>
     I checked the print files, product and {{'shipping address' if can('customer_contact') else 'address validation result'}} against the customer’s request.</label>
   <button class="btn primary" data-blocked="{{'yes' if action.blocked else 'no'}}" disabled>
-    {% if action.mode=='approve' %}Approve print files{% elif action.mode=='send' %}{{'Send test order' if test_mode else 'Send to provider'}}{% else %}{{'Approve & send test order' if test_mode else 'Approve & send to provider'}}{% endif %}
+    {% if action.mode=='approve' %}Approve print files{% elif action.mode=='send' %}{{'Send test order' if test_mode else 'Send to printer'}}{% else %}{{'Approve & send test order' if test_mode else 'Approve & send to printer'}}{% endif %}
   </button>
 </form>

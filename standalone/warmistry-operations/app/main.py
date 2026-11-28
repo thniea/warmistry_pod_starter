@@ -1,6 +1,8 @@
 from __future__ import annotations
 import base64,hashlib,hmac,os,re,secrets,json,logging,threading
 from datetime import date,datetime,timezone
+from . import order_readiness
+from .order_status import current_status
 from pathlib import Path
 from typing import Annotated
 from argon2 import PasswordHasher
@@ -45,6 +47,7 @@ root=Path(__file__).resolve().parent
 app.mount('/static',StaticFiles(directory=root/'static'),name='static')
 templates=Jinja2Templates(directory=str(root/'templates'))
 templates.env.globals['usps_label'] = usps_label
+templates.env.globals['current_status'] = current_status
 templates.env.filters['contact_text'] = contact_text
 templates.env.filters['activity_detail'] = activity_detail
 templates.env.filters['customer_display_name'] = customer_display_name
@@ -90,6 +93,7 @@ def startup():
     if settings.environment=='production' and (settings.printway_token or settings.dreamship_token):
         tracking_stop.clear()
         threading.Thread(target=scheduled_web_tracking,daemon=True,name='supplier-status-poll').start()
+        threading.Thread(target=order_readiness.run_checks,args=(tracking_stop,),daemon=True,name='order-readiness').start()
     # Explicit read-only operator diagnostic; no order writes or secret logging.
     from .provider_readonly_probe import run_readonly_provider_probes
     run_readonly_provider_probes()
@@ -673,7 +677,10 @@ def action_checks(order_id:int, version:str, request:Request,
     action = order_actions.describe(db, order, request.state.permissions, u.id)
     if action['version'] != version or not action['mode']:
         raise HTTPException(409, detail='Reload the order before reviewing.')
+    started = datetime.now(timezone.utc)
     order_actions.inspect(db, order, action)
+    order_readiness.remember(db, order, action, started)
+    db.commit()
     result = render(request, 'action_checklist.html', {'order': order, 'action': action}, u)
     result.headers['Cache-Control'] = 'no-store'
     return result

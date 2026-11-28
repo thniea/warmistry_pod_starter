@@ -5,12 +5,12 @@
 {% block title %}{{order.name}} · Warmistry{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/static/order-actions.css?v=1">
-<script src="/static/order-actions.js?v=1" defer></script>
+<script src="/static/order-actions.js?v=2" defer></script>
 {% set evidence = order.teeinblue_fulfillment %}
 {% set lines = obj(evidence.lines_json,{}) if evidence else {} %}
 <div class="order-work" data-order-page>
 <header class="work-header">
-  <div class="work-heading"><div><div class="work-title"><h1>{{order.name}}</h1>
+  <div class="work-heading"><div><div class="work-title"><h1>{{order.name}}</h1><span data-order-milestone>{% with o=order %}{% include "order_status.html" %}{% endwith %}</span>
     <span class="pill {{'success' if order.payment=='PAID' else 'amber'}}">{{paid}}</span></div>
     <p>{{order.customer_name|customer_display_name|contact_text}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
   </div><a href="/orders" class="btn outline small">← Back to orders</a></div>
@@ -29,7 +29,7 @@
         <td>{{shipment_tracking(t, job.provider|capitalize, t.status or job.raw_status or job.status)}}</td></tr>
     {% endfor %}{% endfor %}
   </tbody></table></div>{% endif %}
-  {% if evidence and evidence.blocks_dispatch %}<small>Reconcile this order before submitting it from Warmistry Operations.</small>{% endif %}
+  {% if evidence and evidence.blocks_dispatch and not action.sent %}<small>Reconcile this order before submitting it from Warmistry Operations.</small>{% endif %}
 </section>
 <div class="work-layout">
 <div class="work-products">

@@ -10,54 +10,13 @@ from sqlalchemy.orm import selectinload
 
 from .dashboard_sales import CATALOG, SHOP_TIME
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
-from .operations_queue import needs_attention, review_lines
+from .operations_queue import review_lines
+from .order_status import current_status, status_index, STAGES
 from .source_routing import get_routes, source_for
 
-TABS = {'': 'All', 'needs_review': 'Needs review', 'released': 'Sent to provider', 'attention': 'Needs attention'}
+TABS = {'': 'All', 'ready': 'Ready', 'attention': 'Needs attention'}
 PROVIDERS = {'printway': 'Printway', 'dreamship': 'Dreamship', 'printify': 'Printify (legacy)',
              'unknown': 'Unknown provider'}
-STAGES = {'pending_review': 'Awaiting file review', 'reviewed': 'Approved, awaiting dispatch',
-          'unpaid': 'Awaiting payment', 'sent': 'Sent to provider', 'production': 'In production',
-          'partial': 'Partially fulfilled', 'fulfilled': 'Fulfilled / shipped',
-          'delivered': 'Delivered', 'cancelled': 'Cancelled', 'refunded': 'Refunded / voided',
-          'reconcile': 'Needs reconciliation'}
-
-
-def in_review(status='needs_review'):
-    return Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines(status))))
-
-
-def tib_in(*states):
-    return Order.teeinblue_fulfillment.has(TeeinblueFulfillment.status.in_(states))
-
-
-def job_in(*states):
-    return Order.jobs.any(Job.status.in_(states))
-
-
-def released():
-    return (job_in('submitted','accepted','production','partial','shipped','delivered','cancelled','attention')
-            | tib_in('sent','partially_sent','partial','fulfilled'))
-
-
-def stage_filters(review, attention):
-    held = Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True))
-    cancelled = Order.cancelled.is_(True) | tib_in('cancelled') | job_in('cancelled')
-    return {
-        'pending_review': review,
-        'reviewed': (~review & ~held & ~cancelled & ~Order.jobs.any(Job.status != 'ready')
-                     & (Order.payment == 'PAID') & Order.fulfillment.in_(('', 'UNFULFILLED'))
-                     & Order.items.any((Item.remaining > 0) & Item.reviewed.is_(True))),
-        'unpaid': Order.payment.in_(('PENDING','AUTHORIZED','PARTIALLY_PAID')) & ~cancelled,
-        'sent': job_in('submitted','accepted') | tib_in('sent','partially_sent'),
-        'production': job_in('production'),
-        'partial': job_in('partial') | tib_in('partial') | (Order.fulfillment == 'PARTIALLY_FULFILLED'),
-        'fulfilled': job_in('shipped','delivered') | tib_in('fulfilled') | (Order.fulfillment == 'FULFILLED'),
-        'delivered': job_in('delivered'), 'cancelled': cancelled,
-        'refunded': Order.payment.in_(('VOIDED','REFUNDED')), 'reconcile': attention,
-    }
-
-
 def wait_badge(stamp, now):
     if not stamp:
         return None
@@ -67,14 +26,6 @@ def wait_badge(stamp, now):
     return {'start': int(stamp.timestamp()), 'label': f'Waiting {hours}h {minutes}m' if hours else f'Waiting {minutes}m',
             'color': 'green' if seconds < 900 else 'yellow' if seconds <= 1800 else 'red',
             'placed': stamp.astimezone(SHOP_TIME).strftime('%d/%m/%Y %H:%M %Z')}
-
-
-def waiting_condition(review, stages):
-    return (review | stages['reviewed'] | (
-        ~Order.cancelled & Order.fulfillment.in_(('', 'UNFULFILLED'))
-        & ~Order.payment.in_(('VOIDED','REFUNDED')) & ~Order.jobs.any(Job.status != 'ready')
-        & ~Order.teeinblue_fulfillment.has(TeeinblueFulfillment.blocks_dispatch.is_(True))
-        & Order.items.any(Item.remaining > 0)))
 
 
 def storefront_catalog(db):
@@ -145,10 +96,8 @@ def placed_label(stamp, sale_day):
 
 
 def drawer_context(db, order):
-    review = in_review()
-    waiting = waiting_condition(review, stage_filters(review, needs_attention()))
-    metadata, active = db.execute(select(OrderListSource, waiting).select_from(Order)
-                                  .outerjoin(OrderListSource).where(Order.id == order.id)).one()
+    metadata = db.get(OrderListSource, order.id)
+    active = current_status(order).key in ('', 'ready') and order.payment == 'PAID'
     stamp = wait_badge(metadata.placed_at if metadata else None, datetime.now(timezone.utc))
     sales = db.get(OrderSales, order.id) if not stamp else None
     images, titles = storefront_catalog(db)
@@ -160,9 +109,16 @@ def drawer_context(db, order):
 def listing(db, q, status, provider, stage, page, *, search_email=True, window=None):
     q = q.strip()[:100]
     provider = provider if provider in PROVIDERS else ''
+    legacy_stage = {'fulfilled':'shipped', 'cancelled':'canceled', 'production':'sent', 'partial':'sent',
+                    'pending_review':'ready', 'reviewed':'ready'}
+    if stage in ('reconcile','unpaid','refunded'):
+        status, stage = 'attention', ''
+    stage = legacy_stage.get(stage, stage)
     stage = stage if stage in STAGES else ''
-    review, attention = in_review(), needs_attention()
-    tabs = {'needs_review': review, 'released': released(), 'attention': attention}
+    if status == 'released' and not stage:
+        stage = 'sent'
+    if status == 'needs_review':
+        status = 'ready'
     base = [window.order_filter(Order.id)] if window else []
     if q:
         match = Order.name.icontains(q, autoescape=True) | Order.customer_name.icontains(q, autoescape=True)
@@ -172,33 +128,35 @@ def listing(db, q, status, provider, stage, page, *, search_email=True, window=N
     if provider:
         factory = func.lower(func.coalesce(func.nullif(Item.provider_hint, ''), Item.provider, ''))
         base.append(Order.items.any(factory == ('' if provider == 'unknown' else provider)))
-    stages = stage_filters(review, attention)
+    index = status_index(db, *base)
     if stage:
-        base.append(stages[stage])
-    badges = db.execute(select(func.count(Order.id),
-                        *(func.count(Order.id).filter(c) for c in tabs.values())).where(*base)).one()
-    counts = dict(zip(TABS, badges))
+        index = {oid:s for oid,s in index.items() if s.key == stage}
+    counts = {'':len(index), 'ready':sum(s.key == 'ready' for s in index.values()),
+              'attention':sum(bool(s.issue) for s in index.values())}
+    ids = list(index)
     if status in ('missing_mapping', 'missing_files'):
-        base.append(in_review(status))
-        count = db.scalar(select(func.count(Order.id)).where(*base))
+        line_orders = db.scalars(select(Item.order_id).where(Item.id.in_(review_lines(status)))).all()
+        ids = list(set(ids).intersection(line_orders))
+    elif status == 'attention':
+        ids = [oid for oid,s in index.items() if s.issue]
+    elif status == 'ready':
+        ids = [oid for oid,s in index.items() if s.key == 'ready']
     else:
-        status = status if status in TABS else ''
-        count = counts[status]
-        if status:
-            base.append(tabs[status])
+        status = ''
+    count = len(ids)
     page = max(1, min(page, max(1, (count + 49) // 50)))
-    waiting = waiting_condition(review, stages)
-    query = (select(Order, OrderListSource, OrderSales.sale_day, waiting.label('waiting'))
+    query = (select(Order, OrderListSource, OrderSales.sale_day)
              .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
              .outerjoin(OrderSales, OrderSales.order_id == Order.id)
              .options(selectinload(Order.items), selectinload(Order.jobs))
-             .where(*base).order_by(OrderListSource.placed_at.desc().nullslast(), Order.created_at.desc(), Order.id.desc())
+             .where(Order.id.in_(ids)).order_by(OrderListSource.placed_at.desc().nullslast(), Order.created_at.desc(), Order.id.desc())
              .offset((page - 1) * 50).limit(50))
     images, titles = storefront_catalog(db)
     routes = get_routes(db)
     now = datetime.now(timezone.utc)
     rows = []
-    for order, metadata, sale_day, active in db.execute(query):
+    for order, metadata, sale_day in db.execute(query):
+        active = index[order.id].key in ('', 'ready') and order.payment == 'PAID'
         ids = json.loads(metadata.product_ids) if metadata else {}
         lines = []
         for item in order.items:

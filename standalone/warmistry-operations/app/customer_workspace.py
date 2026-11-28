@@ -163,10 +163,12 @@ def summary(customer, history, entries):
                                 local(h['stamp']).isoformat() if h['stamp'] else '', h['order'].id), reverse=True)
     amounts, counts = defaultdict(Decimal), defaultdict(int)
     unknown = cancelled = custom = 0
+    from .order_status import fulfillment
     for row in history:
         o = row['order']
         custom += any(evidence_custom(i) for i in o.items)
-        cancelled += bool(o.cancelled or (o.teeinblue_fulfillment and o.teeinblue_fulfillment.status == 'cancelled'))
+        milestone = fulfillment(o)
+        cancelled += bool(milestone and milestone.key == 'canceled')
         if row['test']:
             continue
         if row['amount'] is not None:

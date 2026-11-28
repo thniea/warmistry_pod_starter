@@ -1,31 +1,4 @@
-{% set evidence = o.teeinblue_fulfillment %}
-{% if o.cancelled or (evidence and evidence.status == 'cancelled') %}
-  <span class="pill alert">Canceled</span>
-{% elif o.jobs|selectattr('needs_attention')|list|length %}
-  <span class="pill alert">Needs reconciliation</span>
-{% elif o.jobs|rejectattr('status','equalto','ready')|list %}
-  {% set labels={'creating':'Sending','uncertain':'Needs reconciliation','submitted':'Sent to provider','accepted':'Accepted by provider','production':'In production','partial':'Partially shipped','shipped':'Shipped','delivered':'Delivered','cancelled':'Canceled by provider','attention':'Provider reported an error'} %}
-  {% for job in o.jobs if job.status!='ready' %}
-    <span class="pill blue">{{job.provider|capitalize}} · {{labels.get(job.status,job.status)}}</span>
-  {% endfor %}
-{% elif evidence and evidence.status in ['sending', 'partially_sending', 'sent', 'partially_sent', 'partial', 'fulfilled'] %}
-  <span class="pill {{ 'success' if evidence.status == 'fulfilled' else 'blue' }}">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
-{% elif evidence and evidence.blocks_dispatch %}
-  <span class="pill alert">Reconcile with Teeinblue</span>
-{% elif evidence and evidence.status not in ['unknown', 'ready'] %}
-  <span class="pill amber">{{ tib_status_labels[evidence.status] }} · Teeinblue</span>
-{% elif o.payment in ['VOIDED','REFUNDED'] %}
-  <span class="pill alert">Payment refunded or voided</span>
-{% elif o.payment != 'PAID' %}
-  <span class="pill amber">Awaiting payment confirmation</span>
-{% elif o.fulfillment == 'FULFILLED' %}
-  <span class="pill success">Fulfilled · Shopify</span>
-{% elif o.fulfillment not in ['UNFULFILLED',''] %}
-  <span class="pill alert">Check fulfillment · Shopify</span>
-{% elif o.items|selectattr('remaining','gt',0)|rejectattr('reviewed')|list %}
-  <span class="pill amber">Awaiting approval</span>
-{% elif o.items|selectattr('remaining','gt',0)|list %}
-  <span class="pill success">Print files approved</span>
-{% else %}
-  <span class="pill muted">No remaining units</span>
-{% endif %}
+{% set milestone = current_status(o) %}
+{% if milestone.key %}<span class="pill {{milestone.color}}">{{milestone.label}}</span>{% endif %}
+{% if milestone.issue %}<small class="order-attention">Needs attention · {{milestone.issue|contact_text}}</small>{% endif %}
+{% if milestone.detail %}<small>{{milestone.detail}}</small>{% endif %}

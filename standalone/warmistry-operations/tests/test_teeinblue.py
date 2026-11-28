@@ -226,7 +226,8 @@ def test_tracking_from_seller_updates_each_line_and_blocks_duplicate_dispatch(au
         assert lines['tib:12']['status'] == 'sent' and not lines['tib:12']['tracking']
         assert not db.scalars(select(Job)).all()
         assert len(db.scalars(select(Activity).where(Activity.event == 'fulfillment_sync')).all()) == 1
-    assert 'Partially fulfilled' in client.get('/orders?status=released').text
+    queue = client.get('/orders?stage=sent').text
+    assert '>Sent</span>' in queue and '1 of 2 lines shipped' in queue
     assert 'SYNTHETIC-TRACK' in client.get(f'/orders/{oid}').text
     check = client.get(f'/orders/{oid}/preflight/printway').json()
     assert not check['ok'] and any('Teeinblue reports' in e for e in check['errors'])

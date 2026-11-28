@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, true
 
 from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
-from .operations_queue import needs_attention, queue_counts, review_lines
+from .operations_queue import queue_counts
 
 SHOP_TIME = ZoneInfo('America/Los_Angeles')
 PERIODS = {'month': 'This month', 'last_month': 'Last month', 'today': 'Today',
@@ -333,9 +333,11 @@ def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     window = order_period(period, today, start, end)
     active = active_provider_orders(db, window)
     workload = Counter(provider for _, provider in active)
-    reviews = Order.id.in_(select(Item.order_id).where(Item.id.in_(review_lines())))
-    filters = {'total': true(), 'review': reviews,
-               'active': Order.id.in_({order_id for order_id, _ in active}), 'attention': needs_attention()}
+    from .order_status import status_index
+    states = status_index(db, window.order_filter(Order.id))
+    filters = {'total':true(), 'ready':Order.id.in_([oid for oid,s in states.items() if s.key == 'ready']),
+               'sent':Order.id.in_([oid for oid,s in states.items() if s.key == 'sent']),
+               'attention':Order.id.in_([oid for oid,s in states.items() if s.issue])}
     for name, day in [('today', today), ('yesterday', today - timedelta(days=1))]:
         if window.includes(day):
             filters[name] = OrderSales.sale_day == day

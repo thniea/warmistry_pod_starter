@@ -2,7 +2,8 @@
 {% for job in order.jobs if job.status != 'ready' %}
   {% set snapshot=obj(job.submitted_snapshot,{}) %}
   <section class="dispatch-record">
-    <strong>{{job.provider|capitalize}} · {{job.status|capitalize}}</strong>
+    <strong>{{job.provider|capitalize}}</strong>
+    <small>Dispatch record · {{job.raw_status or job.status}}</small>
     {% if snapshot.get('test_order') %}<small>Test order</small>{% endif %}
     <small>Reference ID {{job.supplier_reference}}</small>
     {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
