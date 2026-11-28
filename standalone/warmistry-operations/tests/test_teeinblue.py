@@ -480,9 +480,11 @@ def test_dreamship_acceptance_and_shipping_are_distinct_across_syncs(auth):
         assert 'dreamship_receipt' not in refresh()[1]
         raw['test_order'] = False
         state, entry, parcels = refresh()
-        assert state.key == 'sent' and 'Accepted by Dreamship' in state.detail and not parcels
+        assert state.key == 'sent' and not state.detail and not parcels
         client, _ = auth
-        assert 'Accepted by Dreamship' in client.get(f'/orders/{oid}').text
+        page = client.get(f'/orders/{oid}')
+        assert page.status_code == 200 and '>Sent<' in page.text
+        assert 'Accepted by Dreamship' not in page.text
         assert name in client.get('/orders?stage=sent').text
         assert name not in client.get('/orders?stage=shipped').text
         raw['fulfillments'] = [{'tracking_number':'12345678','status':'pre_transit'}]
