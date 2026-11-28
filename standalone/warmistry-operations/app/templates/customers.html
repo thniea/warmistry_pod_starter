@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}Customers{% endblock %}{% block title %}Customers · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">WORKSPACE / CUSTOMERS</div><h1>Customers</h1><p>{{count}} matching profiles</p></div>{% if can('customer_export') %}<a class="btn outline" href="/customers/export.csv">Export customers (CSV)</a>{% endif %}</div>
+<div class="pageheading"><div><h1>Customers</h1><p>{{count}} matching profiles</p></div>{% if can('customer_export') %}<a class="btn outline" href="/customers/export.csv">Export customers (CSV)</a>{% endif %}</div>
 <section class="panel customer-directory">
   <form class="customer-filters" method="get" action="/customers">
     <label>Find a customer<input type="search" name="q" value="{{q}}" placeholder="Name{% if can('customer_contact') %} or email{% endif %}"></label>

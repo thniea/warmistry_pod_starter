@@ -1,20 +1,63 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Warmistry Operations{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=shipment-status-2">{% block page_styles %}{% endblock %}</head>
-<body>{% if user %}
-<div class="layout"><aside class="sidebar"><a class="brand" href="{{'/' if can('reports') else '/orders'}}"><span class="brand-icon">W</span><span><strong>Warmistry</strong><small>OPERATIONS</small></span></a><div class="nav-heading">STORE MANAGEMENT</div>
-<nav aria-label="Main navigation">
-{% if can('reports') %}<a class="{{'active' if request.url.path=='/'}}" href="/"><span>▦</span> Overview</a>{% endif %}
-<a class="{{'active' if request.url.path.startswith('/orders')}}" href="/orders"><span>◫</span> Orders</a>
-<a class="{{'active' if request.url.path.startswith('/customers')}}" href="/customers"><span>♙</span> Customers</a>
-{% if can('mapping') %}<a class="{{'active' if request.url.path.startswith('/mappings')}}" href="/mappings"><span>⎔</span> Providers &amp; SKUs</a>{% endif %}
-{% if can('activity') %}<a class="{{'active' if request.url.path.startswith('/activity')}}" href="/activity"><span>☷</span> Activity log</a>{% endif %}
-{% if can('api_admin') %}<a class="{{'active' if request.url.path.startswith('/integrations')}}" href="/integrations"><span>⌁</span> API connections</a>{% endif %}
-{% if can('staff_admin') %}<a class="{{'active' if request.url.path.startswith('/staff')}}" href="/staff"><span>♧</span> Staff</a>{% endif %}
-</nav>
-<div class="sidebar-help"><span>✦ Production safeguards</span><p>New orders require staff review and print approval before dispatch.</p></div>
-<div class="sidebar-user"><div class="avatar">{{ user.name[:1]|upper if user.name else 'W' }}</div><div class="usertext"><strong>{{user.name or user.email}}</strong><small>{{role_label}}</small></div><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}"><button class="logout" title="Sign out">↪</button></form></div></aside>
-<div class="content"><header class="topbar"><div><span class="topbrand">Warmistry</span> <span class="slash">/</span> <b>{% block breadcrumb %}Operations{% endblock %}</b></div><div class="topright"><span class="online-dot"></span><span class="toplabel">Internal workspace</span><span class="top-avatar">{{user.name[:1]|upper if user.name else 'W'}}</span></div></header><main class="workspace">
-{% if notice %}<div class="notice" role="status">{{notice|contact_text}}</div>{% endif %}
-{% if test_mode %}<div class="test-banner"><strong>SAFE MODE</strong> · Printway live dispatch is locked. Dreamship uses test orders. Order imports are read-only and never trigger dispatch.</div>{% endif %}
-{% block content %}{% endblock %}</main><footer>Warmistry Operations · Shopify × Teeinblue · Printway / Dreamship <span>Internal platform</span></footer></div></div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Warmistry Operations{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v=shipment-status-2">
+  <link rel="stylesheet" href="/static/workspace.css?v=1">
+  {% block page_styles %}{% endblock %}
+</head>
+<body>
+{% if user %}
+{% set navigation = [
+  ('/', 'Overview', 'reports', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'),
+  ('/orders', 'Orders', '', 'M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6'),
+  ('/customers', 'Customers', '', 'M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2'),
+  ('/mappings', 'Providers & SKUs', 'mapping', 'M3 8l9-5 9 5-9 5z M3 8v9l9 5 9-5V8 M12 13v9'),
+  ('/activity', 'Activity log', 'activity', 'M2 12h5l3-8 4 16 3-8h5'),
+  ('/integrations', 'API connections', 'api_admin', 'M8 7V3 M16 7V3 M6 7h12v3a6 6 0 0 1-12 0z M12 16v5'),
+  ('/staff', 'Staff', 'staff_admin', 'M3 5h18v14H3z M11 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M6 16q3-5 6 0 M15 10h3 M15 14h3')
+] %}
+<a class="skip-link" href="#main-content">Skip to content</a>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand-row">
+      <a class="brand" href="{{'/' if can('reports') else '/orders'}}" aria-label="Warmistry Operations">
+        <span class="wordmark">Warmistry</span><small>Operations</small>
+      </a>
+      <button class="menu-toggle" type="button" aria-controls="workspace-menu" aria-expanded="false" hidden>Menu</button>
+    </div>
+    <div id="workspace-menu">
+      <nav aria-label="Main navigation">
+        {% for path, label, permission, icon in navigation if not permission or can(permission) %}
+          {% set active = request.url.path == '/' if path == '/' else request.url.path.startswith(path) %}
+          <a href="{{path}}" {% if active %}class="active" aria-current="page"{% endif %}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="{{icon}}"/></svg>
+            {{label}}
+          </a>
+        {% endfor %}
+      </nav>
+      <div class="sidebar-user">
+        <div class="avatar">{{(user.name or user.email or 'W')[:1]|upper}}</div>
+        <div class="usertext"><strong>{{user.name or user.email}}</strong><small>{{role_label}}</small></div>
+        <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}">
+          <button class="logout" title="Sign out" aria-label="Sign out"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4H4v16h6 M9 12h12m-5-5 5 5-5 5"/></svg></button>
+        </form>
+      </div>
+    </div>
+  </aside>
+  <div class="content">
+    <header class="topbar"><div>{% block breadcrumb %}Operations{% endblock %}</div></header>
+    <main class="workspace" id="main-content">
+      {% if notice %}<div class="notice" role="status">{{notice|contact_text}}</div>{% endif %}
+      {% if test_mode %}<div class="test-banner"><strong>SAFE MODE</strong> · Printway live dispatch is locked. Dreamship uses test orders. Order imports are read-only and never trigger dispatch.</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
 {% else %}{% block anonymous %}{% endblock %}{% endif %}
-<script src="/static/app.js?v=english-order-lines-1" defer></script></body></html>
+<script src="/static/app.js?v=workspace-nav-1" defer></script>
+</body>
+</html>

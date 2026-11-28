@@ -354,3 +354,18 @@ document.addEventListener('click', async event => {
     button.disabled = false;
   }
 });
+
+const workspaceMenu = document.querySelector('.menu-toggle');
+if (workspaceMenu) {
+  workspaceMenu.hidden = false;
+  workspaceMenu.addEventListener('click', () => {
+    const open = workspaceMenu.getAttribute('aria-expanded') === 'true';
+    workspaceMenu.setAttribute('aria-expanded', String(!open));
+  });
+  workspaceMenu.closest('.sidebar').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && workspaceMenu.getAttribute('aria-expanded') === 'true') {
+      workspaceMenu.setAttribute('aria-expanded', 'false');
+      workspaceMenu.focus();
+    }
+  });
+}

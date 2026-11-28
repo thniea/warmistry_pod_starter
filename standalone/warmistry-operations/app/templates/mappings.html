@@ -1,18 +1,23 @@
 {% extends 'base.html' %}{% block breadcrumb %}Providers & SKUs{% endblock %}{% block title %}Providers · Warmistry{% endblock %}
-{% block content %}<div class="pageheading"><div><div class="overline">PRODUCTION / PROVIDER MAPPING</div><h1>Providers & Product Bases</h1><p>Map each Shopify SKU to its provider and product IDs so the correct provider receives its personalized artwork.</p></div></div>
-<p><a class="btn outline" href="/mappings/export.csv">Download mappings and missing order SKUs (CSV)</a></p>
+{% block content %}
+<div class="pageheading">
+  <h1>Providers &amp; SKUs</h1>
+  <a class="btn primary" href="/mappings/assistant">Open mapping assistant</a>
+</div>
+<div class="mapping-tools">
+  <a class="btn outline" href="/mappings/catalog/printway">Printway catalog</a>
+  <a class="btn outline" href="/mappings/catalog/dreamship">Dreamship catalog</a>
+  <a class="btn outline" href="/mappings/export.csv" title="Download mappings and missing order SKUs">Export SKUs (CSV)</a>
+</div>
 {% if can('mapping') %}<section class="panel"><h2>Original providers from Teeinblue</h2><form method="post" action="/mappings/teeinblue-sources" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><label>Verified Product Base catalog (JSON)<input type="file" name="catalog" accept=".json,application/json" required></label><button class="btn outline">Reconcile order providers</button></form>
 {% if source_report %}<p>{{source_report.bases}} Product Base · {{source_report.variants}} TIB Variant · {{source_report.lines}} line items / {{source_report.orders}} orders.</p><p>{% for provider,n in source_report.sources.items() %}{{provider|capitalize}} {{n}}{% if not loop.last %} · {% endif %}{% endfor %}</p><small>Missing source {{source_report.results.get('missing',0)}} · Needs reconciliation {{source_report.results.get('conflict',0)}} · Mappings applied to line items {{source_report.results.get('mapped',0)}}</small>{% endif %}</section>{% endif %}
 {% if crosswalk_evidence.get('mcp_validation',{}).get('status')=='linked_product_base_verified' %}
-<div class="notice subtle" style="margin-bottom:20px">
-<strong>Teeinblue verified · Round Ceramic (two-sided) · Dispatch inactive</strong>
+<details class="mapping-reference">
+<summary>Round Ceramic verification · Dispatch inactive</summary>
 <p>Shopify SKU <code>4nv_1020387_9340039</code> has <strong>{{crosswalk_evidence.shopify_sku_matches or 0}}</strong> exact line-item matches in Airtable orders. MCP verified Product Base <code>{{crosswalk_evidence.mcp_validation.product_base_id}}</code>, TIB Variant <code>9340039</code>, Fulfilled SKU <code>10017849</code> and both print areas <code>artwork_front</code> / <code>artwork_back</code> (898 × 898 px).</p>
 <p>Printway catalog <code>CRORUS</code> includes variant <code>10017849</code> and SKU <code>PW-CRORUS-CIRCLE-TWO SIDES</code>. Check the catalog and print areas in the assistant before approving.</p>
-</div>
+</details>
 {% endif %}
-<div class="notice subtle" style="margin:16px 0"><strong>Product mapping assistant:</strong> Start with the Teeinblue Product Base ID, select the provider and choose a variant from its API. The mapping is saved as a draft for verification. <a class="btn primary small" href="/mappings/assistant">Open mapping assistant →</a></div>
-<p style="margin:14px 0"><a class="btn outline" href="/mappings/catalog/printway">Browse the Printway V3 catalog (GET)</a> <a class="btn outline" href="/mappings/catalog/dreamship">Browse the Dreamship catalog (GET)</a></p>
-<div class="provider-overview"><div class="provider-box"><div class="provider-icon">Pw</div><div><h2>Printway</h2><small>SKU · Variant · Location</small></div></div><div class="provider-box"><div class="provider-icon">D</div><div><h2>Dreamship</h2><small>Item Variant · Printarea</small></div></div></div>
 {% if can('mapping') %}
 <section class="panel" style="margin-top:20px">
 <div class="panel-heading"><div><h2>Verify a direct Printway SKU mapping</h2><p>Store these identifiers separately: <strong>Shopify SKU</strong>, <strong>TIB Variant ID</strong>, <strong>Fulfilled SKU</strong> and <strong>Printway API Variant ID</strong>. Saving a mapping does not dispatch an order.</p></div></div>

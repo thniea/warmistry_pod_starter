@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}Orders{% endblock %}{% block title %}Orders · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">WORKSPACE / ORDERS</div><h1>Order management</h1>
-<p>{% if status=='missing_mapping' %}Orders with items awaiting a verified provider mapping.{% elif status=='missing_files' %}Orders with items awaiting an original or replacement print file.{% else %}Review order items, fulfillment status and tracking.{% endif %}</p></div>
+<div class="pageheading"><div><h1>Order management</h1>
+{% if status=='missing_mapping' %}<p>Orders with items awaiting a verified provider mapping.</p>{% elif status=='missing_files' %}<p>Orders with items awaiting an original or replacement print file.</p>{% endif %}</div>
 {% if can('api_admin') %}<a class="btn outline" href="/integrations">⟳ Connections and sync</a>{% endif %}</div>
 {% if window %}<p>Order dates · {{window.label}} (PT) · <a class="quiet-link" href="{{list_url(start='', end='', page=1)}}">Clear date filter</a></p>{% endif %}
 <section class="panel orders-board" aria-label="Order list">
