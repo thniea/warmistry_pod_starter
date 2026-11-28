@@ -74,15 +74,17 @@ def test_printway_recovers_id_using_only_order_detail(returned_ref,monkeypatch):
     assert methods==['POST','GET']
 
 
-@pytest.mark.parametrize(('stored','reference','remote'), [
-    ('WM-REF','WM-REF','ds-555'),
-    ('dreamship:#WIT90001','#WIT90001',''),
+@pytest.mark.parametrize(('stored','reference','remote','nested'), [
+    ('WM-REF','WM-REF','ds-555',True),
+    ('dreamship:#WIT90001','#WIT90001','',False),
 ])
-def test_webhook_dreamship_hmac_and_tracking(client,stored,reference,remote):
+def test_webhook_dreamship_hmac_and_tracking(client,stored,reference,remote,nested):
     order=ready('dreamship')
     with SessionLocal.begin() as db:
         job=Job(order_id=order.id,provider='dreamship',status='submitted',external_ref=stored,remote_id='ds-555',submitted_snapshot='{}');db.add(job)
-    webhook={'id':remote,'reference_id':reference,'status':'shipped','shipments':[{'carrier':'USPS','tracking_number':'940001','tracking_url':'https://usps.example/track'}]}
+    parcel={'carrier':'USPS','tracking_number':'940001','tracking_url':'https://usps.example/track'}
+    shipments={'fulfillments':[{'trackings':[parcel]}]} if nested else {'shipments':[parcel]}
+    webhook={'id':remote,'reference_id':reference,'status':'shipped',**shipments}
     body=json.dumps(webhook).encode()
     assert client.post('/webhooks/dreamship',content=body).status_code==401
     sig=hmac.new(b'test-dreamship-signing-secret',body,hashlib.sha256).hexdigest()
@@ -91,6 +93,52 @@ def test_webhook_dreamship_hmac_and_tracking(client,stored,reference,remote):
     with SessionLocal() as db:
         state=db.scalar(select(Job));assert state.status=='shipped'
         assert '940001' in state.tracking_json
+
+
+def test_shipped_dreamship_order_recovers_late_fulfillment_tracking(auth, monkeypatch):
+    from app.models import Activity
+    from app.workflows import poll_tracking
+
+    client, _ = auth
+    order = ready('dreamship')
+    with SessionLocal.begin() as db:
+        db.add(Job(order_id=order.id, provider='dreamship', status='shipped', raw_status='fulfilled',
+                   external_ref='WM-LEGACY', remote_id='42'))
+    monkeypatch.setattr('app.providers.settings', replace(settings, dreamship_token='test'))
+    parcel = {'tracking_number':'000123', 'carrier':'ups_mail_innovations', 'status':'transit',
+              'carrier_url':'https://tracking.example/000123'}
+    other = {'tracking_number':'000124', 'carrier':'USPS'}
+    response = {'id':42, 'status':'fulfilled', 'fulfillments':[]}
+
+    def detail(request):
+        assert request.method == 'GET' and request.url.path == '/v1/orders/42/'
+        return httpx.Response(200, json=response)
+
+    with httpx.Client(transport=httpx.MockTransport(detail)) as http:
+        def poll():
+            assert poll_tracking(provider_client=http) == {'checked':1, 'errors':[]}
+        poll()
+        response['fulfillments'] = [{'trackings':[parcel]}, {'trackings':[other]}, {'trackings':[]}]
+        poll()
+        # A replay, duplicate order-level record and a later sparse result must keep both parcels.
+        response['trackings'] = [parcel]
+        poll()
+        response['fulfillments'] = []
+        poll()
+    with SessionLocal() as db:
+        job = db.scalar(select(Job).where(Job.order_id == order.id))
+        assert job.status == 'shipped' and job.remote_id == '42'
+        assert json.loads(job.tracking_json) == [
+            {'number':'000123','carrier':'UPS Mail Innovations','status':'transit','url':parcel['carrier_url']},
+            {'number':'000124','carrier':'USPS','url':''}]
+        updates = db.scalars(select(Activity).where(Activity.event == 'provider_update')).all()
+        assert len(updates) == 1
+    for suffix in ('', '?preview=true'):
+        page = client.get(f'/orders/{order.id}{suffix}')
+        assert page.status_code == 200
+        assert 'UPS Mail Innovations' in page.text and 'transit' in page.text
+        assert parcel['carrier_url'] in page.text and '000124' in page.text
+        assert 'Awaiting tracking' not in page.text
 
 
 def test_render_full_order_page_after_login(auth):

@@ -16,8 +16,8 @@
   </div><a href="/orders" class="btn outline small">← Back to orders</a></div>
 </header>
 <section id="order-tracking" class="panel work-tracking" aria-label="Fulfillment and tracking">
-  <div class="tracking-summary"><b>Teeinblue</b> · {{tib_status_labels.get(evidence.status,'Unknown') if evidence else 'Status unavailable'}}
-  · {{'Tracking available' if parcels else 'Awaiting tracking'}}{% if evidence and evidence.checked_at %} · Updated {{when(evidence.checked_at)}}{% endif %}</div>
+  <div class="tracking-summary"><b>Shipment tracking</b> · {{'Tracking available' if parcels else 'Awaiting tracking'}}</div>
+  {% if evidence %}<small>Teeinblue · {{tib_status_labels.get(evidence.status,'Unknown')}}{% if evidence.checked_at %} · Updated {{when(evidence.checked_at)}}{% endif %}</small>{% endif %}
   {% if parcels %}
   <div class="table-wrap"><table><thead><tr><th>Source / product</th><th>Shipping and tracking</th></tr></thead><tbody>
     {% for line in lines.values() %}{% for t in (line.tracking or {}).values() %}

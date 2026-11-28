@@ -1273,9 +1273,9 @@ async def dreamship_webhook(request:Request):
         job_id=job.id
     from .workflows import apply_provider_status
     key='ds:'+hashlib.sha256(body).hexdigest()
-    from .providers import provider_shipments
+    from .providers import dreamship_shipments
     try:
-        updated=apply_provider_status(job_id,str(data.get('status','')),provider_shipments(data),
+        updated=apply_provider_status(job_id,str(data.get('status','')),dreamship_shipments(data),
                                       remote_id=remote or None,source='dreamship',event_key=key)
     except WorkflowError as e:raise HTTPException(409,detail=str(e))
     return {'ok':True,'duplicate':not updated}
