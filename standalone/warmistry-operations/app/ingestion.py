@@ -163,6 +163,9 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     existing.shipping_json=j(shipping)
     existing.attrs_json=j(props)
     existing.note=raw.get('note') or '';existing.cancelled=bool(raw.get('cancelledAt') or raw.get('cancelled_at'))
+    if source == 'airtable' and raw.get('airtable_shipment') is not None:
+        from .shipment_evidence import capture_shipment
+        capture_shipment(existing, **raw['airtable_shipment'])
     existing.source_updated=source_updated
     raw_items=(raw.get('lineItems') or {}).get('nodes') if isinstance(raw.get('lineItems'),dict) else raw.get('line_items',[])
     seen=set();address_changed=bool(shipping_before and reviewed_shipping(old_shipping)!=reviewed_shipping(shipping))

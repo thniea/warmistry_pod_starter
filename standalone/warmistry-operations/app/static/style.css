@@ -284,3 +284,12 @@ body:has(.order-drawer[open]) {overflow:hidden}
 .chat-handoff {margin:.75rem 0}
 .chat-handoff h4 {margin:0}
 .chat-handoff [data-chat-status]:empty {display:none}
+
+/* The same milestone color is used in the list, order detail, drawer and reports. */
+.pill.milestone-ready {background:#fff2cc; color:#765000}
+.pill.milestone-sent {background:#eee7fc; color:#64409a}
+.pill.milestone-shipped {background:#e2efff; color:#19588e}
+.pill.milestone-delivered {background:#dff3e5; color:#19623b}
+.pill.milestone-canceled {background:#fde6e6; color:#9d252c}
+.orders-tools {flex-wrap:wrap}
+.orders-tools .tabs {display:flex; flex-wrap:wrap; min-width:0}

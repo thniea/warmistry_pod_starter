@@ -1,4 +1,4 @@
 {% set milestone = current_status(o) %}
-{% if milestone.key %}<span class="pill {{milestone.color}}">{{milestone.label}}</span>{% endif %}
+{% if milestone.key %}<span class="pill milestone-{{milestone.key}}">{{milestone.label}}</span>{% endif %}
 {% if milestone.issue %}<small class="order-attention">Needs attention · {{milestone.issue|contact_text}}</small>{% endif %}
 {% if milestone.detail %}<small>{{milestone.detail}}</small>{% endif %}

@@ -218,3 +218,23 @@ def test_web_polls_only_missing_worker_provider_once(monkeypatch):
         assert report['providers']==['dreamship'] and report['checked']==1 and report['errors']==0
         assert poll_on_web_if_needed(http) is None
     assert methods==['GET']
+
+
+def test_historical_delivery_lookup_requires_exact_live_receipt(monkeypatch):
+    from app.providers import Dreamship
+    adapter = Dreamship()
+    monkeypatch.setattr(adapter, 'headers', lambda:{})
+    result = {'id':123,'reference_id':'#WIT1000','test_order':False,
+              'fulfillments':[{'trackings':[{'tracking_number':'001234','status':'delivered'},
+                                           {'tracking_number':'008898','status':'transit'}]}]}
+    def respond(method, url, **kwargs):
+        assert method == 'GET'
+        if 'params' in kwargs:
+            return {'data':[{'id':123,'reference_id':'#WIT1000'}]}
+        return result
+    monkeypatch.setattr(adapter, '_request', respond)
+    assert adapter.delivered_by_reference('#WIT1000') == {'001234'}
+    result['test_order'] = True
+    assert not adapter.delivered_by_reference('#WIT1000')
+    result.update(test_order=False,reference_id='#OTHER')
+    assert not adapter.delivered_by_reference('#WIT1000')

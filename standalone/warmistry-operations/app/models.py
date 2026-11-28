@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from sqlalchemy import Date, Numeric, String, Integer, Boolean, DateTime, ForeignKey, Text, UniqueConstraint, Index
+from sqlalchemy import JSON, Date, Numeric, String, Integer, Boolean, DateTime, ForeignKey, Text, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
@@ -48,6 +48,9 @@ class Order(Base):
     teeinblue_fulfillment: Mapped[TeeinblueFulfillment | None]=relationship(
         'TeeinblueFulfillment', cascade='all,delete-orphan', lazy='selectin')
 
+    airtable_shipment: Mapped[AirtableShipment | None] = relationship(
+        cascade='all,delete-orphan', lazy='selectin')
+
     @property
     def dispatch_reference(self):
         """Use the Shopify display name. Imports can fall back to a source record ID."""
@@ -57,6 +60,15 @@ class Order(Base):
                 or name in (source, source.removeprefix('gid://shopify/Order/'), source.removeprefix('airtable:order:'))):
             return ''
         return name
+
+
+class AirtableShipment(Base):
+    __tablename__ = 'airtable_shipments'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    status: Mapped[str] = mapped_column(String(50))
+    numbers: Mapped[list] = mapped_column(JSON, default=list)
+    printer_delivered: Mapped[list] = mapped_column(JSON, default=list)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OrderCheckResult(Base):

@@ -14,6 +14,7 @@ from .config import settings
 from .db import SessionLocal
 from .ingestion import record_order, safe_http_url, j, customization_uuid
 from .models import State, Activity
+from .shipment_evidence import tracking_ids
 
 log = logging.getLogger(__name__)
 TABLES = {
@@ -386,6 +387,8 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         except (TypeError,ValueError):date=datetime.now(timezone.utc).isoformat()
         normalized.append({'id':oid,'name':_str(f,om,'number') or source_id or row['id'],
             'createdAt':_str(f,om,'date'), 'source_created_at':_str(f,om,'created'), 'updatedAt':date,
+            'airtable_shipment':({'status':_str(f,om,'shipment'), 'numbers':tracking_ids(_str(f,om,'tracking'))}
+                                if 'shipment' in om else None),
             'phone':_str(f,om,'phone'), 'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
             'customer':{'id':cid,'displayName':name or 'Customer',
               'defaultEmailAddress':{'emailAddress':email},'defaultPhoneNumber':{'phoneNumber':phone}},
@@ -394,7 +397,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
             'currentTotalPriceSet':{'shopMoney':{'amount':_str(f,om,'amount') or '0',
                                                  'currencyCode':_str(f,om,'currency') or 'USD'}},
             'note':_str(f,om,'notes'),
-            'cancelledAt':date if _norm(_str(f,om,'cancelled')) in ('true','yes','cancelled') else None,
+            'cancelledAt':date if _norm(_str(f,om,'cancelled')) in ('1','true','yes','cancelled','canceled') else None,
             'lineItems':{'nodes':lines},'customAttributes':[]})
     return normalized,{'orphan_items':orphan,'orders_without_items':skipped}
 

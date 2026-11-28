@@ -7,7 +7,6 @@ from .ingestion import obj
 from .models import DirectSku, Order, OrderCheckResult
 
 STAGES = {'ready': 'Ready', 'sent': 'Sent', 'shipped': 'Shipped', 'delivered': 'Delivered', 'canceled': 'Canceled'}
-COLORS = {'ready':'amber', 'sent':'blue', 'shipped':'blue', 'delivered':'success', 'canceled':'muted'}
 SENT = {'submitted', 'accepted', 'production', 'sent', 'partially_sent', 'partial'}
 SHIPPED = {'fulfilled', 'shipped'}
 MOVING = {'transit', 'in_transit', 'out_for_delivery', 'available_for_pickup', 'delivered'}
@@ -22,10 +21,6 @@ class Status:
     @property
     def label(self):
         return STAGES.get(self.key, '')
-
-    @property
-    def color(self):
-        return COLORS.get(self.key, 'muted')
 
 
 def milestone(status, parcels):
@@ -47,8 +42,12 @@ def milestone(status, parcels):
 def fulfillment(order):
     evidence = order.teeinblue_fulfillment
     source = evidence.status if evidence else ''
-    if order.cancelled or source == 'cancelled':
-        return Status('canceled')
+    report = getattr(order, 'airtable_shipment', None)
+    shipment = report.status if report else ''
+    canceled_issue = ('Cancellation conflicts with Airtable shipment status'
+                      if shipment in MOVING else '')
+    if order.cancelled or source in ('cancelled', 'canceled'):
+        return Status('canceled', canceled_issue)
     lines = list(obj(evidence.lines_json, {}).values()) if evidence else []
     live_jobs = {}
     issue = ''
@@ -97,10 +96,20 @@ def fulfillment(order):
     steps.extend(step for provider, step in job_steps.items() if provider not in used)
 
     if steps and all(step == 'canceled' for step in steps):
-        return Status('canceled', issue)
+        return Status('canceled', canceled_issue or issue)
     active = [step for step in steps if step != 'canceled']
     if active and all(step == 'delivered' for step in active):
         return Status('delivered', issue)
+    if shipment == 'delivered':
+        from .shipment_evidence import uncovered_parcels
+        # Airtable may carry just one tracking number on a multi-printer order.
+        # A partial fulfillment or a known unsent printer job needs reconciliation.
+        if (order.fulfillment == 'FULFILLED' and not uncovered_parcels(order)
+                and all(step in ('shipped', 'delivered', 'canceled') for step in job_steps.values())):
+            return Status('delivered', issue)
+        issue = issue or 'Verify delivery for all items and tracking numbers'
+    if shipment in ('in_transit', 'out_for_delivery') and order.fulfillment == 'FULFILLED' and not live_jobs:
+        return Status('shipped', issue)
     shipped = sum(step in ('shipped', 'delivered') for step in active)
     if (active and shipped == len(active)) or (not live_jobs and source == 'fulfilled'):
         return Status('shipped', issue)
