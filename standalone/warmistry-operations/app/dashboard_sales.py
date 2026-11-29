@@ -1,4 +1,5 @@
 """Dashboard sales by the Warmistry shop's business date and storefront product."""
+from calendar import monthrange
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -9,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select, true
 
-from .models import Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
+from .models import CatalogProvider, CustomerOrderPayment, Item, Job, Order, OrderListSource, OrderSales, State, TeeinblueFulfillment
 from .operations_queue import queue_counts
 
 SHOP_TIME = ZoneInfo('America/Los_Angeles')
@@ -34,6 +35,30 @@ def shop_date(value):
 def product_id(value):
     match = re.fullmatch(r'(?:gid://shopify/Product/)?([1-9][0-9]*)', str(value or '').strip())
     return match[1] if match else ''
+
+
+def line_revenue(line, qty, currency):
+    total = line.get('line_total')
+    money = (line.get('discountedUnitPriceAfterAllDiscountsSet') or {}).get('shopMoney') or {}
+    unit = money.get('amount') if money.get('currencyCode') == currency else line.get('unit_price')
+    try:
+        if total not in (None, ''):
+            value = Decimal(str(total))
+        elif unit not in (None, ''):
+            value = Decimal(str(unit)) * qty
+        else:
+            # Shopify REST webhooks supply total line discount allocations on the
+            # original quantity. Do not estimate the share on a refunded line.
+            price = (line.get('price_set') or {}).get('shop_money') or {}
+            if price.get('currency_code', currency) != currency:
+                return None
+            discounts = sum(Decimal(str(a['amount'])) for a in line.get('discount_allocations', []))
+            if discounts and qty != line.get('quantity'):
+                return None
+            value = Decimal(str(price.get('amount', line.get('price')))) * qty - discounts
+    except (InvalidOperation, KeyError, TypeError):
+        return None
+    return str(value) if value.is_finite() and 0 <= value < 10**18 else None
 
 
 def record_sale(db, order, raw, items):
@@ -81,7 +106,7 @@ def record_sale(db, order, raw, items):
             if qty > 0:
                 pid = product_id(line.get('product_id') or (line.get('product') or {}).get('id'))
                 sold.append([pid, (line.get('title') or line.get('name') or '').strip(),
-                             str(line.get('sku') or ''), qty])
+                             str(line.get('sku') or ''), qty, line_revenue(line, qty, order.currency)])
     sale.sold_items = json.dumps(sold, ensure_ascii=False)
 
 
@@ -195,6 +220,55 @@ def order_period(key, today, start='', end=''):
     return OrderPeriod(key, first, until - timedelta(days=1) if until else None)
 
 
+def previous_period(window):
+    if window.first is None or window.first == date.min:
+        return None
+    end = window.first - timedelta(days=1)
+    if window.key in ('month', 'last_month'):
+        first = end.replace(day=1)
+        # A completed month compares to the whole prior month. Month to date
+        # compares to the corresponding dates, capped at the prior month end.
+        if window.last.day < monthrange(window.last.year, window.last.month)[1]:
+            end = first.replace(day=min(window.last.day, end.day))
+    else:
+        first = date.fromordinal(max(1, end.toordinal() - (window.last-window.first).days))
+    return OrderPeriod('previous', first, end)
+
+
+def change(current, previous):
+    if previous is None or current is None:
+        return None
+    if current == previous:
+        return {'direction':'flat', 'text':'0.0%'}
+    direction = 'up' if current > previous else 'down'
+    text = f'{abs(Decimal(current - previous) * 100 / previous):,.1f}%' if previous else 'From zero'
+    return {'direction':direction, 'text':text}
+
+
+def paid_revenue(db, window):
+    payment = CustomerOrderPayment
+    net = case(((payment.currency == Order.currency) & (payment.source_updated >= Order.source_updated), payment.net))
+    amount = func.coalesce(net, case((Order.payment == 'PAID', OrderSales.amount)))
+    rows = db.execute(select(Order.currency, func.count(), func.count(amount), func.sum(amount))
+        .select_from(Order).outerjoin(OrderSales, Order.id == OrderSales.order_id)
+        .outerjoin(payment, Order.id == payment.order_id)
+        .where(window.sales_filter(), Order.cancelled.is_(False), payment.test.is_not(True),
+               Order.payment.in_(('PAID','PARTIALLY_REFUNDED'))).group_by(Order.currency))
+    return {currency: total if priced == count else None for currency, count, priced, total in rows}
+
+
+def revenue_rows(current, previous=None):
+    currencies = sorted(set(current) | set(previous or {})) or ['USD']
+    rows = []
+    for currency in currencies:
+        value = current.get(currency, 0)
+        before = previous.get(currency, 0) if previous is not None else None
+        rows.append({'value':f'{value:,.2f} {currency}' if value is not None else 'Unavailable · ' + currency,
+                     'previous':f'{before:,.2f} {currency}' if before is not None else None,
+                     'change':change(value, before)})
+    return rows
+
+
 def order_totals(db, condition=None):
     query = (select(Order.currency, func.count(Order.id), func.count(OrderSales.amount),
                     func.sum(OrderSales.amount)).outerjoin(OrderSales, OrderSales.order_id == Order.id)
@@ -221,12 +295,14 @@ def top_products(db, window):
     by_title = defaultdict(set)
     for pid, (title, _) in catalog.items():
         by_title[title.strip().casefold()].add(pid)
-    query = select(OrderSales.sold_items).where(OrderSales.sold_items != '[]')
+    query = select(OrderSales.sold_items, Order.currency).join(Order, Order.id == OrderSales.order_id).where(OrderSales.sold_items != '[]')
     query = query.where(window.sales_filter())
     counts = Counter()
     titles = {}
-    for entries in db.scalars(query):
-        for pid, title, sku, qty in json.loads(entries):
+    amounts = defaultdict(Counter)
+    incomplete = defaultdict(set)
+    for entries, currency in db.execute(query):
+        for pid, title, sku, qty, *price in json.loads(entries):
             ids = by_title.get(title.casefold(), set())
             campaign = re.fullmatch(r'4nv_(\d+)_(\d+)', sku)
             if not pid and campaign:
@@ -235,8 +311,13 @@ def top_products(db, window):
                 pid = next(iter(ids))
             key = pid or ('campaign:' + campaign[1] if campaign else 'title:' + (title.casefold() or sku))
             counts[key] += qty
+            if price and price[0] is not None:
+                amounts[key][currency] += Decimal(price[0])
+            else:
+                incomplete[key].add(currency)
             titles[key] = catalog[key][0] if key in catalog else title or sku
     return [{'title': titles[k], 'units': counts[k], 'image': images.get(k, ''),
+             'revenue':revenue_rows(dict(amounts[k]) | dict.fromkeys(incomplete[k])),
              'url': 'https://warmistry.com/products/' + catalog[k][1] if k in catalog else ''}
             for k in sorted(counts, key=lambda k: (-counts[k], titles[k].casefold(), k))[:5]]
 
@@ -330,6 +411,19 @@ def active_provider_orders(db, window, states):
     return active - finished
 
 
+def queue_printers(db, order_ids):
+    names = dict(db.execute(select(CatalogProvider.key, CatalogProvider.name)).all())
+    labels = defaultdict(set)
+    from .source_routing import observed_providers
+    observed = {o.id:observed_providers(o) for o in db.scalars(select(Order).where(Order.id.in_(order_ids)))}
+    for oid, iid, assigned, hint in db.execute(select(Item.order_id, Item.id, Item.provider, Item.provider_hint)
+            .where(Item.order_id.in_(order_ids), Item.remaining > 0)):
+        key = (assigned or observed[oid].get(iid) or hint or '').strip().lower()
+        labels[oid].add(names.get(key) or ('Unassigned' if not key or key == 'unassigned' else
+                         'Check assignment' if key in ('unknown','conflict') else key.capitalize()))
+    return labels
+
+
 def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     today = today or datetime.now(SHOP_TIME).date()
     window = order_period(period, today, start, end)
@@ -347,21 +441,35 @@ def dashboard_sales(db, period='month', today=None, *, start='', end=''):
         if window.includes(day):
             filters[name] = OrderSales.sale_day == day
     totals = {name: order_totals(db, window.sales_filter() & condition) for name, condition in filters.items()}
+    prior = previous_period(window)
+    prior_count = order_totals(db, prior.sales_filter())['count'] if prior else None
+    comparison = {'period':prior, 'previous_orders':prior_count, 'orders':change(totals['total']['count'],prior_count),
+                  'revenue':revenue_rows(paid_revenue(db, window), paid_revenue(db, prior) if prior else None)}
+    daily = None
+    if window.includes(today):
+        day = OrderPeriod('today', today, today)
+        yesterday = previous_period(day)
+        before = totals.get('yesterday') or order_totals(db, yesterday.sales_filter())
+        daily = {'yesterday':before, 'orders':change(totals['today']['count'], before['count']),
+                 'revenue':revenue_rows(paid_revenue(db, day), paid_revenue(db, yesterday))}
     series, unit = order_volume(db, window)
     # Use the same period and readiness results as the cards and order filters.
     priority = db.execute(
-        select(Order.id, Order.name, OrderSales.sale_day)
+        select(Order.id, Order.name, OrderSales.sale_day, OrderSales.amount, Order.currency)
         .outerjoin(OrderSales, OrderSales.order_id == Order.id)
         .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
         .where(Order.id.in_(set(ready) | set(flagged) | manual))
         .order_by(case((Order.id.in_(flagged), 0), else_=1), OrderSales.sale_day.asc().nullslast(),
                   OrderListSource.placed_at.asc().nullslast(), Order.id)
-        .limit(6))
-    work_queue = [{'id': oid, 'name': name, 'day': day, 'issue': states[oid].issue, 'manual': oid in manual}
-                  for oid, name, day in priority]
+        .limit(6)).all()
+    printers = queue_printers(db, [r.id for r in priority])
+    work_queue = [{'id': oid, 'name': name, 'day': day, 'issue': states[oid].issue, 'manual': oid in manual,
+                   'printers':sorted(printers[oid]) or ['Unassigned'],
+                   'value':f'{amount:,.2f} {currency}' if amount is not None else '—'}
+                  for oid, name, day, amount, currency in priority]
     undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales)
                         .where(OrderSales.sale_day.is_(None))) if window.first is None else 0
-    return {'cards': totals, 'products': top_products(db, window), 'period': window.key,
+    return {'cards': totals, 'comparison':comparison, 'daily':daily, 'products': top_products(db, window), 'period': window.key,
             'window': window, 'days': series, 'chart_unit': unit, 'work_queue': work_queue,
             'queue': queue_counts(db, window.order_filter(Item.order_id)),
             'workload': {name.title(): workload[name] for name in ('printway', 'dreamship', 'merchize', 'printify') if name in ('printway','dreamship') or workload[name]},

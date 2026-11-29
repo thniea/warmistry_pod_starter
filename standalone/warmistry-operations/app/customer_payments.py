@@ -10,7 +10,18 @@ def capture_payment(db, order, raw, source, previous):
         # Timestamp is when the payment was observed, not when the card was charged.
         db.add(Activity(order_id=order.id, actor=source, event='payment_observed',
                         detail='The order source marked the order as paid.'))
-    if source != 'shopify' or not ('netPaymentSet' in raw or 'test' in raw):
+    money = (raw.get('netPaymentSet') or {}).get('shopMoney') or {}
+    if source == 'airtable':
+        if order.payment not in ('PAID', 'PARTIALLY_REFUNDED'):
+            return
+        try:
+            total, refunded = (Decimal(str(raw.get(key))) for key in ('sales_amount','sales_refunded'))
+            if not (total.is_finite() and refunded.is_finite() and 0 <= refunded <= total < 10**18):
+                return
+        except InvalidOperation:
+            return
+        money = {'amount': total - refunded, 'currencyCode': order.currency}
+    elif source != 'shopify' or not ('netPaymentSet' in raw or 'test' in raw):
         return
     record = db.get(CustomerOrderPayment, order.id)
     if record is None:
@@ -18,7 +29,6 @@ def capture_payment(db, order, raw, source, previous):
         db.add(record)
     if isinstance(raw.get('test'), bool):
         record.test = raw['test']
-    money = (raw.get('netPaymentSet') or {}).get('shopMoney') or {}
     try:
         net = Decimal(str(money.get('amount')))
     except InvalidOperation:

@@ -58,6 +58,8 @@ ALIASES = {
    'sku':['SKU','Product SKU','Variant SKU','Item SKU'],
    'variant':['Variant','Variant Title','Variant Name','Product Variant'],
    'quantity':['Quantity','Qty','Ordered Quantity'],
+   'line_total':['Line Total','Total','Item Total'],
+   'unit_price':['Unit Price','Price'],
    'remaining':['Unfulfilled Quantity','Remaining Quantity','Fulfillable Quantity'],
    'design':['Design URL','Design URLs','Design Link','Design Files','Print File','Print Files',
              'Print URL','Print Ready File','Artwork','Artwork URL','Artwork Link',
@@ -299,6 +301,7 @@ def _address(fields,mapping):
 def _paid(s):
     v=_norm(s)
     if v in ('paid','fullypaid','paymentreceived','success','completed'):return 'PAID'
+    if v=='partiallyrefunded':return 'PARTIALLY_REFUNDED'
     if v in ('partiallypaid','partial'):return 'PARTIALLY_PAID'
     if v in ('refunded','voided','cancelled'):return 'VOIDED'
     return 'PENDING'
@@ -356,6 +359,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         grouped[oid].append({'id':line_id,'title':_str(f,im,'title') or _str(f,im,'sku') or 'Unknown item',
             'product_id':_str(f,im,'shopify_product'),
             'sku':_str(f,im,'sku'),'variantTitle':_str(f,im,'variant'),
+            'line_total':_str(f,im,'line_total'), 'unit_price':_str(f,im,'unit_price'),
             'currentQuantity':quantity,'unfulfilledQuantity':remaining,'customAttributes':properties})
     if items and not any(grouped.values()):
         raise AirtableError('No order items matched to orders; check Airtable linked fields')
@@ -389,7 +393,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
             'createdAt':_str(f,om,'date'), 'source_created_at':_str(f,om,'created'), 'updatedAt':date,
             'airtable_shipment':({'status':_str(f,om,'shipment'), 'numbers':tracking_ids(_str(f,om,'tracking'))}
                                 if 'shipment' in om else None),
-            'phone':_str(f,om,'phone'), 'sales_amount':_str(f,om,'amount'), 'source_financial_status':_str(f,om,'payment'),
+            'phone':_str(f,om,'phone'), 'sales_amount':_str(f,om,'amount'), 'sales_refunded':_str(f,om,'refunded'), 'source_financial_status':_str(f,om,'payment'),
             'customer':{'id':cid,'displayName':name or 'Customer',
               'defaultEmailAddress':{'emailAddress':email},'defaultPhoneNumber':{'phoneNumber':phone}},
             'shippingAddress':address,'displayFinancialStatus':_paid(_str(f,om,'payment')),

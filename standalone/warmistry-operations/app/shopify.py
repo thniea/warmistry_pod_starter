@@ -21,7 +21,7 @@ currentTotalPriceSet { shopMoney { amount currencyCode } }
 customAttributes { key value }
 customer { id displayName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
 shippingAddress { name firstName lastName address1 address2 city province provinceCode zip country countryCodeV2 phone }
-lineItems(first:100,after:$lineAfter) { nodes { id title sku variantTitle currentQuantity unfulfilledQuantity customAttributes { key value } } pageInfo { hasNextPage endCursor } }'''
+lineItems(first:100,after:$lineAfter) { nodes { id title sku variantTitle currentQuantity unfulfilledQuantity discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount currencyCode } } customAttributes { key value } } pageInfo { hasNextPage endCursor } }'''
 
 class Shopify:
     def __init__(self,client=None):self.http=client or httpx.Client(timeout=25);self._token=None;self._expires=0
