@@ -1,6 +1,6 @@
 {% extends 'provider_layout.html' %}
 {% block workspace %}
-<header class="ph"><div><h1>Providers &amp; SKUs</h1><p>Manage your print partners and match store SKUs to their products.</p></div>
+<header class="ph"><div><h1>Providers &amp; SKUs</h1></div>
 <div class="p-actions">{% if can('api_admin') %}<a class="btn outline" href="/mappings/providers/new">Add provider</a>{% endif %}<a class="btn primary" href="/mappings/new">Add product mapping</a></div></header>
 <nav class="p-tabs" aria-label="Provider workspace">
 <a href="/mappings" {% if view not in ('mappings','tools') %}aria-current="page"{% endif %}>Providers <span>{{cards|length}}</span></a>
@@ -17,7 +17,7 @@
 {% elif view=='tools' %}
 <div class="p-advanced">{% include 'provider_tools.html' %}</div>
 {% else %}
-<div class="p-columns"><section class="p-panel"><div class="p-title"><div><h2>Provider directory</h2><p>Open a provider to browse its catalog or map a store product.</p></div></div>
+<div class="p-columns"><section class="p-panel"><div class="p-title"><div><h2>Provider directory</h2></div></div>
 {% for c in cards %}<article class="p-provider"><div class="p-identity"><span aria-hidden="true" class="p-mark mark-{{c.key if c.native else 'custom'}}">{{c.name[:1]}}</span><div><h3>{{c.name}}</h3><small>{{'Catalog &amp; order dispatch'|safe if c.native else 'Product catalog only'}}</small></div></div>
 <div class="p-meta"><span class="p-state {% if not c.configured %}pending{% endif %}">{{c.status}}</span><a class="p-muted" href="/mappings?view=mappings&amp;provider={{c.key}}">{{c.count}} approved SKU{{'s' if c.count!=1}}</a></div>
 <div class="p-row-actions"><a class="p-link" href="/mappings/gallery/{{c.key}}">Browse catalog</a>

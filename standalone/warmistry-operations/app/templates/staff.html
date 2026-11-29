@@ -1,8 +1,9 @@
 {% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
 {% block title %}Staff · Warmistry{% endblock %}
 {% block breadcrumb %}Staff{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/team.css?v=1">
+<link rel="stylesheet" href="/static/team.css?v=workspace-type-1">
 <div class="pageheading"><div><h1>Staff</h1></div>
   <a class="btn outline small" href="#permission-matrix">Role permissions</a>
 </div>
@@ -58,7 +59,7 @@
   </form></section>
 </div>
 <section class="panel team-permissions" id="permission-matrix">
-  <div class="panel-heading"><div><h2>Role permissions</h2><p>All roles can view orders and customers. Locked permissions define each role’s limits.</p></div></div>
+  <div class="panel-heading"><div class="ui-heading-with-help"><h2>Role permissions</h2>{{help_tip('permissions', 'About role permissions', 'All roles can view orders and customers. Locked permissions are fixed for that role.')}}</div></div>
   <form method="post" action="/staff/matrix"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{version}}">
     <div class="table-wrap"><table class="permission-table"><thead><tr><th scope="col">Permission</th>
       {% for label in roles.values() %}<th scope="col">{{label}}</th>{% endfor %}</tr></thead><tbody>
@@ -69,7 +70,7 @@
         </td>{% endfor %}
       </tr>{% endfor %}
     </tbody></table></div>
-    <div class="team-matrix-footer"><p>Changes apply to everyone with the selected role. Assign print approval and live dispatch to different roles to separate these duties.</p>
+    <div class="team-matrix-footer"><p>Changes apply to everyone with the selected role.</p>
       <button class="btn primary">Save permissions</button></div>
   </form>
 </section>

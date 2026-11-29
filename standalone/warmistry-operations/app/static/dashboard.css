@@ -100,10 +100,7 @@ body:has(.overview-page) .topbar { position: sticky; top: 0; z-index: 5; }
   .overview-grid .panel-heading { padding: 13px 14px; }
 }
 
-body:has(.overview-page) { font-family: Inter, "Segoe UI", Arial, sans-serif; }
-.overview-page :is(h1,h2,button,select,input) { font-family: inherit; }
 .overview-page :is(h1,h2) { text-transform: uppercase; }
-.overview-page .overview-header h1 { font-size: clamp(24px,2.2vw,36px); font-weight: 700; letter-spacing: -.025em; }
 .overview-grid .panel-heading h2 { font-size: 16px; letter-spacing: .035em; }
 .sales-kpis { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-bottom: 14px; }
 .sales-kpi { padding: 16px 22px; border: 1px solid var(--border); background: #fffdfa; border-radius: 10px; }

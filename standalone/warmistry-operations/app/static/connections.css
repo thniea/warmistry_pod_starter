@@ -1,14 +1,13 @@
 .connections {
-  --cx-text: #342b29;
-  --cx-muted: #665c57;
-  --cx-line: #e2d9d0;
-  --cx-wine: #592927;
-  font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cx-text: var(--ink);
+  --cx-muted: var(--muted);
+  --cx-line: var(--border);
+  --cx-wine: var(--plum);
+  line-height: 1.5;
   color: var(--cx-text);
 }
 .connections h1,.connections h2,.connections h3,.connections p {margin:0}
 .connections h1,.cx-heading {text-transform:uppercase;color:var(--cx-wine)}
-.connections h1 {font-family:inherit;font-size:clamp(1.6rem,2.4vw,2.25rem);font-weight:700;letter-spacing:-.035em;line-height:1.15}
 .cx-header,.cx-section-head,.cx-card-head,.cx-mode,.cx-identity,.cx-actions,.cx-save {display:flex;align-items:center;gap:12px}
 .cx-header,.cx-section-head,.cx-card-head {justify-content:space-between;align-items:flex-start}
 .cx-header {margin:5px 0 21px;flex-wrap:wrap}
@@ -27,7 +26,7 @@
 .cx-source-grid {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
 .cx-provider-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 .cx-stack {display:grid;gap:12px}
-.cx-card,.cx-other {border:1px solid var(--cx-line);background:#fff;border-radius:12px;overflow-wrap:anywhere}
+.cx-card,.cx-other {border:1px solid var(--cx-line);background:#fff;border-radius:var(--card-radius);overflow-wrap:anywhere}
 .cx-card {padding:20px 22px;min-width:0;box-shadow:0 2px 6px #432c1d05}
 .cx-card .cx-card-head {gap:10px;flex-wrap:wrap}
 .cx-card-head h3 {font-size:1.09rem;font-weight:690;color:var(--cx-text)}

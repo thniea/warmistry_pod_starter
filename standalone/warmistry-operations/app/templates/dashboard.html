@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
 {% block title %}Overview · Warmistry{% endblock %}
 {% block breadcrumb %}Overview <span class="overview-zone">Los Angeles time (PT)</span>{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/dashboard.css?v=sales-comparisons-1">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/dashboard.css?v=workspace-type-1">{% endblock %}
 {% block content %}
 {% macro orders_url(status='', stage='') -%}
   /orders{% set params = [] %}{% if sales.window.first %}{% set params = ['start=' ~ sales.window.first, 'end=' ~ sales.window.last] %}{% endif %}{% if status %}{% set params = params + ['status=' ~ status] %}{% endif %}{% if stage %}{% set params = params + ['stage=' ~ stage] %}{% endif %}{% if params %}?{{params|join('&')}}{% endif %}
@@ -37,7 +38,7 @@
       <p>{% if compare.period %}{{'{:,}'.format(compare.previous_orders)}} in prior period · {{compare.period.label}}{% else %}All recorded orders{% endif %}</p>
     </section>
     <section class="sales-kpi" aria-labelledby="revenue-kpi">
-      <h2 id="revenue-kpi" title="Paid order totals after refunds, including shipping and tax.">Revenue</h2>
+      <div class="ui-heading-with-help"><h2 id="revenue-kpi">Revenue</h2>{{help_tip('revenue', 'How revenue is calculated', 'Paid order totals after refunds, including shipping and tax.')}}</div>
       {% for row in compare.revenue %}
         <div class="kpi-figure"><strong>{{row.value}}</strong>{{trend(row.change)}}</div>
         <p>{% if compare.period %}{{row.previous or 'Amount unavailable'}} in prior period · {{compare.period.label}}{% else %}Paid order totals after refunds{% endif %}</p>
@@ -60,7 +61,7 @@
   <div class="overview-grid">
     <div class="overview-column">
     <section class="panel work-queue" aria-labelledby="queue-heading">
-      <div class="panel-heading"><div><h2 id="queue-heading">Work queue</h2><p>Flagged orders first. Orders within each group are listed oldest first.</p></div></div>
+      <div class="panel-heading"><div class="ui-heading-with-help"><h2 id="queue-heading">Work queue</h2>{{help_tip('queue', 'How the queue is ordered', 'Flagged orders come first. Within each group, the oldest order appears first.')}}</div></div>
       {% if sales.work_queue %}
       <div class="queue-scroll" role="region" aria-label="Work queue orders" tabindex="0"><table><thead><tr><th scope="col">Order</th><th scope="col">Next action</th><th scope="col">Expected printer</th><th scope="col" class="order-value">Order value</th><th scope="col">Placed</th></tr></thead>
         <tbody>{% for row in sales.work_queue %}
@@ -111,7 +112,7 @@
     </div>
     <div class="overview-column">
     <section class="panel" id="provider-workload" aria-labelledby="workload-heading">
-      <div class="panel-heading"><div><h2 id="workload-heading">Provider workload</h2><p>Orders currently at each printer</p></div></div>
+      <div class="panel-heading"><div class="ui-heading-with-help"><h2 id="workload-heading">Provider workload</h2>{{help_tip('workload', 'How provider workload is counted', 'Current orders at each printer. A split order counts once at each active provider.')}}</div></div>
       <ul class="provider-load">
         {% set load_max = [1, sales.workload.values()|max]|max %}
         {% for provider, count in sales.workload.items() %}
@@ -120,11 +121,10 @@
         </li>
         {% endfor %}
       </ul>
-      <p class="provider-note">Split orders count once at each active provider.</p>
     </section>
     <section class="panel bestsellers" id="ban-chay" aria-labelledby="seller-heading">
       <div class="panel-heading">
-        <div><h2 id="seller-heading">Top 5 best sellers</h2><p>Ranked by units sold · Revenue uses merchandise line totals</p></div>
+        <div class="ui-heading-with-help"><h2 id="seller-heading">Top 5 best sellers</h2>{{help_tip('seller', 'How best sellers are ranked', 'Ranked by units sold in paid orders. Revenue is the total for that product’s order lines.')}}</div>
       </div>
       {% if sales.products %}
       <table class="seller-table"><thead><tr><th scope="col">Product</th><th scope="col">Units</th><th scope="col">Revenue</th></tr></thead>

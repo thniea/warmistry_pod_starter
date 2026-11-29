@@ -1,8 +1,9 @@
 {% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
 {% block title %}{{member.name or member.email}} · Staff · Warmistry{% endblock %}
 {% block breadcrumb %}<a href="/staff">Staff</a> / Profile{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/team.css?v=1">
+<link rel="stylesheet" href="/static/team.css?v=workspace-type-1">
 <div class="pageheading crm-heading"><div class="withavatar"><span class="avatar light" aria-hidden="true">{{(member.name or member.email)[:1]|upper}}</span><div>
   <h1>{{member.name or member.email}}</h1><p>{{roles.get(role,'Unknown role')}} · {{member.email}}</p></div></div>
   <a class="btn outline small" href="/staff">Staff directory</a>
@@ -18,7 +19,7 @@
           <small>Order placed to first approval · Target ≤ 15 min · {{kpi.timed_orders}} timed {{'order' if kpi.timed_orders==1 else 'orders'}} this month</small></div>
         <div><dt>Reworked after approval</dt><dd>{{'%.1f%%'|format(kpi.rework_rate) if kpi.rework_rate is not none else 'Insufficient data'}}</dd>
           <small>{{kpi.reworked_orders}} of {{kpi.reviewed_orders}} tracked approvals this month</small></div>
-        <div><dt>Provider overrides</dt><dd>{{kpi.overrides}}</dd><small>Recorded changes from the recommended provider this month</small></div>
+        <div><dt>Provider overrides {{help_tip('overrides', 'About provider overrides', 'Counts recorded changes from the recommended provider this month.')}}</dt><dd>{{kpi.overrides}}</dd></div>
       </dl>
     </section>
     <section class="panel" id="activity">

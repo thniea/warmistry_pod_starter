@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
 {% block breadcrumb %}API connections{% endblock %}
 {% block title %}API connections · Warmistry{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/connections.css?v=1">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/connections.css?v=workspace-type-1">{% endblock %}
 {% macro badge(label, tone='neutral') -%}<span class="cx-badge {{tone}}">{{label}}</span>{%- endmacro %}
 {% macro action(path, label, busy, primary=false, disabled=false) %}
 <form method="post" action="{{path}}" class="cx-action" data-busy="{{busy}}">
@@ -18,7 +19,7 @@
 {% set active = states.order_source %}
 {% set live_label = 'Live production' if dispatch_policy.live_enabled else ('Test mode' if dispatch_policy.test_mode else 'Live dispatch blocked') %}
 <div class="connections">
-  <header class="cx-header"><div><h1>API connections</h1><p>Manage order imports, print providers and shipment updates.</p></div>
+  <header class="cx-header"><div><h1>API connections</h1></div>
     <div class="cx-mode"><span>Dispatch mode</span>{{badge(live_label,'live' if dispatch_policy.live_enabled else 'neutral')}}</div>
   </header>
   <nav class="cx-nav" aria-label="Connection sections">
@@ -35,7 +36,7 @@
           {{badge(('Configured' if configured else 'Setup needed') if selected or air else 'Off', ('ok' if configured else 'warn') if selected or air else 'neutral')}}
         </div>
         {% if selected or air %}
-          <p>{{'Import orders, line items and customer records from the Warmistry base.' if air else 'Import store orders and customers. Webhooks keep order changes in sync.'}}</p>
+          <p>{{'Orders, line items and customers' if air else 'Orders and customers · Webhook updates'}}</p>
           {% if air %}<dl class="cx-facts"><div><dt>Last successful import</dt><dd>{{airtable_last or 'No import recorded'}}</dd></div></dl>{% endif %}
           {% if not configured %}<p class="cx-hint">Add the required credentials in Render to enable {{name}} checks{% if selected %} and imports{% endif %}.</p>{% endif %}
           <div class="cx-actions">
@@ -74,7 +75,7 @@
       </article>
     </div>
   {% elif section=='providers' %}
-    <div class="cx-section-head"><div><h2 class="cx-heading">Print providers</h2><p>Configured means the credentials are in place. Use the check button to verify access.</p></div>
+    <div class="cx-section-head"><div class="ui-heading-with-help"><h2 class="cx-heading">Print providers</h2>{{help_tip('provider-status', 'What Configured means', 'Credentials are in place. Select Check connection on a provider to verify access.')}}</div>
       {% if can('mapping') %}<a class="btn outline" href="/mappings">Manage product mappings</a>{% endif %}</div>
     <div class="cx-provider-grid">
       {% for key,mark,name,caption,keys in [
@@ -92,7 +93,7 @@
       {% endfor %}
     </div>
   {% elif section=='tracking' %}
-    <div class="cx-section-head"><div><h2 class="cx-heading">Shipment tracking</h2><p>Results from the latest automatic provider checks. Times are shown in Los Angeles time.</p></div></div>
+    <div class="cx-section-head"><div><h2 class="cx-heading">Shipment tracking</h2><p>Latest provider checks · Los Angeles time</p></div></div>
     <div class="cx-provider-grid">
       {% for name,report,web in [('Scheduled sync',states.tracking_poll,false),('Web service sync',states.tracking_web,true)] %}
       <article class="cx-card"><div class="cx-card-head"><h3>{{name}}</h3>
