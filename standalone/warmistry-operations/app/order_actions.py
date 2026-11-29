@@ -19,7 +19,7 @@ from .ingestion import review_form_signature, signature
 from .models import Activity, DirectSku, Item, Order, State, TeeinblueFulfillment
 from .order_detail import ACCEPTED, contact
 from .providers import artwork_manifest, ProviderError
-from .printify_catalog import mapped_item
+from .printify_catalog import dispatch_setup, mapped_item
 from .source_routing import CATALOG, get_routes, observed_providers, source_for, variant_profile
 
 
@@ -40,7 +40,10 @@ def describe(db, order, permissions, actor_id, *, rules=None):
     approved = bool(active) and all(i.reviewed and i.review_signature == signature(i) for i in active)
     split = rules.separate_approver and not rules.test_mode
     mode = ''
-    manual_printify = not sent and any(i.provider == 'printify' for i in active)
+    printify_setup = dispatch_setup() if 'printify' in groups else ''
+    manual_printify = bool(printify_setup) and not sent
+    if manual_printify:
+        groups.remove('printify')
     if not sent and active and not manual_printify:
         if approved and dispatch and (not split or all(i.reviewed_by and i.reviewed_by != actor_id for i in active)):
             mode = 'send'
@@ -58,10 +61,10 @@ def describe(db, order, permissions, actor_id, *, rules=None):
         if item.provider == 'printify':
             evidence[-1].append(mapped_item(db, item, mapping))
     version = digest([order.id, order.dispatch_reference, order.customer_name, order.customer_email, evidence,
-                      order.cancelled, order.fulfillment, order.payment, rules.mode, rules.live_enabled, split,
+                      order.cancelled, order.fulfillment, order.payment, rules.mode, rules.live_enabled, split, printify_setup,
                       [order.teeinblue_fulfillment.status, order.teeinblue_fulfillment.blocks_dispatch] if order.teeinblue_fulfillment else None,
                       [(job.id, job.status, job.needs_attention) for job in order.jobs]])
-    return dict(active=active, groups=groups, sent=sent, mode=mode, manual_printify=manual_printify, rules=rules, check_version=version, version=digest([version, mode]),
+    return dict(active=active, groups=groups, sent=sent, mode=mode, manual_printify=manual_printify, printify_setup=printify_setup, rules=rules, check_version=version, version=digest([version, mode]),
                 checked=[], blocked=False, warning=False, proof='')
 
 
@@ -101,7 +104,7 @@ def inspect(db, order, state):
     if any(job.status not in ACCEPTED | {'ready'} or job.needs_attention for job in order.jobs):
         row('Warmistry dispatch', 'A previous dispatch requires reconciliation.', 'error', '#dispatch-records')
     for item in state['active']:
-        if item.provider == 'printify':
+        if state['manual_printify'] and item.provider == 'printify':
             mapping = db.get(DirectSku, item.sku)
             if mapped_item(db, item, mapping):
                 row('SKU mapping · ' + item.sku, f'Confirmed for Printify · variant {item.variant_id}.')
@@ -163,10 +166,11 @@ def inspect(db, order, state):
                     density = f'{dpi} DPI embedded' if dpi else f'{target} DPI at template size'
                     row(label, f'{width} × {height} px · {density}.')
         for name, error in reconcile_sources(order, state['groups'], http):
-            row(name + ' · duplicate check', error or 'No prior submission found.', 'error' if error else 'ok',
+            row(name + (' · order and stock check' if name == 'Printify' else ' · duplicate check'),
+                error or ('No prior submission found. Mapped variants are in stock.' if name == 'Printify' else 'No prior submission found.'), 'error' if error else 'ok',
                 {'Airtable': '/integrations' if not settings.airtable_base_id else 'https://airtable.com/' + settings.airtable_base_id,
                  'Shopify': address_fix, 'Teeinblue': 'https://portal.teeinblue.com/',
-                 'Merchize': 'https://seller.merchize.com/', 'Dreamship': 'https://app.dreamship.com/', 'Printway': 'https://printway.io/app/login'}.get(name, '#order-tracking') if error else '')
+                 'Printify': 'https://printify.com/app/orders', 'Merchize': 'https://seller.merchize.com/', 'Dreamship': 'https://app.dreamship.com/', 'Printway': 'https://printway.io/app/login'}.get(name, '#order-tracking') if error else '')
     approvals = {}
     for item in state['active']:
         mapping = db.get(DirectSku, item.sku) if item.sku else None
@@ -188,7 +192,7 @@ def inspect(db, order, state):
 
 
 
-def decide(order_id, actor_id, token, reviewed_version, proof, reason):
+def decide(order_id, actor_id, token, reviewed_version, proof, reason, *, printify_consent=False):
     """Repeat external reads before acquiring database write locks. Recheck the
     reviewed version under those locks and claim every shipment before sending."""
     from . import rbac
@@ -240,6 +244,8 @@ def decide(order_id, actor_id, token, reviewed_version, proof, reason):
         rbac.lock_access_changes(db)
         policy(db, lock=True)
         order, state = current(db, locked=True)
+        if 'printify' in state['groups'] and state['mode'] != 'approve' and not printify_consent:
+            raise WorkflowError('Confirm the live Printify order and its production settings.')
         for item in state['active']:
             if state['mode'] != 'send' and not (item.reviewed and item.review_signature == signature(item)):
                 route = source_for(get_routes(db), item.sku)
@@ -256,7 +262,7 @@ def decide(order_id, actor_id, token, reviewed_version, proof, reason):
                             detail=reason))
         if state['mode'] != 'approve':
             for p in state['groups']:
-                claims.append(claim_dispatch(db, order, p, actor_id, state['rules']))
+                claims.append(claim_dispatch(db, order, p, actor_id, state['rules'], printify_consent=printify_consent))
                 db.add(Activity(order_id=order_id, actor=str(actor_id), event='dispatch_requested',
                                 detail=f'{p.capitalize()} · {order.dispatch_reference}'))
     if not claims:

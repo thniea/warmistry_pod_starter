@@ -145,12 +145,11 @@ def test_readonly_preflight_contains_no_customer_data(auth):
 def test_no_live_dispatch_without_independent_flag():
     order=ready('dreamship')
     fake=replace(settings,provider_test_mode=False)
-    with patch('app.workflows.settings',fake),patch('app.direct_fulfillment.settings',fake),patch.dict('os.environ',{
-       'ENABLE_LIVE_DISPATCH':'false','PRINTIFY_MANUAL_APPROVAL_CONFIRMED':'true'}):
+    with patch('app.dispatch_policy.settings',fake), patch.dict('os.environ',{'ENABLE_LIVE_DISPATCH':'false'}):
         try:
-            release_order(order.id,'printify',actor_id=1)
+            release_order(order.id,'printify',actor_id=1,expected_mode='live')
         except WorkflowError as error:
-            assert 'Printify direct dispatch is disabled' in str(error)
+            assert 'Live supplier submission disabled' in str(error)
         else:
             raise AssertionError('Real supplier dispatch must be blocked')
     with SessionLocal() as db:

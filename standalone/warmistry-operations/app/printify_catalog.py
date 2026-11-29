@@ -13,6 +13,26 @@ from .source_routing import CATALOG, approval_fields, get_routes, observed_provi
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 
 
+def dispatch_setup():
+    """Inspect the configured PAT for UI readiness. Printify authorizes every request."""
+    import base64
+    import time
+    if not settings.printify_shop_id.isdigit() or not settings.printify_token:
+        return 'Configure the Printify shop ID and API token.'
+    try:
+        _, payload, _ = settings.printify_token.split('.')
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        scopes = claims['scopes']
+        if type(scopes) is not list or not all(isinstance(s, str) for s in scopes):
+            raise ValueError
+        if float(claims['exp']) <= time.time():
+            return 'The Printify API token has expired.'
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return 'Configure a Printify personal access token with orders.read and orders.write.'
+    missing = sorted({'orders.read', 'orders.write'} - set(scopes))
+    return 'Printify API token needs ' + ', '.join(missing) + '.' if missing else ''
+
+
 def read(path, *, params=None, client=None):
     if not settings.printify_token or not settings.printify_shop_id.isdigit():
         raise ProviderError('Configure the Printify shop ID and API token.')

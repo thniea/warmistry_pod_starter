@@ -18,7 +18,7 @@
 <div class="p-advanced">{% include 'provider_tools.html' %}</div>
 {% else %}
 <div class="p-columns"><section class="p-panel"><div class="p-title"><div><h2>Provider directory</h2><p>Open a provider to browse its catalog or map a store product.</p></div></div>
-{% for c in cards %}<article class="p-provider"><div class="p-identity"><span aria-hidden="true" class="p-mark mark-{{c.key if c.native else 'custom'}}">{{c.name[:1]}}</span><div><h3>{{c.name}}</h3><small>{{'Catalog &amp; order dispatch'|safe if c.native and c.key!='printify' else 'Product catalog only'}}</small></div></div>
+{% for c in cards %}<article class="p-provider"><div class="p-identity"><span aria-hidden="true" class="p-mark mark-{{c.key if c.native else 'custom'}}">{{c.name[:1]}}</span><div><h3>{{c.name}}</h3><small>{{'Catalog &amp; order dispatch'|safe if c.native else 'Product catalog only'}}</small></div></div>
 <div class="p-meta"><span class="p-state {% if not c.configured %}pending{% endif %}">{{c.status}}</span><a class="p-muted" href="/mappings?view=mappings&amp;provider={{c.key}}">{{c.count}} approved SKU{{'s' if c.count!=1}}</a></div>
 <div class="p-row-actions">{% if c.key in ('printway','dreamship') %}<a class="p-link" href="/mappings/catalog/{{c.key}}">Browse catalog</a>{% elif c.key=='printify' %}<a class="p-link" href="/mappings/printify/catalog">Browse catalog</a>{% elif c.key=='merchize' %}<a class="p-link" href="/mappings/merchize/catalog">Browse catalog</a>{% elif not c.native %}<a class="p-link" href="/mappings/providers/{{c.key}}">Browse catalog</a>{% endif %}
 <a class="btn outline small" href="/mappings/new?provider={{c.key}}">Map product</a></div></article>{% endfor %}</section>

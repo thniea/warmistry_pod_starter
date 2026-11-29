@@ -131,7 +131,7 @@ def test_current_provider_load_counts_split_orders_and_excludes_dispatched_histo
                 db.add(Job(order_id=order.id, provider='printway', status=job_state, external_ref=f'R{i}'))
         report = dashboard_sales(db, 'all')
         # The last Dreamship line has only a Teeinblue fulfillment flag.
-        assert report['workload'] == {'Printway': 1, 'Dreamship': 3}
+        assert report['workload'] == {'Printway': 1, 'Dreamship': 3, 'Printify': 1}
         assert report['cards']['sent']['count'] == 5
 
         test_order = Order(shopify_id='test-job', name='TEST')
@@ -162,7 +162,7 @@ def test_historical_teeinblue_rows_use_the_matching_item_and_completed_lines_lea
                                         lines_json=json.dumps({'l': line})))
             db.add(OrderSales(order_id=order.id, amount=12))
         report = dashboard_sales(db, 'all')
-        assert report['workload'] == {'Printway': 1, 'Dreamship': 0}
+        assert report['workload'] == {'Printway': 1, 'Dreamship': 0, 'Printify': 1}
         assert report['cards']['sent'] == {'count': 3, 'value': '36.00 USD', 'missing': 0}
 
 

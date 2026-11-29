@@ -14,8 +14,9 @@
   <input type="hidden" name="version" value="{{action.version}}">
   <input type="hidden" name="proof" value="{{action.proof}}">
   {% if action.warning %}<label>Reason for accepting the print warning<textarea name="reason" required maxlength="500" rows="2"></textarea></label>{% endif %}
-  <label class="checkrow"><input type="checkbox" name="confirm" value="yes" required {% if action.blocked %}disabled{% endif %}>
-    I checked the print files, product and {{'shipping address' if can('customer_contact') else 'address validation result'}} against the customer’s request.</label>
+  {% set live_printify = 'printify' in action.groups and not action.rules.test_mode and action.mode != 'approve' %}
+  <label class="checkrow"><input type="checkbox" name="confirm" value="{{'printify_live' if live_printify else 'yes'}}" required {% if action.blocked %}disabled{% endif %}>
+    I checked the print files, product and {{'shipping address' if can('customer_contact') else 'address validation result'}} against the customer’s request.{% if live_printify %} I authorize creating this order in Printify. Its shop approval settings may start production and charge the shop automatically.{% endif %}</label>
   <button class="btn primary" data-blocked="{{'yes' if action.blocked else 'no'}}" disabled>
     {% if action.mode=='approve' %}Approve print files{% elif action.mode=='send' %}{{'Send test order' if test_mode else 'Send to printer'}}{% else %}{{'Approve & send test order' if test_mode else 'Approve & send to printer'}}{% endif %}
   </button>
