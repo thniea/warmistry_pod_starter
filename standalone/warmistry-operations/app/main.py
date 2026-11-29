@@ -55,6 +55,19 @@ templates.env.filters['personalization_label'] = personalization_label
 templates.env.filters['system_error'] = system_error
 templates.env.filters['download_key'] = download_key
 templates.env.filters['variant_chips'] = variant_chips
+
+
+def connection_time(stamp):
+    if not isinstance(stamp,str) or not stamp:
+        return '—'
+    try:
+        return customer_workspace.when(datetime.fromisoformat(stamp.replace('Z','+00:00')))
+    except (ValueError, OverflowError):
+        return '—'
+
+
+templates.env.filters['connection_time'] = connection_time
+
 templates.env.globals['tib_status_labels'] = {
     'unknown': 'Unknown', 'pending': 'Pending', 'ready': 'Ready',
     'sent': 'Sent to provider', 'partial': 'Partially fulfilled',
@@ -1209,7 +1222,7 @@ def check_direct_order(order_id:int,provider:str,u:User=Depends(permit('review',
 
 
 @app.get('/integrations',response_class=HTMLResponse)
-def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=Depends(get_db)):
+def integrations(request:Request,section:str='sources',u:User=Depends(permit('api_admin')),db:Session=Depends(get_db)):
     from .ingestion import obj
     record=db.get(State,'teeinblue_last_sync')
     last=obj(record.value,{}) if record else {}
@@ -1230,7 +1243,37 @@ def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=
             'merchize':bool(settings.merchize_base and settings.merchize_token),
             'direct_live':request.state.dispatch_policy.live_enabled,
             'printify_setup':printify_catalog.dispatch_setup()}
-    return render(request,'integrations.html',{'states':states},u)
+    if section not in ('sources','providers','tracking','dispatch'):
+        section = 'sources'
+    if section == 'dispatch' and 'mode_admin' not in request.state.permissions:
+        raise HTTPException(403)
+    airtable_last = None
+    if section == 'sources':
+        mark = db.get(State,'airtable_last_success')
+        if mark:
+            try:
+                airtable_last = customer_workspace.when(datetime.fromtimestamp(float(mark.value),timezone.utc))
+            except (ValueError, OverflowError, TypeError, OSError):
+                pass
+    return render(request,'integrations.html',{'states':states,'section':section,'airtable_last':airtable_last},u)
+
+
+@app.post('/integrations/check-catalog/{provider}')
+def check_provider_catalog(provider:str, request:Request, csrf:str=Form(''), u:User=Depends(permit('api_admin'))):
+    from .provider_catalog_browser import browse, CatalogError
+    guard(request,csrf)
+    if provider not in ('dreamship','printway'):
+        raise HTTPException(404)
+    name = provider_workspace.NATIVE[provider]
+    try:
+        result = browse(provider,limit=1)
+        if any(row.get('id') or row.get('code') for row in result['items']):
+            message = f'{name} connection verified. The product catalog is readable.'
+        else:
+            message = f'{name} responded, but the catalog check returned no identifiable products.'
+    except CatalogError as exc:
+        message = f'{name} catalog check failed. {exc}'
+    return redirect('/integrations?section=providers',message)
 
 @app.post('/integrations/check-merchize')
 def check_merchize_connection(request:Request, csrf:str=Form(''), u:User=Depends(permit('api_admin'))):
@@ -1243,8 +1286,8 @@ def check_merchize_connection(request:Request, csrf:str=Form(''), u:User=Depends
             raise ProviderError('Merchize catalog response was incomplete.')
         api.check_unused('#WARMISTRY-CHECK-' + secrets.token_hex(6))
     except ProviderError as exc:
-        return redirect('/integrations', 'Merchize connection check failed: ' + str(exc))
-    return redirect('/integrations', 'Merchize catalog and external order lookup verified.')
+        return redirect('/integrations?section=providers', 'Merchize connection check failed: ' + str(exc))
+    return redirect('/integrations?section=providers', 'Merchize catalog and external order lookup verified.')
 
 
 @app.post('/integrations/check-shopify')

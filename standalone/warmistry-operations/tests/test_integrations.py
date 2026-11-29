@@ -80,3 +80,44 @@ def test_airtable_mode_disables_direct_shopify_access(auth,monkeypatch):
         response=client.post('/internal/sync',headers={'X-Scheduler-Key':'test-scheduler'})
         assert response.json()=={'orders':2,'errors':[],'shipments':{}}
         sync.assert_called_once()
+
+
+def test_connection_sections_and_tracking_in_progress(auth):
+    import json
+    from app.models import State
+    client, _ = auth
+    with SessionLocal.begin() as db:
+        db.add(State(key='supplier_tracking_web_poll',value=json.dumps({
+            'status':'polling','providers':['printify'],'worker_tick':'2026-11-29T01:20:00Z'})))
+    sources = client.get('/integrations')
+    assert sources.status_code == 200 and 'id="mode-live"' not in sources.text
+    providers = client.get('/integrations?section=providers').text
+    for action in ('check-catalog/printway','check-catalog/dreamship','check-printify','check-merchize'):
+        assert f'action="/integrations/{action}"' in providers
+    tracking = client.get('/integrations?section=tracking').text
+    assert 'In progress' in tracking and '28/11/2026 17:20 PST' in tracking
+    assert 'No run recorded' in tracking and 'Provider orders checked</dt>' not in tracking
+    assert 'id="mode-live"' in client.get('/integrations?section=dispatch').text
+
+
+def test_catalog_checks_are_read_only_and_preserve_context(auth):
+    from app.provider_catalog_browser import CatalogError
+    client, _ = auth
+    import re
+    from urllib.parse import unquote
+    csrf = re.search(r'name="csrf" value="([^"]+)"',client.get('/integrations').text)[1]
+    for name in ('printway','dreamship'):
+        with patch('app.provider_catalog_browser.browse',return_value={'items':[{'id':'1'}]}) as browse:
+            route = '/integrations/check-catalog/'+name
+            assert client.post(route,data={}).status_code == 403
+            assert not browse.called
+            response = client.post(route,data={'csrf':csrf},follow_redirects=False)
+            assert response.status_code==303 and response.headers['location'].startswith('/integrations?section=providers&')
+            assert 'verified' in unquote(response.headers['location'])
+            browse.assert_called_once_with(name,limit=1)
+        with patch('app.provider_catalog_browser.browse',side_effect=CatalogError('HTTP 403')):
+            response = client.post(route,data={'csrf':csrf})
+            assert response.status_code==200 and 'catalog check failed' in response.text
+    assert client.post('/integrations/check-catalog/other',data={'csrf':csrf}).status_code==404
+    with SessionLocal() as db:
+        assert db.scalar(select(Job)) is None and db.scalar(select(Order)) is None
