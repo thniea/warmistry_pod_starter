@@ -9,6 +9,7 @@ from .artwork_gallery import edit_lock
 from .customer_workspace import display_phone, when
 from .ingestion import customer_fields, j, obj, observed_fields, signature, shipping_phone
 from .models import Activity, User
+from .printify_catalog import mapped_item
 from .providers import artwork_manifest, ProviderError
 from .tracking import drawer_shipments
 
@@ -103,8 +104,7 @@ def page_context(db, order, inspections, galleries):
     for item in order.items:
         if item.provider == 'printify':
             rule = db.get(DirectSku, item.sku)
-            rows[item.id] = {'mapping_ok': bool(rule and rule.confirmed and rule.provider == 'printify'
-                    and rule.provider_variant_id == item.variant_id and item.blueprint_id and item.print_provider_id)}
+            rows[item.id] = {'mapping_ok': mapped_item(db, item, rule)}
     work = {i.id:item_work(i, checked, rows.get(i.id, {}).get('mapping_ok',False), galleries[i.id]) for i in order.items}
     base = select(Activity).where(Activity.order_id == order.id).order_by(Activity.created_at.desc(),Activity.id.desc())
     notes = db.scalars(base.where(Activity.event == 'order_note')).all()

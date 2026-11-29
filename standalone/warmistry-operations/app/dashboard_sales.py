@@ -333,12 +333,13 @@ def active_provider_orders(db, window, states):
 def dashboard_sales(db, period='month', today=None, *, start='', end=''):
     today = today or datetime.now(SHOP_TIME).date()
     window = order_period(period, today, start, end)
-    from .order_status import status_index
+    from .order_status import PRINTIFY_FULFILLMENT, status_index
     states = status_index(db, window.order_filter(Order.id))
     active = active_provider_orders(db, window, states)
     workload = Counter(provider for _, provider in active)
     ready = [oid for oid, status in states.items() if status.key == 'ready']
     flagged = [oid for oid, status in states.items() if status.issue]
+    manual = {oid for oid, status in states.items() if status.detail == PRINTIFY_FULFILLMENT}
     filters = {'total': true(), 'ready': Order.id.in_(ready),
                'sent': Order.id.in_([oid for oid, status in states.items() if status.key == 'sent']),
                'attention': Order.id.in_(flagged)}
@@ -352,11 +353,11 @@ def dashboard_sales(db, period='month', today=None, *, start='', end=''):
         select(Order.id, Order.name, OrderSales.sale_day)
         .outerjoin(OrderSales, OrderSales.order_id == Order.id)
         .outerjoin(OrderListSource, OrderListSource.order_id == Order.id)
-        .where(Order.id.in_(set(ready) | set(flagged)))
+        .where(Order.id.in_(set(ready) | set(flagged) | manual))
         .order_by(case((Order.id.in_(flagged), 0), else_=1), OrderSales.sale_day.asc().nullslast(),
                   OrderListSource.placed_at.asc().nullslast(), Order.id)
         .limit(6))
-    work_queue = [{'id': oid, 'name': name, 'day': day, 'issue': states[oid].issue}
+    work_queue = [{'id': oid, 'name': name, 'day': day, 'issue': states[oid].issue, 'manual': oid in manual}
                   for oid, name, day in priority]
     undated = db.scalar(select(func.count(Order.id)).outerjoin(OrderSales)
                         .where(OrderSales.sale_day.is_(None))) if window.first is None else 0

@@ -10,7 +10,7 @@
       if (!response.ok) throw new Error();
       const template = document.createElement('template');
       template.innerHTML = await response.text();
-      if (!template.content.querySelector('[data-order-decision]')) throw new Error();
+      if (!template.content.querySelector('[data-automatic-checks]')) throw new Error();
       const milestone = template.content.querySelector('[data-current-milestone]');
       if (milestone) {
         document.querySelector('[data-order-milestone]')?.replaceChildren(milestone.content);
@@ -18,6 +18,7 @@
       }
       panel.replaceChildren(template.content);
       const form = panel.querySelector('form');
+      if (!form) return;
       const button = form.querySelector('button');
       const update = () => {
         button.disabled = button.dataset.blocked === 'yes' || !form.elements.confirm.checked ||

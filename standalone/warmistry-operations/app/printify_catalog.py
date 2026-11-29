@@ -50,6 +50,21 @@ def check_connection():
     return 'Printify shop, catalog and order lookup verified.'
 
 
+def mapped_item(db, item, direct):
+    if not direct or not direct.confirmed or direct.provider != 'printify' or item.provider != 'printify':
+        return False
+    route = source_for(get_routes(db), item.sku)
+    rule = db.get(Mapping, item.sku)
+    return bool(route and rule and rule.provider == 'printify' and route['provider'] == 'printify'
+                and not route.get('changed') and item.provider_hint in ('', 'printify')
+                and observed_providers(item.order).get(item.id, 'printify') == 'printify'
+                and item.product_id == direct.teeinblue_product_base_id == route['base']
+                and item.catalog_id == item.blueprint_id == rule.blueprint_id == direct.fulfillment_catalog_id == route['catalog']
+                and item.variant_id == direct.provider_variant_id == rule.variant_id == route['fulfilled']
+                and item.print_provider_id.isdigit() and item.print_provider_id == rule.print_provider_id
+                and json.loads(direct.printarea_keys_json) == route['areas'])
+
+
 def dimensions(areas):
     return {artwork_area(a[1]): (int(a[3]), int(a[4])) for a in areas}
 

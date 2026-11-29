@@ -77,3 +77,50 @@ def test_shop_verified_without_orders_scope():
     with patch('app.printify_catalog.read',side_effect=[[{'id':1234}],{'data':[]},ProviderError('HTTP 403')]):
         msg=check_connection()
         assert 'product catalog verified' in msg and 'Order lookup unavailable' in msg
+
+
+def test_manual_order_shows_verified_mapping_and_real_blockers(auth, monkeypatch):
+    import re
+    from app import order_actions
+    from app.models import Order
+    from app.order_status import current_status
+
+    browser, _ = auth
+    monkeypatch.setattr(order_actions, 'measure', lambda *args: (900, 900, 300, 'file'))
+    monkeypatch.setattr(order_actions, 'reconcile_sources', lambda *args: [('Teeinblue', '')])
+    with SessionLocal.begin() as db:
+        store_directory(db, directory([BASE]))
+        raw = fixture_order()
+        line = raw['lineItems']['nodes'][0]
+        line['sku'] = SKU
+        order = record_order(db, raw)
+        order.items[0].designs_json = json.dumps([{'key':side, 'url':f'https://cdn.teeinblue.com/{side}.png'}
+                                                   for side in ('front', 'back')])
+        save_verified(db, SKU, source_for(get_routes(db), SKU), 'test', printer='39')
+        oid = order.id
+
+    def checklist():
+        page = browser.get(f'/orders/{oid}').text
+        assert 'Open Printify orders' in page and 'Review in Printify' in page
+        url = re.search(r'data-action-checks="([^"]+)"', page)[1]
+        response = browser.get(url)
+        assert response.status_code == 200 and 'data-order-decision' not in response.text
+        return response.text, url.split('version=')[1]
+
+    html, version = checklist()
+    assert 'Confirmed for Printify' in html and 'check-error' not in html
+    assert 'Manual fulfillment in Printify' in html and 'Needs attention' not in html
+    page = browser.get(f'/orders/{oid}').text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page)[1]
+    response = browser.post(f'/orders/{oid}/decision', data=dict(csrf=csrf, version=version, proof='x', confirm='yes'), follow_redirects=False)
+    assert response.status_code == 303 and 'Reload' in response.headers['location']
+    with SessionLocal.begin() as db:
+        assert db.scalar(select(Job)) is None and not db.get(Order, oid).items[0].reviewed
+        assert not current_status(db.get(Order, oid)).key
+    monkeypatch.setattr(order_actions, 'measure', lambda *args: (600, 300, 300, 'wrong'))
+    html, _ = checklist()
+    assert 'check-error' in html and 'This print area requires' in html and 'Needs attention' in html
+    with SessionLocal.begin() as db:
+        db.get(Mapping, SKU).print_provider_id = '99'
+    html, _ = checklist()
+    assert 'Verify the Printify product and variant.' in html and 'SKU mapping requires attention' in html
