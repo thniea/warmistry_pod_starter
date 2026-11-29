@@ -15,7 +15,7 @@ from .order_status import current_status, status_index, STAGES
 from .source_routing import get_routes, source_for
 
 TABS = {'': 'All', **STAGES, 'attention': 'Needs attention'}
-PROVIDERS = {'printway': 'Printway', 'dreamship': 'Dreamship', 'merchize': 'Merchize', 'printify': 'Printify (legacy)',
+PROVIDERS = {'printway': 'Printway', 'dreamship': 'Dreamship', 'merchize': 'Merchize', 'printify': 'Printify',
              'unknown': 'Unknown provider'}
 def wait_badge(stamp, now):
     if not stamp:

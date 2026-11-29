@@ -206,6 +206,11 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
         source_allows = not route or (not route.get('changed') and mapped and item.provider_hint == mapped.provider)
         if mapped and mapped.provider not in PROVIDERS and item.provider_hint:
             source_allows = source_allows and item.provider_hint.strip().lower() == mapped.provider
+        if mapped and mapped.provider == 'printify':
+            # This shop routes only variants verified against its own product and catalog.
+            source_allows = bool(route and not route.get('changed') and item.provider == 'printify'
+                                 and item.variant_id == mapped.variant_id and item.blueprint_id == mapped.blueprint_id
+                                 and item.print_provider_id == mapped.print_provider_id)
         if mapped and source_allows and not protected and not item.reviewed and (not item.provider or item.provider==mapped.provider):
             for field in ('provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location'):
                 if not getattr(item,field) or field=='provider':setattr(item,field,getattr(mapped,field))

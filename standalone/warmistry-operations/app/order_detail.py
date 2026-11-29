@@ -99,6 +99,12 @@ def contact(order):
 def page_context(db, order, inspections, galleries):
     rows = {x['item_id']:x for report in inspections.values() for x in report['items']}
     checked = checked_keys(db, order.id)
+    from .models import DirectSku
+    for item in order.items:
+        if item.provider == 'printify':
+            rule = db.get(DirectSku, item.sku)
+            rows[item.id] = {'mapping_ok': bool(rule and rule.confirmed and rule.provider == 'printify'
+                    and rule.provider_variant_id == item.variant_id and item.blueprint_id and item.print_provider_id)}
     work = {i.id:item_work(i, checked, rows.get(i.id, {}).get('mapping_ok',False), galleries[i.id]) for i in order.items}
     base = select(Activity).where(Activity.order_id == order.id).order_by(Activity.created_at.desc(),Activity.id.desc())
     notes = db.scalars(base.where(Activity.event == 'order_note')).all()

@@ -18,12 +18,13 @@ from .models import Activity, CatalogProvider, DirectSku, Item, Mapping, User, u
 from .source_routing import get_routes, observed_providers, source_for
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 
-NATIVE = {'printway': 'Printway', 'dreamship': 'Dreamship', 'merchize': 'Merchize'}
+NATIVE = {'printway': 'Printway', 'dreamship': 'Dreamship', 'merchize': 'Merchize', 'printify':'Printify'}
 
 
 def directory_cards(db, direct):
     configured = {'printway': settings.printway_token, 'dreamship': settings.dreamship_token,
-                  'merchize': settings.merchize_base and settings.merchize_token}
+                  'merchize': settings.merchize_base and settings.merchize_token,
+                  'printify':settings.printify_token and settings.printify_shop_id}
     counts = Counter(d.provider for d in direct if d.confirmed)
     cards = [dict(key=k, name=name, native=True, status='API configured' if configured[k] else 'Setup required',
                   configured=bool(configured[k]), count=counts[k]) for k, name in NATIVE.items()]
@@ -216,6 +217,8 @@ def install(app, permit, guard, render, redirect, get_db):
 
     @app.get('/mappings/new')
     def new_mapping(request: Request, provider: str = '', variant: str = '', code: str = '', fulfilled: str = '', u: User = Depends(operator), db: Session = Depends(get_db)):
+        if provider == 'printify':
+            return redirect('/mappings/printify/catalog')
         if provider in ('dreamship', 'printway'):
             return redirect('/mappings/assistant?provider=' + provider)
         if provider == 'merchize':
