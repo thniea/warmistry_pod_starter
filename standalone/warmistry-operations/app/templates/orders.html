@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
 {% block breadcrumb %}Orders{% endblock %}{% block title %}Orders · Warmistry{% endblock %}
 {% block content %}
 <div class="pageheading"><div><h1>Order management</h1>
@@ -23,7 +24,7 @@
   </div>
   <div class="orders-scroll" tabindex="0" role="region" aria-label="Order table">
     <table class="orders-table"><thead><tr>
-      <th scope="col">Order</th><th scope="col" title="Green under 15 minutes · Yellow from 15 to 30 minutes · Red over 30 minutes">Wait time</th>
+      <th scope="col">Order</th><th scope="col" aria-label="Wait time">Wait time {{help_tip('wait', 'Wait time thresholds', 'Green under 15 minutes, yellow from 15 to 30 minutes, red over 30 minutes.')}}</th>
       <th scope="col">Customer</th><th scope="col">Preview</th><th scope="col">Product</th>
       <th scope="col" class="line-qty" title="Units ordered per line item">Qty</th><th scope="col">Size</th><th scope="col">Shape</th>
       <th scope="col">Provider</th><th scope="col">Status</th><th scope="col" class="amount">Total</th>

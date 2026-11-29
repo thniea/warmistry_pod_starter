@@ -8,6 +8,7 @@
 .team-filters > a, .team-filters > button { align-self: end; min-height: 36px; line-height: 1.35 }
 .team-filters > a { display: inline-flex; align-items: center }
 .team-table { min-width: 700px }
+.team-table th { position: relative; }
 .team-table td, .team-table th { padding: 12px 10px; vertical-align: top }
 .team-table tbody tr { cursor: pointer }
 .team-table tbody tr:hover, .team-table tbody tr:focus-within { background: #faf7f7 }

@@ -1,5 +1,5 @@
 {% extends 'provider_layout.html' %}{% block crumb %} / Merchize catalog{% endblock %}
-{% block workspace %}<header class="ph"><div><h1>Merchize catalog</h1><p>Choose a supplier variant to map to your store product.</p></div></header>
+{% block workspace %}<header class="ph"><div><h1>Merchize catalog</h1></div></header>
 <section class="p-panel"><form class="p-filters" method="get"><label>Search catalog<input name="q" type="search" value="{{q}}" placeholder="Product name or Merchize code"></label><button class="btn outline">Search</button></form>
 {% if error %}<p class="warning" role="alert">{{error}}</p>{% else %}
 {% for p in products %}<details class="p-product"><summary>{{p.name or p.title or p.sku}} · {{p.sku}}</summary>

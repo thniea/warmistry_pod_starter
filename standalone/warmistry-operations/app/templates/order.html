@@ -45,7 +45,7 @@
     <div class="product-facts"><h3>{{item.title}}</h3>
       <div class="variant-chips">{% for label in state.chips %}<span>{{label}}</span>{% endfor %}<span>Qty {{item.quantity}}</span></div>
       {% if item.sku %}<div class="sku-row"><span class="field-label">SKU</span><code data-field-value>{{item.sku}}</code>{{copy_button('SKU')}}</div>{% endif %}
-      <p class="work-muted">Remaining quantity · {{item.remaining}}</p>
+      {% if item.remaining != item.quantity %}<p class="work-muted">Remaining quantity · {{item.remaining}}</p>{% endif %}
       <div class="factory-info"><span>Assigned provider</span> <b class="factory-tag">{{item.provider|upper if item.provider else 'Unassigned'}}</b>
         <small>Original provider in Teeinblue · {{source|capitalize if source and source!='conflict' else 'Needs reconciliation' if source else 'Unknown'}}{% if route.base %} · Product Base {{route.base}}{% endif %}</small>
         {% if route.changed or (source and item.provider and source!=item.provider) %}<small>Reconcile the provider assignment</small>{% endif %}

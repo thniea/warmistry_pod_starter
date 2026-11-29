@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
 {% block breadcrumb %}<a href="/customers">Customers</a> / Profile{% endblock %}
 {% block title %}{{customer.name|customer_display_name|contact_text or 'Customer profile'}} · Warmistry{% endblock %}
 {% block content %}
@@ -6,10 +7,14 @@
 {% if flags %}<div class="crm-flags">{% for flag in flags %}<span class="pill amber">{{flag}}</span>{% endfor %}</div>{% endif %}
 <div class="crm-stats">
 {% for label,value in [('Total orders',count),('Total spend',spent),('Average order value',average),('Custom orders',custom),('Canceled orders',cancelled),('Orders with complaints',complaint_orders)] %}
-<div><span>{{label}}</span><strong>{{value}}</strong></div>{% endfor %}
+<div><span>{{label}}
+  {% if label=='Total spend' %}{{help_tip('spend', 'How total spend is calculated', 'Amount collected after refunds. If missing, the paid order total is used when sales data is valid. Test orders are excluded.')}}
+  {% elif label=='Average order value' %}{{help_tip('average', 'How average order value is calculated', 'Calculated separately for each currency using orders with a recorded amount. Test orders are excluded.')}}
+  {% elif label=='Custom orders' %}{{help_tip('custom-count', 'What counts as a custom order', 'Counts each order once if it has a Teeinblue personalization ID or a rendered design file.')}}
+  {% elif label=='Orders with complaints' %}{{help_tip('complaints', 'Which complaints are counted', 'Includes orders with open or resolved complaints.')}}{% endif %}
+</span><strong>{{value}}</strong></div>{% endfor %}
 </div>
-<details class="crm-method"><summary>How these metrics are calculated</summary><p>Spend uses the amount collected after refunds. If that amount is unavailable, it uses the order total for fully paid orders with valid sales data. Averages are calculated separately for each currency using orders with a recorded amount. Identified test orders are excluded from spend.</p>
-<p>An order counts as custom once if it has a Teeinblue personalization ID or a rendered design file. Complaint counts include orders with resolved complaints.</p></details>
+
 {% if unknown %}<p class="notice">{{unknown}} orders have insufficient payment data and are excluded from spend and average order value.</p>{% endif %}
 <nav class="crm-sections" aria-label="Customer profile sections"><a href="#customer-contact">Contact</a><a href="#customer-orders">Orders</a><a href="#customer-artwork">Designs</a><a href="#customer-notes">Notes</a><a href="#customer-timeline">Activity</a></nav>
 <div class="crm-layout">

@@ -1,0 +1,3 @@
+{% macro help_tip(key, label, message) -%}
+<span class="ui-help"><button type="button" class="ui-help-button" popovertarget="help-{{key}}" aria-label="{{label}}" aria-describedby="help-{{key}}"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 9v5M10 6v.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button><span class="ui-tip" id="help-{{key}}" role="tooltip" popover="auto">{{message}}</span></span>
+{%- endmacro %}

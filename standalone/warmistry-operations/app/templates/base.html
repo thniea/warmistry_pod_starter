@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>{% block title %}Warmistry Operations{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css?v=shipment-status-2">
-  <link rel="stylesheet" href="/static/workspace.css?v=1">
+  <link rel="stylesheet" href="/static/style.css?v=workspace-type-1">
+  <link rel="stylesheet" href="/static/workspace.css?v=workspace-type-1">
   {% block page_styles %}{% endblock %}
 </head>
 <body>
+{% from 'help_tip.html' import help_tip %}
 {% if user %}
 {% set navigation = [
   ('/', 'Overview', 'reports', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'),
@@ -52,12 +53,13 @@
     <header class="topbar"><div>{% block breadcrumb %}Operations{% endblock %}</div></header>
     <main class="workspace" id="main-content">
       {% if notice %}<div class="notice" role="status">{{notice|contact_text}}</div>{% endif %}
-      {% if test_mode %}<div class="test-banner"><strong>SAFE MODE</strong> · Printway live dispatch is locked. Dreamship uses test orders. Order imports are read-only and never trigger dispatch.</div>{% endif %}
+      {% if test_mode %}<div class="test-banner"><strong>TEST MODE</strong> · Live dispatch is blocked. {{help_tip('test-mode', 'About test mode', 'Dreamship uses test orders. Importing orders does not send them to a printer.')}}</div>{% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>
 </div>
 {% else %}{% block anonymous %}{% endblock %}{% endif %}
 <script src="/static/app.js?v=workspace-nav-1" defer></script>
+<script src="/static/help.js?v=1" defer></script>
 </body>
 </html>

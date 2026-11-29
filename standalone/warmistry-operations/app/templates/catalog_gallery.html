@@ -1,7 +1,7 @@
 {% extends 'provider_layout.html' %}{% block crumb %} / {{name}} catalog{% endblock %}
 {% block page_styles %}{{super()}}<link rel="stylesheet" href="/static/catalog-gallery.css?v=1">{% endblock %}
 {% block workspace %}
-<header class="ph"><div><h1>{{name}} catalog</h1><p>Find the supplier product, then match its variant and printed sides to a store SKU.</p></div>
+<header class="ph"><div><h1>{{name}} catalog</h1></div>
 {% if provider in ('printway','dreamship') %}<a class="btn outline" href="/mappings/assistant?provider={{provider}}">Look up a Product Base</a>{% elif provider=='merchize' %}<a class="btn outline" href="/mappings/new?provider=merchize&amp;variant=manual">Map by Product Base</a>{% elif provider!='printify' %}<a class="btn outline" href="/mappings/providers/{{provider}}">Manage imported catalog</a>{% endif %}</header>
 {% if suggestions or sku %}<form class="catalog-collections" method="get"><label>Store product from an open order<select name="sku"><option value="">Browse all supplier products</option>
 {% for id,title,options in suggestions %}<option value="{{id}}" {% if id==sku %}selected{% endif %}>{{title}} · {{options|join(' / ')}} · {{id}}</option>{% endfor %}</select></label><button class="btn outline">Find matching product</button></form>{% endif %}

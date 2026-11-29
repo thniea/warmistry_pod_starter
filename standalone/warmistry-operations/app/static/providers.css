@@ -1,4 +1,4 @@
-.provider-space {--line:#e7ded5;--muted:#6c5f58;--wine:#592927;min-width:0}
+.provider-space {--line:var(--border);--wine:var(--plum);min-width:0}
 .ph,.p-title,.p-actions,.p-provider,.p-choice,.p-identity,.p-row-actions,.p-pager {display:flex;align-items:center;gap:14px}
 .ph,.p-title,.p-pager {justify-content:space-between}
 .ph {margin:5px 0 24px;align-items:flex-start;flex-wrap:wrap}
@@ -9,10 +9,10 @@
 .p-tabs a {white-space:nowrap;color:var(--muted);padding:11px 2px;text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
 .p-tabs a[aria-current] {color:var(--wine);border-color:var(--wine)}.p-tabs span {font-size:11px;background:#eee7df;border-radius:12px;padding:2px 7px;margin-left:3px}
 .p-columns {display:grid;grid-template-columns:minmax(0,2.5fr) minmax(220px,1fr);gap:18px;align-items:start}
-.p-panel {background:white;border:1px solid var(--line);border-radius:12px;min-width:0;overflow:hidden}
+.p-panel {background:white;border:1px solid var(--line);border-radius:var(--card-radius);min-width:0;overflow:hidden}
 .p-title,.p-provider,.p-filters,.p-pager {padding:19px 22px}.p-title p {margin-top:4px}.p-title,.p-filters {border-bottom:1px solid var(--line)}
 .p-provider {display:grid;grid-template-columns:minmax(160px,1fr) minmax(120px,.7fr) auto;gap:12px}.p-provider+.p-provider,.p-choice+.p-choice {border-top:1px solid var(--line)}
-.p-mark {width:40px;height:40px;flex:none;display:grid;place-items:center;background:#ece5d7;color:#65512c;border-radius:10px;font:bold 21px Georgia,serif}
+.p-mark {width:40px;height:40px;flex:none;display:grid;place-items:center;background:#ece5d7;color:#65512c;border-radius:10px;font:700 1.15rem/1 var(--font-ui)}
 .mark-printway {background:#f2e3de;color:#743e33}.mark-dreamship {background:#e8e5f0;color:#514169}.mark-merchize {background:#e0ece8;color:#345a50}
 .p-identity {gap:10px;min-width:0}.p-identity h3,.p-choice b {overflow-wrap:anywhere}.provider-space small,.p-muted {color:var(--muted);font-size:12px;display:block}
 .p-state {display:inline-block;color:#32604b;font-size:12px;font-weight:650}.p-state:before {content:'';display:inline-block;height:7px;width:7px;background:#57856a;border-radius:50%;margin-right:6px}.p-state.pending {color:#8a5a10}.pending:before {background:#b48028}
