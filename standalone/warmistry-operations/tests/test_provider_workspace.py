@@ -98,7 +98,8 @@ def test_custom_fields_and_atomic_invalid_feed():
 
 def test_browse_merchize_then_map_selected_supplier_variant(auth):
     browser, _ = auth
-    with patch('app.merchize.Merchize.read', return_value={'products':[{'sku':'STPPVN', 'name':'Plush',
+    with patch('app.catalog_gallery.merchize_storefront', return_value={}), \
+         patch('app.merchize.Merchize.read', return_value={'products':[{'sku':'STPPVN', 'name':'Plush',
               'variants':[{'_id':'vendor-id', 'sku':'STPPVN12'}]}]}) as read:
         page = browser.get('/mappings/merchize/catalog?q=STPPVN')
         assert page.status_code==200 and 'Map variant' in page.text and 'STPPVN12' in page.text

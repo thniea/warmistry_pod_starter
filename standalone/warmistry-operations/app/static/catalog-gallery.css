@@ -1,0 +1,26 @@
+.catalog-browser { --line:#e4dbd1; --muted:#625650; --ink:#332b28; }
+.catalog-controls,.catalog-collections {display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
+.catalog-controls {background:white;border:1px solid var(--line);border-radius:12px;padding:16px 20px}
+.catalog-controls label,.catalog-collections label {margin:0;min-width:12rem;flex:1}
+.catalog-controls label:first-child {flex:2}
+.catalog-collections {max-width:44rem;margin:0 0 18px}
+.catalog-controls input,.catalog-controls select,.catalog-collections select {font-size:15px}
+.catalog-status,.catalog-code {color:var(--muted);font-size:14px}.catalog-status {margin:14px 0;min-height:1rem}
+.catalog-grid>[data-catalog-page] {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));align-items:start;gap:16px}
+.catalog-card {background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+.catalog-photo {display:grid;place-items:center;background:#f3efea;aspect-ratio:1.7;overflow:hidden}
+.catalog-photo img {display:block;width:100%;height:100%;object-fit:contain}.photo-empty {font-size:13px;color:#70635a}
+.catalog-description {padding:16px}.catalog-description h2 {font-size:17px;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
+.catalog-category {color:#6b5541;font-size:12px;font-weight:650;margin:0 0 7px}.catalog-code {margin:7px 0 15px;overflow-wrap:anywhere}
+.catalog-choices {border-top:1px solid var(--line);padding-top:12px}.catalog-choices summary {color:#592927;font-size:14px}
+.catalog-variant {padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.catalog-choices[open]>summary {margin-bottom:10px}.catalog-variant .p-link {display:inline-block;margin-top:5px}
+.catalog-variant small,.catalog-no-variants {color:var(--muted);font-size:13px}
+.catalog-nav {display:flex;gap:20px;align-items:center;margin:18px 0}
+.candidate-photo {display:block;width:130px;height:100px;object-fit:contain}
+.catalog-browser [hidden] {display:none!important}
+.catalog-grid .warning {grid-column:1/-1}
+@media (max-width:640px){.catalog-controls {padding:12px}.catalog-controls label,.catalog-collections label{flex:1 1 100%}.catalog-photo{aspect-ratio:2}}
+
+
+.candidate-variant {border-top:1px solid #e4dbd1;padding:10px 0}.candidate-variant summary {cursor:pointer;font-weight:600;color:#592927}

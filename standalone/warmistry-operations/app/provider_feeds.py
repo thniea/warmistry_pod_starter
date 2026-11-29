@@ -14,10 +14,11 @@ import urllib3
 from cryptography.fernet import Fernet, InvalidToken
 
 from .config import settings
+from .catalog_display import presentation
 
 LIMIT = 2_000_000
 COLUMNS = ('product_id', 'product_name', 'variant_id', 'sku', 'print_areas')
-SAMPLE = 'product_id,product_name,variant_id,sku,print_areas\r\nMUG,White mug 11oz,MUG-W11,WHITE-11,front\r\n'
+SAMPLE = 'product_id,product_name,variant_id,sku,print_areas,category,image_url\r\nMUG,White mug 11oz,MUG-W11,WHITE-11,front,Drinkware,\r\n'
 
 
 def feed_schema(list_path='', aliases=None):
@@ -57,6 +58,9 @@ def parse_catalog(raw, schema=None):
             rows = csv.DictReader(io.StringIO(text, newline=''), strict=True)
         result = {}
         for i, row in enumerate(rows, 1):
+            if not isinstance(row, dict):
+                raise ValueError(f'Expected a variant object on row {i}.')
+            visual = presentation(row, '')
             row = {key:field_at(row, path) for key, path in schema['fields'].items()}
             if i > 10000:
                 raise ValueError('The catalog exceeds 10,000 variants.')
@@ -74,6 +78,10 @@ def parse_catalog(raw, schema=None):
                     or len(set(areas)) != len(areas)):
                 raise ValueError(f'Check print_areas on variant {i}.')
             record['print_areas'] = areas
+            if visual['categories']:
+                record['categories'] = visual['categories']
+            if visual['image']:
+                record['image_url'] = visual['image']
             key = (record['product_id'], record['variant_id'])
             if key in result:
                 raise ValueError(f'Duplicate product and variant on row {i}.')

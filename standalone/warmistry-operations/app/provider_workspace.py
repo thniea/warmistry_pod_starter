@@ -45,7 +45,8 @@ def provider_key(name):
 
 
 def variant_key(row):
-    return hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    identity = {k:row[k] for k in feeds.COLUMNS}
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def replace_catalog(db, provider, rows):
@@ -198,37 +199,20 @@ def install(app, permit, guard, render, redirect, get_db):
 
     @app.get('/mappings/merchize/catalog')
     def merchize_catalog(request: Request, q: str = '', page: int = 1, u: User = Depends(operator)):
-        from .merchize import Merchize
-        from .providers import ProviderError
-        page = max(1, min(page, 1000))
-        params = {'page':page, 'limit':12}
-        if q.strip():
-            params['search'] = q.strip()[:120]
-        products, error = [], ''
-        try:
-            data = Merchize().read('GET', '/product/catalog', params=params)
-            if not isinstance(data, dict) or not isinstance(data.get('products'), list):
-                raise ProviderError('Merchize did not return a catalog page.')
-            products = [item for item in data['products'] if isinstance(item, dict) and item.get('sku')]
-        except ProviderError as exc:
-            error = str(exc)
-        return render(request, 'provider_merchize_catalog.html', {'products':products, 'q':q,
-                      'page':page, 'error':error}, u)
+        return redirect('/mappings/gallery/merchize?' + urlencode({'page':page, 'q':q}))
 
     @app.get('/mappings/new')
-    def new_mapping(request: Request, provider: str = '', variant: str = '', code: str = '', fulfilled: str = '', u: User = Depends(operator), db: Session = Depends(get_db)):
-        if provider == 'printify':
-            return redirect('/mappings/printify/catalog')
-        if provider in ('dreamship', 'printway'):
-            return redirect('/mappings/assistant?provider=' + provider)
+    def new_mapping(request: Request, provider: str = '', variant: str = '', code: str = '', fulfilled: str = '', sku: str = '', u: User = Depends(operator), db: Session = Depends(get_db)):
+        if provider in NATIVE and not (provider == 'merchize' and (code or fulfilled or variant == 'manual')):
+            return redirect('/mappings/gallery/' + provider)
         if provider == 'merchize':
             options = [(vid,r) for vid,r in get_routes(db).items() if r['provider']=='merchize' and not r.get('changed')
                        and (not code or r['catalog']==code) and (not fulfilled or r['fulfilled']==fulfilled)]
-            return render(request, 'provider_mapping.html', {'provider':provider, 'options':options, 'code':code, 'fulfilled':fulfilled}, u)
+            return render(request, 'provider_mapping.html', {'provider':provider, 'options':options, 'code':code, 'fulfilled':fulfilled, 'sku':sku}, u)
         if provider:
             p = custom(db, provider)
             if not variant:
-                return redirect('/mappings/providers/' + p.key)
+                return redirect('/mappings/gallery/' + p.key)
             row = next((v for v in json.loads(p.catalog) if variant_key(v)==variant), None)
             if not row:
                 return redirect('/mappings/providers/' + p.key, 'The catalog changed. Select a current variant.')

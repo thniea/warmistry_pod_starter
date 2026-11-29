@@ -788,6 +788,8 @@ def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=F
 
 
 from . import printify_catalog
+from . import catalog_gallery
+catalog_gallery.install(app, permit, render, get_db)
 provider_workspace.install(app, permit, guard, render, redirect, get_db)
 printify_catalog.install(app, permit, guard, render, redirect, get_db)
 
@@ -862,12 +864,29 @@ def export_mappings(u:User=Depends(permit('mapping')),db:Session=Depends(get_db)
 
 @app.get('/mappings/assistant',response_class=HTMLResponse)
 def guided_product_mapping(request:Request,base_id:str='',provider:str='printway',
-    query:str='',code:str='',sku:str='',tib_variant_id:str='',u:User=Depends(permit('mapping'))):
+    query:str='',code:str='',sku:str='',tib_variant_id:str='',source_sku:str='',u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     """Guided lookup. Supplier responses are candidates, never approved mappings."""
     from .assisted_mapping import source_product,candidate_products,MatchingError
     from .provider_catalog_browser import CatalogError
     source=None; candidates=[];error=''
     if provider not in ('printway','dreamship'):provider='printway'
+    from .source_routing import get_routes, source_for
+    from .teeinblue_crosswalk import parse_shopify_campaign_sku
+    choices = []
+    if code and not base_id:
+        routes = get_routes(db)
+        for store_sku in db.scalars(select(Item.sku).where(Item.remaining>0, Item.sku!='').distinct().order_by(Item.sku)):
+            route = source_for(routes, store_sku)
+            if route and not route.get('changed') and route['provider']==provider and route['catalog']==code:
+                choices.append((store_sku,route['name'],route['base']))
+    if source_sku:
+        route = source_for(get_routes(db), source_sku)
+        if route and not route.get('changed') and route['provider']==provider and route['catalog']==code:
+            base_id, sku = route['base'], source_sku
+            tib_variant_id = parse_shopify_campaign_sku(sku)['tib_variant_id']
+        else:
+            error = 'The selected SKU does not match this supplier product.'
+            base_id = ''
     if base_id:
         try:
             source=source_product(base_id)
@@ -878,8 +897,10 @@ def guided_product_mapping(request:Request,base_id:str='',provider:str='printway
             candidates=candidate_products(provider,search=term,code=lookup_code)
         except (MatchingError,CatalogError) as exc:
             error=str(exc)[:220]
+    selected_route = source_for(get_routes(db), sku) if sku else None
     return render(request,'mapping_assistant.html',{
-        'source':source,'candidates':candidates,'error':error,
+        'selected_fulfilled':selected_route['fulfilled'] if selected_route and selected_route['provider']==provider else '',
+        'source':source,'candidates':candidates,'choices':choices,'error':error,
         'base_id':base_id,'provider':provider,'query':query,'code':code,
         'sku':sku,'tib_variant_id':tib_variant_id},u)
 
@@ -1023,6 +1044,8 @@ def guided_mapping_draft(request:Request,
 def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str='',
     u:User=Depends(permit('mapping'))):
     from .provider_catalog_browser import browse,CatalogError
+    if not item_id and provider in ("dreamship","printway"):
+        return redirect("/mappings/gallery/"+provider+"?page="+str(page))
     try:
         result=browse(provider,page=page,item_id=item_id)
         error=''
