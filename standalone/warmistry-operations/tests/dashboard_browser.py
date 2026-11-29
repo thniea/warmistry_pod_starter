@@ -1,11 +1,22 @@
 """Browser checks for shared navigation, date controls, and responsive dashboard layout."""
+from datetime import date
+import json
 from urllib.parse import urlsplit
+
+from app.db import SessionLocal
+from app.models import Order, OrderSales
 
 from playwright.sync_api import expect, sync_playwright
 
 
 def test_dashboard_across_viewports(auth):
     client, _ = auth
+    with SessionLocal.begin() as db:
+        order = Order(shopify_id='dashboard-layout', name='#WIT1000', payment='PAID')
+        db.add(order)
+        db.flush()
+        db.add(OrderSales(order_id=order.id, sale_day=date(2026,11,5), amount=120,
+                          sold_items=json.dumps([['', 'Personalized family Christmas ornament', 'SKU', 5, '120.00']])))
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
@@ -44,6 +55,11 @@ def test_dashboard_across_viewports(auth):
             page.get_by_role('button', name='Apply').click()
             expect(page.get_by_text('Nov 01, 2026 – Nov 28, 2026', exact=True)).to_be_visible()
             expect(page.get_by_role('heading', name='Work queue')).to_be_visible()
+            seller = page.locator('.seller-product')
+            expect(seller).to_contain_text('Personalized family Christmas ornament')
+            assert seller.bounding_box()['width'] > 100
+            expect(page.get_by_role('columnheader', name='Revenue')).to_be_visible()
+            assert page.locator('h1').evaluate('el => getComputedStyle(el).textTransform') == 'uppercase'
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.get_by_role('link', name='View all orders').click()
             expect(page.get_by_role('heading', name='Order management')).to_be_visible()

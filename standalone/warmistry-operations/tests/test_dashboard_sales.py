@@ -45,12 +45,12 @@ def test_dashboard_filter_units_multiple_currencies_and_order_values(auth):
             raw.update(id=str(n), createdAt=stamp, displayFinancialStatus=status)
             raw['currentTotalPriceSet']['shopMoney']['currencyCode'] = currency
             line = raw['lineItems']['nodes'][0]
-            line.update(id='line'+str(n), product_id='12', currentQuantity=qty, sku='sku'+str(n))
+            line.update(id='line'+str(n), product_id='12', currentQuantity=qty, sku='sku'+str(n),unit_price='7.99')
             record_order(db, raw)
         report = dashboard_sales(db, today=today)
         assert report['cards']['today'] == {'count': 2, 'value': '24.99 CAD · 24.99 USD', 'missing': 0}
         assert report['cards']['yesterday']['count'] == 1
-        assert report['products'] == [{'title':'Published product', 'units':5, 'image':'',
+        assert report['products'] == [{'title':'Published product', 'units':5, 'image':'', 'revenue':[{'value':'39.95 USD','previous':None,'change':None}],
                                        'url':'https://warmistry.com/products/published'}]
         assert dashboard_sales(db, 'last_month', today)['products'][0]['units'] == 9
         assert dashboard_sales(db, 'today', today)['products'][0]['units'] == 3
@@ -250,3 +250,59 @@ def test_work_queue_prioritizes_flags_then_oldest_ready_order(monkeypatch):
         queue = dashboard_sales(db, 'all')['work_queue']
         assert [row['name'] for row in queue] == ['W1', 'W7', 'W6', 'W5', 'W4', 'W2']
         assert [row['issue'] for row in queue] == ['Check shipment'] + [''] * 5
+
+
+def test_comparable_dates_percent_changes_and_all_time():
+    from app.dashboard_sales import change, order_period, previous_period
+    for key, day, expected in [
+        ('month', date(2026,11,28), (date(2026,10,1),date(2026,10,28))),
+        ('month', date(2026,3,30), (date(2026,2,1),date(2026,2,28))),
+        ('last_month', date(2024,4,2), (date(2024,2,1),date(2024,2,29))),
+        ('week', date(2026,11,1), (date(2026,10,19),date(2026,10,25))),
+        ('custom', date(2026,11,1), (date(2025,12,29),date(2025,12,31))),
+    ]:
+        prev = previous_period(order_period(key,day,'2026-01-01','2026-01-03'))
+        assert (prev.first,prev.last) == expected
+    assert previous_period(order_period('all',date.today())) is None
+    assert change(14,22) == {'direction':'down','text':'36.4%'}
+    assert change(22,14) == {'direction':'up','text':'57.1%'}
+    assert change(5,0)['text'] == 'From zero' and change(0,0)['text'] == '0.0%'
+    assert change(None,4) is None
+
+
+def test_overview_refunds_item_prices_provider_splits_and_zero_values(monkeypatch):
+    from app.order_status import Status
+    from app.models import CustomerOrderPayment
+    from decimal import Decimal
+    from copy import deepcopy
+    statuses = {}
+    with SessionLocal.begin() as db:
+        for n,(day,amount,refund,currency,status) in enumerate([
+            ('2026-11-27','30','0','USD','PAID'),('2026-11-28','60','10','USD','PARTIALLY_REFUNDED'),
+            ('2026-11-28','19','0','CAD','PAID'),('2026-11-28','50','50','USD','REFUNDED'),
+            ('2026-11-28','150','0','USD','PENDING')]):
+            raw = fixture_order()
+            raw.update(id=str(n),name=f'W{n}',createdAt=day,displayFinancialStatus=status,sales_amount=amount,
+                       sales_refunded=refund,source_financial_status=status)
+            raw['currentTotalPriceSet']['shopMoney'].update(currencyCode=currency,amount=amount)
+            line = raw['lineItems']['nodes'][0]
+            line.update(id=f'L{n}',currentQuantity=2,line_total='11.50',unit_price='8.00')
+            if n == 1:
+                raw['lineItems']['nodes'].append(dict(deepcopy(line),id='L1b',title='Extra gift',sku='Extra',line_total='0'))
+            order = record_order(db,raw,source='airtable')
+            if n == 1:
+                order.items[0].provider='printway'
+                order.items[1].provider_hint='dreamship'
+                statuses[order.id]=Status('ready')
+                assert db.get(CustomerOrderPayment,order.id).net == Decimal('50')
+        monkeypatch.setattr('app.order_status.status_index', lambda *args: statuses)
+        sales=dashboard_sales(db,'today',date(2026,11,28))
+        assert sales['comparison']['orders']['text']=='300.0%'
+        assert sales['comparison']['revenue']==[
+            {'value':'19.00 CAD','previous':'0.00 CAD','change':{'direction':'up','text':'From zero'}},
+            {'value':'50.00 USD','previous':'30.00 USD','change':{'direction':'up','text':'66.7%'}}]
+        assert sales['daily']['revenue']==sales['comparison']['revenue']
+        assert sales['work_queue'][0]['printers']==['Dreamship','Printway']
+        assert sales['work_queue'][0]['value']=='60.00 USD'
+        assert [v['value'] for v in sales['products'][0]['revenue']]==['11.50 CAD','11.50 USD']
+        assert sales['products'][1]['revenue'][0]['value']=='0.00 USD'
