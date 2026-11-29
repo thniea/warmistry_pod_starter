@@ -85,4 +85,4 @@ def install(app, require_admin, get_db, guard, redirect):
         db.add(Activity(actor=str(actor.id), event='dispatch_policy',
                         detail=f'{before.mode.upper()} → {mode.upper()} · Separate approver: {separate}'))
         db.commit()
-        return redirect('/integrations', 'Dispatch policy saved.')
+        return redirect('/integrations?section=dispatch', 'Dispatch policy saved.')

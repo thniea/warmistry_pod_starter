@@ -1,0 +1,65 @@
+.connections {
+  --cx-text: #342b29;
+  --cx-muted: #665c57;
+  --cx-line: #e2d9d0;
+  --cx-wine: #592927;
+  font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--cx-text);
+}
+.connections h1,.connections h2,.connections h3,.connections p {margin:0}
+.connections h1,.cx-heading {text-transform:uppercase;color:var(--cx-wine)}
+.connections h1 {font-family:inherit;font-size:clamp(1.6rem,2.4vw,2.25rem);font-weight:700;letter-spacing:-.035em;line-height:1.15}
+.cx-header,.cx-section-head,.cx-card-head,.cx-mode,.cx-identity,.cx-actions,.cx-save {display:flex;align-items:center;gap:12px}
+.cx-header,.cx-section-head,.cx-card-head {justify-content:space-between;align-items:flex-start}
+.cx-header {margin:5px 0 21px;flex-wrap:wrap}
+.cx-header p,.cx-section-head p,.cx-card>p,.cx-identity p,.cx-details p,.cx-save span,.cx-choice small,.cx-check small {color:var(--cx-muted)}
+.cx-header p,.cx-section-head p {margin-top:5px}
+.cx-mode {align-self:center;gap:8px;color:var(--cx-muted);font-size:.875rem}
+.cx-badge {display:inline-flex;align-items:center;gap:6px;border-radius:20px;background:#f0ece7;color:#5b514b;padding:4px 10px;font-size:.77rem;line-height:1.35;font-weight:650;text-align:center}
+.cx-badge.ok {background:#e8f3ed;color:#235c44}.cx-badge.warn {background:#fff0d9;color:#7a4b0e}
+.cx-badge.live {background:#f5e7e3;color:#74282a}.cx-badge.live::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.cx-nav {display:flex;gap:21px;flex-wrap:wrap;border-bottom:1px solid var(--cx-line);margin-bottom:25px}
+.cx-nav a {display:inline-block;padding:9px 2px 11px;color:var(--cx-muted);font-size:.94rem;font-weight:600;text-decoration:none;border-bottom:3px solid transparent}
+.cx-nav a[aria-current] {border-color:var(--cx-wine);color:var(--cx-wine)}
+.cx-heading {font-size:1.05rem;font-weight:730;letter-spacing:.055em}
+.connections>h2.cx-heading,.cx-section-head {margin-bottom:14px}
+.cx-source-grid,.cx-provider-grid {display:grid;gap:16px;align-items:start}
+.cx-source-grid {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.cx-provider-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.cx-stack {display:grid;gap:12px}
+.cx-card,.cx-other {border:1px solid var(--cx-line);background:#fff;border-radius:12px;overflow-wrap:anywhere}
+.cx-card {padding:20px 22px;min-width:0;box-shadow:0 2px 6px #432c1d05}
+.cx-card .cx-card-head {gap:10px;flex-wrap:wrap}
+.cx-card-head h3 {font-size:1.09rem;font-weight:690;color:var(--cx-text)}
+.cx-identity {align-items:center;gap:11px;flex:1;min-width:min(100%,175px)}
+.cx-identity p {margin:2px 0 0;font-size:.88rem;line-height:1.4}
+.cx-mark {display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:11px;background:#eee7e0;color:#664f41;font-size:.96rem;font-weight:750}
+.cx-airtable {background:#eee8f5;color:#694186}.cx-teeinblue {background:#e8edf8;color:#38547f}
+.cx-shopify,.cx-printify {background:#eaf1e4;color:#405e32}.cx-printway {background:#f4e5df;color:#803c2f}
+.cx-dreamship {background:#ece9f5;color:#574475}.cx-merchize {background:#e4f1ed;color:#346151}
+.cx-card>p {margin-top:14px;max-width:66ch}
+.cx-facts {margin:15px 0 0}
+.cx-facts>div {display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid var(--cx-line);font-size:.9rem}
+.cx-facts dt {color:var(--cx-muted)}.cx-facts dd {margin:0;text-align:right;font-weight:600}
+.cx-actions,.cx-save {flex-wrap:wrap;margin-top:16px;gap:8px}
+.connections .btn {font-family:inherit;font-size:.875rem;font-weight:620;min-height:39px;padding:8px 14px;line-height:1.4}
+.cx-note,.cx-save span {font-size:.84rem}
+.connections .cx-hint,.cx-confirm {background:#fff6e9;border-inline-start:3px solid #be9a5b;padding:10px 12px;border-radius:3px;color:#6c4a22;font-size:.9rem}
+.cx-details {border-top:1px solid var(--cx-line);margin-top:15px;padding-top:11px}
+.cx-details summary,.cx-other>summary {font-weight:600;font-size:.88rem;color:var(--cx-wine);cursor:pointer}
+.cx-details p {font-size:.88rem;margin:9px 0}.cx-details a {display:inline-block;margin-top:11px;color:var(--cx-wine)}
+.cx-keys {display:flex;flex-wrap:wrap;gap:5px}.cx-keys code {padding:3px 6px;border-radius:4px;background:#f5f2ed;color:#51443c;font-size:.78rem;max-width:100%;overflow-wrap:anywhere}
+.cx-other {background:#faf8f5}.cx-other>summary {padding:13px 17px}.cx-other .cx-card {border:0;border-top:1px solid var(--cx-line);box-shadow:none;border-radius:0 0 12px 12px}
+.cx-policy {max-width:860px}.cx-policy fieldset {border:0;padding:0;margin:0;min-width:0}
+.cx-policy legend {font-weight:650;font-size:1rem;margin:0 0 9px;padding:0}
+.cx-options {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cx-policy .cx-choice,.cx-policy .cx-check {display:flex;align-items:flex-start;gap:10px;color:var(--cx-text);font-size:.94rem;line-height:1.45;margin:0;cursor:pointer}
+.cx-choice {border:1px solid var(--cx-line);border-radius:8px;padding:13px}
+.cx-choice:has(input:checked) {border-color:var(--cx-wine);background:#faf5f2}.cx-choice:has(input:disabled) {background:#f4f2ef;color:var(--cx-muted);cursor:default}
+.cx-policy input[type="checkbox"],.cx-policy input[type="radio"] {width:16px;height:16px;flex:none;accent-color:var(--cx-wine);margin:4px 0 0}
+.cx-choice strong,.cx-choice small,.cx-check small {display:block}.cx-choice small,.cx-check small {font-weight:400;font-size:.86rem;margin-top:3px}
+.cx-policy .cx-confirm {margin-top:12px}.cx-policy:has(#mode-live:not(:checked)) .cx-confirm {display:none}
+.cx-policy .cx-approval {margin-top:20px}.cx-save {padding-top:14px;border-top:1px solid var(--cx-line)}
+@media(max-width:1080px){.cx-source-grid{grid-template-columns:1fr 1fr}.cx-card{padding:16px}}
+@media(max-width:760px){.cx-source-grid,.cx-provider-grid{grid-template-columns:1fr}.cx-nav{gap:4px 15px}.cx-header{margin-bottom:12px}.cx-section-head{flex-wrap:wrap}}
+@media(max-width:480px){.cx-options{grid-template-columns:1fr}.cx-facts>div{flex-wrap:wrap;gap:3px 10px}.cx-nav{display:grid;grid-template-columns:1fr 1fr}.cx-nav a{text-align:center}.cx-identity{min-width:min(100%,160px)}}

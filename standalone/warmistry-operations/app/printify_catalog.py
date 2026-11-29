@@ -208,7 +208,7 @@ def install(app, permit, guard, render, redirect, get_db):
             message = check_connection()
         except ProviderError as exc:
             message = str(exc)
-        return redirect('/integrations',message)
+        return redirect('/integrations?section=providers',message)
 
     @app.post('/mappings/printify/map')
     def approve(request:Request, sku:str=Form(...), product_id:str=Form(...), verified:str=Form(''),

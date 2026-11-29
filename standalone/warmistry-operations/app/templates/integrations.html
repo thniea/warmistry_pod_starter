@@ -1,55 +1,110 @@
-{% extends 'base.html' %}{% block breadcrumb %}API connections{% endblock %}{% block title %}Connections · Warmistry{% endblock %}
-{% block content %}<div class="pageheading"><div><h1>API connections</h1></div></div>
-{% if can('mode_admin') %}{% include 'dispatch_policy_form.html' %}{% endif %}
-<div class="notice subtle"><strong>Order source:</strong> {{states.order_source|upper}}. Airtable imports are read-only and never trigger dispatch.</div>
-<div class="panel integration-card" style="margin-bottom:20px">
-<div class="integration-head"><div class="integration-logo tib">A</div><div><h2>Airtable · Warmistry 2026</h2><p>Orders · Order items · Product Management · Customer</p></div><span class="pill {{'success' if states.airtable else 'amber'}}">{{'PAT and base ID configured' if states.airtable else 'Not configured'}}</span></div>
-<div class="integration-body">
-<p>Imports use a read-only Airtable token. Check the schema before importing. An order and its items must be explicitly linked.</p>
-<div class="code-label">ORDER_SOURCE=airtable · AIRTABLE_TOKEN · AIRTABLE_BASE_ID</div>
-<form method="post" action="/integrations/check-airtable" style="display:inline-block;margin-right:8px"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline" {% if not states.airtable %}disabled{% endif %}>✓ Check Airtable connection</button></form>
-<form method="post" action="/integrations/sync" style="display:inline-block"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn primary" {% if not states.airtable or states.order_source!='airtable' %}disabled{% endif %}>⟳ Sync Airtable</button></form>
-<p style="margin-top:12px"><a href="/integrations/airtable-schema" target="_blank" rel="noopener noreferrer">View column names and recognized fields (customer data hidden)</a></p>
-<p style="margin-top:10px">Product Management suggests a provider. Staff still approve each SKU mapping and artwork. Airtable attachment links can expire, so use a stable URL for the print file.</p></div></div>
-<div class="notice subtle" style="margin:0 0 20px"><strong>Product Bases via Teeinblue MCP:</strong>
-  {% if states.teeinblue_mcp_last.status=='tools_discovered' %}
-     <span class="pill success">Product Base lookup verified</span>.
-     {% if states.teeinblue_mcp_last.list_products.status=='called' %}The read-only list-products-tool was tested.{% endif %}
-  {% elif states.teeinblue_mcp_last.status %}
-     <span class="pill amber">{{states.teeinblue_mcp_last.status}}</span>
-  {% else %}
-     <span class="pill amber">MCP not configured</span>
-  {% endif %}
-  <p>Read-only tools: <code>list-products-tool</code>, <code>get-product-tool</code>, <code>list-product-variants-tool</code>, <code>list-printareas-tool</code>. Obtain a dedicated <code>mcp:access</code> token and endpoint URL from Teeinblue Portal &gt; AI Assistant MCP. Set these on the cron job using <code>TEEINBLUE_MCP_TOKEN</code> and <code>TEEINBLUE_MCP_URL</code>. Provider assignment requires a verified Product Base ID, SKU and catalog ID.</p>
+{% extends 'base.html' %}
+{% block breadcrumb %}API connections{% endblock %}
+{% block title %}API connections · Warmistry{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/connections.css?v=1">{% endblock %}
+{% macro badge(label, tone='neutral') -%}<span class="cx-badge {{tone}}">{{label}}</span>{%- endmacro %}
+{% macro action(path, label, busy, primary=false, disabled=false) %}
+<form method="post" action="{{path}}" class="cx-action" data-busy="{{busy}}">
+  <input type="hidden" name="csrf" value="{{csrf}}">
+  <button type="submit" class="btn {{'primary' if primary else 'outline'}}" {% if disabled %}disabled{% endif %}>{{label}}</button>
+</form>
+{% endmacro %}
+{% macro identity(mark, key, name, caption) %}
+<div class="cx-identity"><span class="cx-mark cx-{{key}}" aria-hidden="true">{{mark}}</span>
+<div><h3>{{name}}</h3><p>{{caption}}</p></div></div>
+{% endmacro %}
+{% macro setup(keys) %}<details class="cx-details"><summary>Connection settings</summary><p>Render environment variables</p><div class="cx-keys">{% for key in keys %}<code>{{key}}</code>{% endfor %}</div></details>{% endmacro %}
+{% block content %}
+{% set active = states.order_source %}
+{% set live_label = 'Live production' if dispatch_policy.live_enabled else ('Test mode' if dispatch_policy.test_mode else 'Live dispatch blocked') %}
+<div class="connections">
+  <header class="cx-header"><div><h1>API connections</h1><p>Manage order imports, print providers and shipment updates.</p></div>
+    <div class="cx-mode"><span>Dispatch mode</span>{{badge(live_label,'live' if dispatch_policy.live_enabled else 'neutral')}}</div>
+  </header>
+  <nav class="cx-nav" aria-label="Connection sections">
+    {% for key,label in [('sources','Order sources'),('providers','Print providers'),('tracking','Tracking'),('dispatch','Dispatch controls')] if key!='dispatch' or can('mode_admin') %}
+      <a href="/integrations?section={{key}}" {% if section==key %}aria-current="page"{% endif %}>{{label}}</a>
+    {% endfor %}
+  </nav>
+  {% if section=='sources' %}
+    <h2 class="cx-heading">Order sources</h2>
+    {% macro source_card(key) %}
+      {% set air = key=='airtable' %}{% set name = 'Airtable' if air else 'Shopify' %}{% set configured = states[key] %}{% set selected = key==active %}
+      <article class="cx-card">
+        <div class="cx-card-head">{{identity('A' if air else 'S',key,name,'Active order source' if selected else 'Additional order source')}}
+          {{badge(('Configured' if configured else 'Setup needed') if selected or air else 'Off', ('ok' if configured else 'warn') if selected or air else 'neutral')}}
+        </div>
+        {% if selected or air %}
+          <p>{{'Import orders, line items and customer records from the Warmistry base.' if air else 'Import store orders and customers. Webhooks keep order changes in sync.'}}</p>
+          {% if air %}<dl class="cx-facts"><div><dt>Last successful import</dt><dd>{{airtable_last or 'No import recorded'}}</dd></div></dl>{% endif %}
+          {% if not configured %}<p class="cx-hint">Add the required credentials in Render to enable {{name}} checks{% if selected %} and imports{% endif %}.</p>{% endif %}
+          <div class="cx-actions">
+            {% if selected %}{{action('/integrations/sync','Sync '~name~('' if air else ' orders'),'Syncing orders…',true,not configured)}}{% endif %}
+            {{action('/integrations/check-'~key,'Check '~name~' connection','Checking connection…',false,not configured)}}
+          </div>
+          {% if selected %}<p class="cx-note">Sync imports order data. Staff approve production in Orders.</p>{% endif %}
+          {% if air %}<details class="cx-details"><summary>Connection settings &amp; field names</summary><p>Link each order to its line items in Airtable.</p>
+            <div class="cx-keys"><code>AIRTABLE_TOKEN</code><code>AIRTABLE_BASE_ID</code><code>ORDER_SOURCE</code></div>
+            <a href="/integrations/airtable-schema" target="_blank" rel="noopener noreferrer">View recognized fields</a></details>
+          {% else %}{{setup(['SHOPIFY_SHOP_DOMAIN','SHOPIFY_CLIENT_ID','SHOPIFY_CLIENT_SECRET','SHOPIFY_ADMIN_API_ACCESS_TOKEN'])}}{% endif %}
+        {% else %}<p>Warmistry currently imports orders from Airtable.</p>{% endif %}
+      </article>
+    {% endmacro %}
+    <div class="cx-source-grid">
+      <div class="cx-stack">{{source_card(active)}}
+        <details class="cx-other"><summary>Other order source · {{'Shopify' if active=='airtable' else 'Airtable'}}</summary>{{source_card('shopify' if active=='airtable' else 'airtable')}}</details>
+      </div>
+      <article class="cx-card">
+        <div class="cx-card-head">{{identity('T','teeinblue','Teeinblue','Artwork, addresses and product specifications')}}</div>
+        {% set last=states.teeinblue_last %}{% set mcp=states.teeinblue_mcp_last %}
+        <dl class="cx-facts">
+          <div><dt>Order &amp; artwork sync</dt><dd>{% if last.status=='ok' %}{{badge('Seller API connected (cron)','ok')}}{% elif last.status %}{{badge('Check last sync','warn')}}{% else %}{{badge('No sync recorded')}}{% endif %}</dd></div>
+          <div><dt>Web lookup</dt><dd>{{badge('Configured' if states.teeinblue_web else 'Setup needed','ok' if states.teeinblue_web else 'warn')}}</dd></div>
+          <div><dt>Product Base lookup</dt><dd>{{badge('Tools verified' if mcp.status=='tools_discovered' else ('Check setup' if mcp.status else 'No check recorded'), 'ok' if mcp.status=='tools_discovered' else ('warn' if mcp.status else 'neutral'))}}</dd></div>
+        </dl>
+        <details class="cx-details"><summary>Sync details &amp; connection settings</summary>
+          {% if last.timestamp %}<p>Last sync · {{last.timestamp|connection_time}}</p>{% endif %}
+          {% if last.status=='ok' %}<p>{{last.checked or 0}} orders checked · {{last.matched or 0}} matched<br>{{last.design_items or 0}} items with print files · {{last.addresses_seen or 0}} addresses received</p>
+          {% elif last.status %}<p>Seller API result · {{last.status}}</p>{% endif %}
+          {% if mcp.status %}<p>Product Base lookup · {{mcp.status|replace('_',' ')}}{% if mcp.checked_at %} · {{mcp.checked_at|connection_time}}{% endif %}
+          {% if (mcp.get('list_products') or {}).get('status')=='called' %}<br>Product list read successfully.{% endif %}</p>{% endif %}
+          <p>Order &amp; artwork access</p><div class="cx-keys"><code>TEEINBLUE_API_KEY</code><code>TEEINBLUE_ORDER_URL_TEMPLATE</code></div>
+          <p>Product Base access · Teeinblue Portal › AI Assistant MCP</p><div class="cx-keys"><code>TEEINBLUE_MCP_TOKEN</code><code>TEEINBLUE_MCP_URL</code></div>
+        </details>
+      </article>
+    </div>
+  {% elif section=='providers' %}
+    <div class="cx-section-head"><div><h2 class="cx-heading">Print providers</h2><p>Configured means the credentials are in place. Use the check button to verify access.</p></div>
+      {% if can('mapping') %}<a class="btn outline" href="/mappings">Manage product mappings</a>{% endif %}</div>
+    <div class="cx-provider-grid">
+      {% for key,mark,name,caption,keys in [
+        ('printway','Pw','Printway','Product catalog, production orders and tracking.',['PRINTWAY_ACCESS_TOKEN','PRINTWAY_CREATE_PATH','PRINTWAY_DETAIL_PATH']),
+        ('dreamship','D','Dreamship','Product catalog, production orders and tracking webhooks.',['DREAMSHIP_API_KEY','DREAMSHIP_WEBHOOK_SECRET']),
+        ('merchize','M','Merchize','Product catalog, external orders and shipment tracking.',['MERCHIZE_ACCESS_TOKEN','MERCHIZE_BASE_URL']),
+        ('printify','Pf','Printify','Shop catalog, reviewed orders and shipment tracking.',['PRINTIFY_API_TOKEN','PRINTIFY_SHOP_ID'])] %}
+      {% set configured = states[key] %}{% set needs_scope = key=='printify' and configured and states.printify_setup %}
+      <article class="cx-card"><div class="cx-card-head">{{identity(mark,key,name,caption)}}
+        {{badge('Setup needed' if not configured else ('Check token' if needs_scope else 'Configured'),'warn' if not configured or needs_scope else 'ok')}}</div>
+        {% if needs_scope %}<p class="cx-hint">{{states.printify_setup}}</p>{% elif not configured %}<p class="cx-hint">Add the required settings in Render to check this connection.</p>{% endif %}
+        <div class="cx-actions">{{action(('/integrations/check-catalog/' if key in ('dreamship','printway') else '/integrations/check-')~key,'Check '~name~' connection','Checking connection…',false,not configured)}}</div>
+        {{setup(keys)}}
+      </article>
+      {% endfor %}
+    </div>
+  {% elif section=='tracking' %}
+    <div class="cx-section-head"><div><h2 class="cx-heading">Shipment tracking</h2><p>Results from the latest automatic provider checks. Times are shown in Los Angeles time.</p></div></div>
+    <div class="cx-provider-grid">
+      {% for name,report,web in [('Scheduled sync',states.tracking_poll,false),('Web service sync',states.tracking_web,true)] %}
+      <article class="cx-card"><div class="cx-card-head"><h3>{{name}}</h3>
+        {% if not report %}{{badge('No run recorded')}}{% elif report.status=='polling' %}{{badge('In progress')}}{% elif report.errors %}{{badge('Check errors','warn')}}{% elif report.checked_at %}{{badge('Completed','ok')}}{% endif %}</div>
+        {% if report %}<dl class="cx-facts">
+          <div><dt>{{'Started' if report.status=='polling' else 'Last checked'}}</dt><dd>{{(report.checked_at or report.worker_tick)|connection_time}}</dd></div>
+          {% if report.status!='polling' %}<div><dt>Provider orders checked</dt><dd>{{report.get('checked','—')}}</dd></div><div><dt>Errors</dt><dd>{{report.get('errors','—')}}</dd></div>{% endif %}
+          {% if web and report.providers %}<div><dt>Providers</dt><dd>{{report.providers|map('capitalize')|join(', ')}}</dd></div>{% endif %}
+        </dl>{% else %}<p>{{'The web service checks providers that the scheduled sync cannot access.' if web else 'The first completed tracking run will appear here.'}}</p>{% endif %}
+      </article>{% endfor %}
+    </div>
+  {% elif section=='dispatch' %}{% include 'dispatch_policy_form.html' %}{% endif %}
 </div>
-<div class="panel integration-card" style="margin-bottom:20px">
-<div class="integration-head"><div><h2>Direct provider dispatch — Option B</h2><p>Warmistry manages orders, reconciliation and approvals, then calls the provider API independently of Teeinblue’s fulfillment integration.</p></div><span class="pill {{'success' if states.direct_live else 'amber'}}">{{'Live dispatch enabled' if states.direct_live else 'Test mode only'}}</span></div>
-<div class="integration-body">
-<p><strong>Workflow:</strong> Import orders from Airtable → Fetch print files and addresses from Teeinblue Seller API → Verify Product Base IDs with Teeinblue MCP → Approve mappings → Review files and confirm dispatch → Submit to the provider API → Track shipments.</p>
-<p>The web service uses the Printway, Dreamship and Merchize connections to submit approved orders. Each sync reads provider status using the cron job or web service connection.</p>
-<div class="code-label">PRINTWAY_ACCESS_TOKEN / PRINTWAY_CREATE_PATH / PRINTWAY_DETAIL_PATH · DREAMSHIP_API_KEY</div>
-<p><strong>Printify</strong> · {{'Shop and API token configured' if states.printify else 'Configure the API token and Shop ID'}}. {{states.printify_setup or "Order dispatch enabled for reviewed orders."}}</p><form method="post" action="/integrations/check-printify"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline">Check Printify connection</button></form>
-<p><strong>Printway:</strong> {{'Token and order creation path configured' if states.printway else 'Missing Printway V3 token or endpoint'}}. Verify the <b>provider variant ID, fulfilled SKU, Made In location and any applicable product location code</b> separately.</p>
-<p><strong>Merchize:</strong> {{'Store API configured' if states.merchize else 'Configure MERCHIZE_ACCESS_TOKEN and MERCHIZE_BASE_URL'}}.</p>
-{% if states.merchize and can('api_admin') %}<form method="post" action="/integrations/check-merchize"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline small">Check Merchize connection</button></form>{% endif %}
-<p><strong>Dreamship:</strong> {{'API token configured' if states.dreamship else 'API token missing'}}. Free test orders are available with test_order.</p>
-<p>Current mode: <b>{{'PRODUCTION' if states.direct_live else 'SAFE — TEST / LIVE BLOCKED'}}</b>. <code>PROVIDER_TEST_MODE=true</code> and <code>ENABLE_LIVE_DISPATCH=false</code> independently block live production until authorized.</p>
-{% if states.tracking_poll %}
-<h3>Provider status and tracking sync</h3>
-<p>Last checked {{states.tracking_poll.checked_at}} · {{states.tracking_poll.checked}} provider orders checked · {{states.tracking_poll.errors}} errors.</p>
-{% if states.tracking_web %}<p>Web Service · {{states.tracking_web.providers|join(', ')}} · {{states.tracking_web.checked_at or states.tracking_web.worker_tick}} · {{states.tracking_web.checked or 0}} provider orders checked · {{states.tracking_web.errors or 0}} errors.</p>{% endif %}
-{% endif %}
-{% if can('mapping') %}<a class="btn outline" href="/mappings">Configure and approve provider mappings</a>{% endif %}
-</div></div>
-<div class="integration-grid">
-{% if states.order_source == "shopify" %}
-<div class="panel integration-card"><div class="integration-head"><div class="integration-logo shop">S</div><div><h2>Shopify</h2><p>Direct order source</p></div><span class="pill {{'success' if states.shopify else 'amber'}}">{{'Configured' if states.shopify else 'Disconnected'}}</span></div><div class="integration-body"><p>Authenticate with a Dev Dashboard app client ID and secret or a legacy custom app Admin API access token. Webhooks update orders when they change.</p><div class="code-label">SHOPIFY_SHOP_DOMAIN + (SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET or SHOPIFY_ADMIN_API_ACCESS_TOKEN)</div><form action="/integrations/check-shopify" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn" {% if not states.shopify %}disabled{% endif %}>✓ Check Shopify connection (read-only)</button></form><form action="/integrations/sync" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn primary" {% if not states.shopify or states.order_source!="shopify" %}disabled{% endif %}>⟳ Sync Shopify orders</button></form></div></div>
-{% else %}<div class="panel integration-card"><div class="integration-head"><h2>Shopify</h2><span class="pill">Off</span></div><div class="integration-body">Airtable supplies order and payment data. Teeinblue supplies artwork and fulfillment status.</div></div>{% endif %}
-<div class="panel integration-card"><div class="integration-head"><div class="integration-logo tib">t</div><div><h2>Teeinblue</h2><p>Print files and Product Base data</p></div><span class="pill {{'success' if states.teeinblue else 'amber'}}">{{'Seller API connected (cron)' if states.teeinblue_last.status=='ok' else 'Connection unverified'}}</span></div><div class="integration-body"><p>Fetch print files, shipping addresses and provider suggestions through the <b>Teeinblue Seller API (GET only)</b> for orders imported from Airtable. Each match requires a unique order ID and SKU. This connection does not use the Print Partner API, dispatch orders or approve artwork.</p><div class="code-label">TEEINBLUE_API_KEY (orders:read scope) / TEEINBLUE_ORDER_URL_TEMPLATE (verified Seller API GET endpoint)</div><span class="pill {{'success' if states.teeinblue_web else 'amber'}}">{{'Web service lookup configured' if states.teeinblue_web else 'Web service lookup needs the Seller API key and order detail URL'}}</span>
-{% if states.teeinblue_last.status=='ok' %}
-<p style="margin-top:10px">Latest GET: {{states.teeinblue_last.checked or 0}} orders checked, {{states.teeinblue_last.matched or 0}} orders matched, {{states.teeinblue_last.design_items or 0}} items with print files, {{states.teeinblue_last.addresses_seen or 0}} addresses received. Time (UTC): {{states.teeinblue_last.timestamp or ''}}.</p>
-{% else %}<p style="margin-top:10px">The Seller API connection runs in the cron job. The web service does not need a Teeinblue API key.</p>{% endif %}</div></div>
-<div class="panel integration-card"><div class="integration-head"><div class="integration-logo printway">Pw</div><div><h2>Printway</h2><p>V3 Order API and tracking</p></div><span class="pill {{'success' if states.printway else 'amber'}}">{{'Required settings configured' if states.printway else 'Missing required settings'}}</span></div><div class="integration-body"><p>Verify the endpoint paths for your Printway API version before enabling live orders.</p><div class="code-label">PRINTWAY_ACCESS_TOKEN / PRINTWAY_CREATE_PATH / PRINTWAY_DETAIL_PATH</div></div></div>
-<div class="panel integration-card"><div class="integration-head"><div class="integration-logo dreamship">D</div><div><h2>Dreamship</h2><p>Order API and tracking webhook</p></div><span class="pill {{'success' if states.dreamship else 'amber'}}">{{'Configured' if states.dreamship else 'Not configured'}}</span></div><div class="integration-body"><p>Dreamship supports free test orders. Incoming webhooks must pass HMAC signature verification before tracking is updated.</p><div class="code-label">DREAMSHIP_API_KEY / DREAMSHIP_WEBHOOK_SECRET</div></div></div>
-</div><div class="notice subtle"><strong>Prevent duplicate orders:</strong> Disable any automatic or direct Teeinblue dispatch before using Warmistry to send production orders. This prevents duplicate submissions and charges.</div>
+<script src="/static/connections.js?v=1" defer></script>
 {% endblock %}
