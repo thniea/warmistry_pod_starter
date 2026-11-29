@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select,func
 from starlette.middleware.sessions import SessionMiddleware
 from .config import settings,check_production
-from . import rbac, team_accounts, team_routes, dispatch_policy
+from . import rbac, team_accounts, team_routes, dispatch_policy, provider_workspace
 from .staff_metrics import record_rework
 from .contact_visibility import contact_text
 from .customer_export import export_customers_csv
@@ -34,7 +34,7 @@ from .artwork_download import attachment, download_key, find_source, stream_orig
 from .dashboard_sales import dashboard_sales, OrderPeriod, PERIODS, PeriodError
 from .artwork_gallery import design_cards, edit_lock
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
-from .source_routing import (REPORT, directory, get_routes, source_for,
+from .source_routing import (REPORT, catalog_names, directory, get_routes, source_for,
                              observed_providers, store_directory, reconcile_orders)
 from .direct_fulfillment import PROVIDERS as DIRECT_PROVIDERS, check as direct_preflight
 
@@ -276,6 +276,7 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
     return render(request,'order.html',{'order':o, **drawer_context(db, o),
                                        **order_detail.page_context(db,o,inspections,galleries),
                                        'providers':DIRECT_PROVIDERS,
+                                       'catalog_provider_names':dict(db.execute(select(provider_workspace.CatalogProvider.key,provider_workspace.CatalogProvider.name)).all()),
                                        'action':order_actions.describe(db,o,request.state.permissions,u.id),
                                        'ai_faces':ai_artwork.gallery(db,o,routes,galleries),'ai_available':bool(ai_artwork.api_key()),
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
@@ -785,8 +786,11 @@ def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=F
     return redirect(f'/customers/{customer_id}','Saved to the customer profile.')
 
 
+provider_workspace.install(app, permit, guard, render, redirect, get_db)
+
+
 @app.get('/mappings',response_class=HTMLResponse)
-def mappings(request:Request,u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
+def mappings(request:Request,view:str='providers',q:str='',provider:str='',status:str='',u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     m=db.scalars(select(Mapping).order_by(Mapping.sku)).all()
     candidate=db.get(State,'teeinblue_round_ceramic_crosswalk')
     from .ingestion import obj
@@ -794,7 +798,17 @@ def mappings(request:Request,u:User=Depends(permit('mapping')),db:Session=Depend
     if not isinstance(evidence,dict):evidence={}
     direct=db.scalars(select(DirectSku).order_by(DirectSku.shopify_sku)).all()
     report=db.get(State,REPORT)
-    return render(request,'mappings.html',{'source_report':obj(report.value) if report else {},'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':direct},u)
+    cards = provider_workspace.directory_cards(db, direct)
+    names = {c['key']:c['name'] for c in cards}
+    text = q.strip().casefold()
+    visible = [d for d in direct if (not provider or d.provider == provider)
+               and (not status or status == ('approved' if d.confirmed else 'draft'))
+               and any(text in (v or '').casefold() for v in (d.shopify_sku, d.provider_variant_id,
+                       d.fulfilled_sku, d.fulfillment_catalog_id, names.get(d.provider, d.provider)))]
+    return render(request,'mappings.html',{'source_report':obj(report.value) if report else {},
+        'mappings':m,'crosswalk_evidence':evidence,'direct_mappings':visible,'total':len(direct),
+        'approved':sum(d.confirmed for d in direct), 'cards':cards, 'names':names, 'view':view,
+        'q':q, 'provider':provider, 'status':status},u)
 
 @app.post('/mappings/teeinblue-sources')
 def import_source_catalog(request:Request,catalog:UploadFile=File(...),csrf:str=Form(''),
@@ -804,14 +818,14 @@ def import_source_catalog(request:Request,catalog:UploadFile=File(...),csrf:str=
     if len(raw)>2_000_000:
         raise HTTPException(400,detail='The catalog exceeds the 2 MB limit.')
     try:
-        routes=directory(json.loads(raw))
+        routes=directory(json.loads(raw), registered=catalog_names(db))
     except (ValueError,KeyError,IndexError,TypeError,AttributeError) as exc:
         raise HTTPException(400,detail='Invalid Product Base catalog.') from exc
     store_directory(db,routes)
     db.commit()
     report=reconcile_orders(db,u)
     db.commit()
-    return redirect('/mappings',f"Reconciled the source provider for {report['lines']} line items across {report['orders']} orders.")
+    return redirect('/mappings?view=tools',f"Reconciled the source provider for {report['lines']} line items across {report['orders']} orders.")
 
 
 @app.get('/mappings/export.csv')

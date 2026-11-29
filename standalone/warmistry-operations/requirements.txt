@@ -9,3 +9,5 @@ argon2-cffi>=23.1,<26
 itsdangerous>=2.2,<3
 boto3>=1.35,<2
 Pillow>=11,<13
+cryptography>=43,<50
+urllib3>=2.2,<3

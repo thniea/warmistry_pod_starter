@@ -98,7 +98,10 @@ def inspect(db, order, state):
         row('Warmistry dispatch', 'A previous dispatch requires reconciliation.', 'error', '#dispatch-records')
     if any(i.provider not in PROVIDERS for i in state['active']):
         item = next(i for i in state['active'] if i.provider not in PROVIDERS)
-        row('Provider assignment', 'Assign a supported provider to every remaining line.', 'error', f'#mapping-{item.id}')
+        from .models import CatalogProvider
+        partner = db.get(CatalogProvider, item.provider) if item.provider else None
+        detail = f'{partner.name} is catalog-only. Arrange fulfillment with the provider.' if partner else 'Assign a supported provider to every remaining line.'
+        row('Provider assignment', detail, 'error', f'#mapping-{item.id}')
     address = contact(order)['validation']
     valid = address.startswith('✓') and bool(order.customer_name.strip() or json.loads(order.shipping_json or '{}').get('name'))
     shop = re.fullmatch(r'([a-z0-9-]+)\.myshopify\.com', settings.shop_domain)

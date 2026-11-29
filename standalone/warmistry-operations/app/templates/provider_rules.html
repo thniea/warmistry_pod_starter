@@ -1,0 +1,14 @@
+<div class="table-wrap"><table><thead><tr><th>Shopify SKU</th><th>Provider</th><th>Fulfilled SKU</th><th>Supplier Variant</th><th>Printareas</th><th>Approval</th></tr></thead><tbody>
+{% for d in direct_mappings %}<tr><td>{{d.shopify_sku}}</td><td>{{names.get(d.provider,d.provider)}}</td><td>{{d.fulfilled_sku or '—'}}</td><td>{{d.provider_variant_id or '—'}}</td><td>{{obj(d.printarea_keys_json,[])|join(', ')}}</td><td>{% if d.confirmed %}<span class="pill success">✓ Approved</span>{% else %}
+<span class="pill amber">Pending approval</span>
+{% if can('mapping') and d.provider in ('printway','dreamship') %}
+<form method="post" action="/mappings/assistant/approve" style="margin-top:8px;min-width:260px">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="sku" value="{{d.shopify_sku}}">
+<label class="checkrow"><input name="source_verified" type="checkbox" value="yes" required> I verified the source Teeinblue Product Base</label>
+<label class="checkrow"><input name="product_verified" type="checkbox" value="yes" required> Material, size and shape match</label>
+<label class="checkrow"><input name="variant_verified" type="checkbox" value="yes" required> The provider variant is correct</label>
+<label class="checkrow"><input name="areas_verified" type="checkbox" value="yes" required> The print areas and design files match</label>
+<button type="submit" class="btn outline small">Recheck API and approve</button>
+</form>{% endif %}{% endif %}</td></tr>
+{% else %}<tr><td class="emptyrow" colspan="6">No mappings match these filters.</td></tr>{% endfor %}
+</tbody></table></div>

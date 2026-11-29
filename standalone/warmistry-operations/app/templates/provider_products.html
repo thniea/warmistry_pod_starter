@@ -1,0 +1,10 @@
+{% extends 'provider_layout.html' %}{% block crumb %} / {{p.name}}{% endblock %}
+{% block workspace %}
+<header class="ph"><div><h1>{{p.name}}</h1><p>{{'HTTPS catalog feed' if p.mode=='feed' else 'Imported catalog file'}} · Updated {{p.updated_at.strftime('%Y-%m-%d %H:%M')}} UTC</p></div>
+{% if can('api_admin') %}<div class="p-actions">{% if p.mode=='feed' %}<form method="post" action="/mappings/providers/{{p.key}}/refresh"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn outline">Refresh catalog</button></form>{% endif %}
+<a class="btn outline" href="/mappings/providers/new?provider={{p.key}}&amp;mode={{p.mode}}">{{'Connection settings' if p.mode=='feed' else 'Replace catalog file'}}</a></div>{% endif %}</header>
+<section class="p-panel"><div class="p-title"><div><h2>Catalog variants</h2><p>Choose the exact product and variant to map to a Shopify SKU.</p></div></div>
+<form class="p-filters"><label>Search catalog<input name="q" type="search" value="{{q}}" placeholder="Product, SKU or variant ID"></label><button class="btn outline">Search</button>{% if q %}<a class="p-link" href="/mappings/providers/{{p.key}}">Clear</a>{% endif %}</form>
+<div class="table-wrap"><table><thead><tr><th>Product</th><th>Supplier SKU</th><th>Variant ID</th><th>Print areas</th><th></th></tr></thead>
+<tbody>{% for r in rows %}<tr><td><b>{{r.product_name}}</b><small>{{r.product_id}}</small></td><td>{{r.sku}}</td><td>{{r.variant_id}}</td><td>{{r.print_areas|join(', ')}}</td><td><a class="btn outline small" href="/mappings/new?provider={{p.key}}&amp;variant={{variant_key(r)}}">Map variant</a></td></tr>{% else %}<tr><td colspan="5" class="emptyrow">No matching variants.</td></tr>{% endfor %}</tbody></table></div>
+<div class="p-pager"><span>{{total}} variants · Page {{page}} of {{pages}}</span>{% if page>1 %}<a href="?q={{q|urlencode}}&amp;page={{page-1}}">Previous</a>{% endif %}{% if page<pages %}<a href="?q={{q|urlencode}}&amp;page={{page+1}}">Next</a>{% endif %}</div></section>{% endblock %}

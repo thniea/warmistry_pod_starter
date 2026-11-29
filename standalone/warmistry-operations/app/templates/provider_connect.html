@@ -1,0 +1,22 @@
+{% extends 'provider_layout.html' %}{% block crumb %} / {{'Connection settings' if p else 'Add provider'}}{% endblock %}
+{% block workspace %}
+<header class="ph"><div><h1>{{'Update ' ~ p.name if p else 'Add provider'}}</h1><p>Connect a product catalog to make the provider’s variants available for mapping.</p></div></header>
+{% if error %}<div class="warning" role="alert">{{error}}</div>{% endif %}
+<div class="p-columns"><section class="p-panel p-form"><h2>Catalog connection</h2>
+<nav class="p-tabs" aria-label="Connection method">{% for v,label in [('feed','HTTPS feed'),('file','Catalog file')] %}<a href="?mode={{v}}{% if p %}&amp;provider={{p.key}}{% endif %}" {% if mode==v %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}</nav>
+<form action="/mappings/providers/connect" method="post" enctype="multipart/form-data" class="p-stack">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="mode" value="{{mode}}">{% if p %}<input type="hidden" name="provider" value="{{p.key}}">{% else %}
+<label>Provider name<input name="name" value="{{name|default('')}}" maxlength="100" required placeholder="Name used by your print partner"></label>{% endif %}
+{% if mode=='file' %}<label>Catalog file<input type="file" name="catalog" accept=".csv,.json,text/csv,application/json" required></label><small>CSV or JSON, up to 2 MB. Upload a replacement when the catalog changes.</small>
+{% else %}
+<label>Catalog URL<input type="url" name="url" {% if not p or p.mode!='feed' %}required{% endif %} placeholder="https://supplier.example/catalog.csv"></label>
+{% if p and p.mode=='feed' %}<small>Leave the URL and access key blank to keep the current connection. Enter a fresh key when changing the URL.</small>{% endif %}<div class="fields two"><label>Authentication<select name="auth"><option value="none">Public feed</option><option value="bearer" {% if auth=='bearer' %}selected{% endif %}>Bearer token</option><option value="api-key" {% if auth=='api-key' %}selected{% endif %}>X-API-Key</option></select></label>
+<label>Access key<input type="password" name="token" autocomplete="new-password" placeholder="For authenticated feeds"></label></div>
+<p class="soft-note">Use the supplier’s catalog endpoint. Warmistry verifies the feed before saving it.</p>{% endif %}
+<details class="p-field-settings"><summary>Match supplier field names</summary><p>Use these settings when the supplier uses different column names or nests its variants inside a JSON response.</p>
+<label>JSON path to variant list<input name="list_path" value="{{schema.list}}" placeholder="e.g. data.variants"></label>
+<div class="fields two">{% for key,label,default in [('product_field','Product ID','product_id'),('name_field','Product name','product_name'),('variant_field','Variant ID','variant_id'),('sku_field','Supplier SKU','sku'),('areas_field','Print areas','print_areas')] %}
+<label>{{label}} field<input name="{{key}}" value="{{schema.fields.get(default,default)}}" required></label>{% endfor %}</div></details>
+<div class="p-actions"><button class="btn primary">{{'Import catalog' if mode=='file' else 'Verify & connect'}}</button><a class="btn outline" href="{{'/mappings/providers/' ~ p.key if p else '/mappings'}}">Cancel</a></div>
+</form></section><aside class="p-panel p-help"><h2>Catalog format</h2><p>Provide one row per variant. Use the template below or match the fields to your supplier’s catalog.</p><ul><li><code>product_id</code> and <code>product_name</code></li><li><code>variant_id</code> and supplier <code>sku</code></li><li><code>print_areas</code>, such as <code>front,back</code></li></ul><a class="p-link" href="/mappings/providers/template.csv">Download CSV template ↓</a><hr><p>This connection supports catalog lookup and SKU mapping. Direct order dispatch requires a fulfillment integration for this provider.</p></aside></div>
+{% endblock %}
