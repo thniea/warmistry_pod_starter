@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
-from .models import Activity, DirectSku, Item, Mapping, Order, State
+from .models import Activity, CatalogProvider, DirectSku, Item, Mapping, Order, State
 from .teeinblue_crosswalk import parse_shopify_campaign_sku
 
 CATALOG = 'teeinblue_product_base_directory'
@@ -17,14 +17,24 @@ SUPPORTED = {'dreamship', 'printway', 'merchize'}
 PROVIDERS = SUPPORTED | {'printify', 'printbelle'}
 
 
-def directory(payload):
+def catalog_names(db):
+    if 'catalog_provider_names' not in db.info:
+        names = {}
+        for key, name in db.execute(select(CatalogProvider.key, CatalogProvider.name)):
+            names[key] = names[name.strip().lower()] = key
+        db.info['catalog_provider_names'] = names
+    return db.info['catalog_provider_names']
+
+
+def directory(payload, *, registered=None):
     if not isinstance(payload, list) or not 0 < len(payload) <= 5000:
         raise ValueError('Provide the Product Base list from the Teeinblue portal.')
     routes = {}
     for base in payload:
         provider = str(base['provider']).lower().strip()
+        provider = (registered or {}).get(provider, provider)
         base_id = str(base['base'])
-        if provider not in PROVIDERS or not base_id.isascii() or not base_id.isdigit():
+        if (provider not in PROVIDERS and provider not in (registered or {})) or not base_id.isascii() or not base_id.isdigit():
             raise ValueError('Invalid Product Base or provider name.')
         if not isinstance(base['areas'], list) or not isinstance(base['variants'], list):
             raise ValueError('The print area or variant table is missing.')
@@ -157,6 +167,8 @@ def assign_source(db, item, route, observed='', protected=False):
     source = observed or (route or {}).get('provider', '')
     if not source:
         return 'missing'
+    if source not in SUPPORTED and source != 'conflict':
+        source = catalog_names(db).get(source.lower(), source)
     item.provider_hint = source
     if source == 'conflict' or (route and (source != route['provider'] or route.get('changed'))):
         return 'conflict'

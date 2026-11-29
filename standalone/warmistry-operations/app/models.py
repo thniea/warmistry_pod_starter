@@ -283,3 +283,13 @@ class AiArtwork(Base):
     @property
     def file_key(self):
         return f'database/{self.id}.png'
+
+
+class CatalogProvider(Base):
+    __tablename__ = 'catalog_providers'
+    key: Mapped[str] = mapped_column(String(30), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    mode: Mapped[str] = mapped_column(String(8))
+    connection: Mapped[str] = mapped_column(Text, default='')
+    catalog: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

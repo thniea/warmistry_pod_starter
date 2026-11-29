@@ -19,6 +19,10 @@ def local_issue(db, order, mappings=None):
         if item.remaining <= 0:
             continue
         if item.provider not in order_actions.PROVIDERS:
+            if item.provider:
+                from .models import CatalogProvider
+                if db.get(CatalogProvider, item.provider):
+                    return 'Arrange fulfillment with catalog-only provider'
             return 'Check provider assignment'
         mapping = mappings.get(item.sku) if mappings is not None else db.get(DirectSku, item.sku)
         if not mapping or not mapping.confirmed or (mapping.provider, mapping.provider_variant_id) != (item.provider, item.variant_id):

@@ -108,7 +108,9 @@ def drawer_context(db, order):
 
 def listing(db, q, status, provider, stage, page, *, search_email=True, window=None):
     q = q.strip()[:100]
-    provider = provider if provider in PROVIDERS else ''
+    from .models import CatalogProvider
+    providers = {**PROVIDERS, **dict(db.execute(select(CatalogProvider.key, CatalogProvider.name)).all())}
+    provider = provider if provider in providers else ''
     legacy_stage = {'fulfilled':'shipped', 'cancelled':'canceled', 'production':'sent', 'partial':'sent',
                     'pending_review':'ready', 'reviewed':'ready'}
     if stage in ('reconcile','unpaid','refunded'):
@@ -181,5 +183,5 @@ def listing(db, q, status, provider, stage, page, *, search_email=True, window=N
         query = urlencode({k: v for k, v in params.items() if v})
         return '/orders' + ('?' + query if query else '')
 
-    return dict(rows=rows, counts=counts, tabs=TABS, providers=PROVIDERS, stages=STAGES,
+    return dict(rows=rows, counts=counts, tabs=TABS, providers=providers, stages=STAGES,
                 page=page, count=count, q=q, provider=provider, status=status, stage=stage, list_url=list_url, window=window)

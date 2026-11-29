@@ -1,0 +1,17 @@
+{% extends 'provider_layout.html' %}{% block crumb %} / Add product mapping{% endblock %}
+{% block workspace %}
+<header class="ph"><div><h1>Add product mapping</h1><p>{{'Choose the provider that makes this product.' if cards is defined else 'Match the Shopify SKU to the exact supplier variant and print areas.'}}</p></div></header>
+{% if error %}<div class="warning" role="alert">{{error}}</div>{% endif %}
+{% if cards is defined %}<section class="p-panel p-picker"><h2>Select provider</h2>
+{% for c in cards %}<a class="p-choice" href="/mappings/new?provider={{c.key}}"><span class="p-mark mark-{{c.key if c.native else 'custom'}}" aria-hidden="true">{{c.name[:1]}}</span><span><b>{{c.name}}</b><small>{{'Direct fulfillment' if c.native else 'Catalog mapping'}}</small></span><span aria-hidden="true">→</span></a>{% endfor %}
+{% if can('api_admin') %}<a class="p-link" href="/mappings/providers/new">Add a provider</a>{% endif %}</section>
+{% elif provider=='merchize' %}
+<section class="p-panel p-picker"><h2>Merchize</h2><a class="p-link" href="/mappings/merchize/catalog">Find a Merchize catalog variant →</a>{% if options %}<form class="p-stack" method="post" action="/mappings/merchize/variant">
+<input type="hidden" name="csrf" value="{{csrf}}"><label>Product and Teeinblue variant<select name="tib_id" required><option value="">Choose a product and size</option>{% for vid,r in options %}<option value="{{vid}}">{{r.name}} · {{r.variant[2:]|join(' / ')}} · {{r.fulfilled}} · {{r.areas|join(', ')}}</option>{% endfor %}</select></label>
+<label>Shopify SKU<input name="sku" required placeholder="4nv_…"></label><label class="checkrow"><input type="checkbox" name="verified" value="yes" required> I verified the size, packaging and print areas.</label><button class="btn primary">Verify catalog &amp; save mapping</button></form>{% endif %}
+<details class="more-tools" {% if fulfilled and not options %}open{% endif %}><summary>Map a new Teeinblue Product Base</summary>{% include 'provider_merchize_new.html' %}</details></section>
+{% else %}<section class="p-panel p-picker"><h2>{{p.name}} · {{row.product_name}}</h2><dl class="p-spec"><dt>Supplier SKU</dt><dd>{{row.sku}}</dd><dt>Product / variant</dt><dd>{{row.product_id}} / {{row.variant_id}}</dd><dt>Print areas</dt><dd>{{row.print_areas|join(', ')}}</dd></dl>
+<form class="p-stack" method="post" action="/mappings/providers/{{p.key}}/map"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="variant" value="{{variant}}">
+<label>Shopify SKU<input name="sku" value="{{sku|default('')}}" required maxlength="250" placeholder="Enter the SKU from your store"></label><label class="checkrow"><input type="checkbox" name="verified" value="yes" required> I verified the product, variant and print areas.</label>
+<div class="p-actions"><button class="btn primary">Save product mapping</button><a class="btn outline" href="/mappings/providers/{{p.key}}">Change variant</a></div></form></section>{% endif %}
+{% endblock %}

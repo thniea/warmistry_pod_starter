@@ -2,10 +2,10 @@
 {% block breadcrumb %}<a href="/mappings">Providers & SKUs</a> / Mapping assistant{% endblock %}
 {% block title %}Product mapping assistant · Warmistry{% endblock %}
 {% block content %}
-<div class="pageheading"><div><div class="overline">ASSISTED PRODUCT MAPPING / READ-ONLY DISCOVERY</div>
-<h1>Product mapping assistant</h1><p>Check the Teeinblue Product Base against the provider catalog, choose a variant returned by the API and save a draft for administrator approval.</p></div>
+<div class="pageheading"><div>
+<h1>Map a {{provider|capitalize}} product</h1><p>Find the original Teeinblue Product Base, then choose the matching supplier variant.</p></div>
 <a class="btn outline" href="/mappings">← Providers & SKUs</a></div>
-<div class="notice subtle">A product name alone cannot verify a mapping. Lookups are read-only. Printify is retired for new orders.</div>
+
 <section class="panel">
 <div class="panel-heading"><div><h2>1 · Enter a Teeinblue Product Base</h2><p>Enter the ID from the Product Base URL, select a provider and search its catalog by product code or keyword.</p></div></div>
 <form method="get" action="/mappings/assistant" class="padding24">

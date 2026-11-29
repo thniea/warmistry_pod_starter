@@ -5,7 +5,7 @@ from datetime import datetime,timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .staff_metrics import record_rework
-from .source_routing import get_routes, source_for, assign_source, observed_providers
+from .source_routing import catalog_names, get_routes, source_for, assign_source, observed_providers
 from .models import Customer,Order,Item,Mapping,Job,Activity
 
 PROVIDERS={'printify','printway','dreamship','merchize'}
@@ -200,7 +200,12 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
         if route or observed_provider:
             assign_source(db, item, route, observed_provider, protected)
         mapped=db.get(Mapping,item.sku) if item.sku else None
+        if mapped and mapped.provider not in PROVIDERS and item.provider_hint:
+            hint = item.provider_hint.strip().lower()
+            item.provider_hint = catalog_names(db).get(hint, hint)
         source_allows = not route or (not route.get('changed') and mapped and item.provider_hint == mapped.provider)
+        if mapped and mapped.provider not in PROVIDERS and item.provider_hint:
+            source_allows = source_allows and item.provider_hint.strip().lower() == mapped.provider
         if mapped and source_allows and not protected and not item.reviewed and (not item.provider or item.provider==mapped.provider):
             for field in ('provider','catalog_id','product_id','variant_id','blueprint_id','print_provider_id','printarea_key','maker_location','product_location'):
                 if not getattr(item,field) or field=='provider':setattr(item,field,getattr(mapped,field))
