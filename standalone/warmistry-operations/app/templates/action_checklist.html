@@ -1,5 +1,5 @@
 <template data-current-milestone>{% with o=order %}{% include "order_status.html" %}{% endwith %}</template>
-<ul class="automatic-checks" aria-label="Automatic checks">
+<ul data-automatic-checks class="automatic-checks" aria-label="Automatic checks">
 {% for check in action.checked %}
   <li class="check-{{check.level}}">
     <span class="check-mark" aria-hidden="true">{{'✓' if check.level=='ok' else '!' if check.level=='warning' else '×'}}</span>
@@ -8,6 +8,7 @@
   </li>
 {% endfor %}
 </ul>
+{% if action.mode %}
 <form method="post" action="/orders/{{order.id}}/decision" data-order-decision>
   <input type="hidden" name="csrf" value="{{csrf}}">
   <input type="hidden" name="version" value="{{action.version}}">
@@ -19,3 +20,4 @@
     {% if action.mode=='approve' %}Approve print files{% elif action.mode=='send' %}{{'Send test order' if test_mode else 'Send to printer'}}{% else %}{{'Approve & send test order' if test_mode else 'Approve & send to printer'}}{% endif %}
   </button>
 </form>
+{% endif %}

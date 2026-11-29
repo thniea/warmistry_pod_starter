@@ -5,7 +5,7 @@
 {% block title %}{{order.name}} · Warmistry{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/static/order-actions.css?v=1">
-<script src="/static/order-actions.js?v=2" defer></script>
+<script src="/static/order-actions.js?v=3" defer></script>
 {% set evidence = order.teeinblue_fulfillment %}
 {% set lines = obj(evidence.lines_json,{}) if evidence else {} %}
 <div class="order-work" data-order-page>
@@ -39,7 +39,7 @@
 {% set state = work[item.id] %}{% set route=source_routes.get(item.sku,{}) %}
 {% set source=order_sources.get(item.id) or route.get('provider') or item.provider_hint %}
 <section class="panel work-product" id="item-{{item.id}}" aria-label="Product {{loop.index}}">
-  <div class="work-section-heading"><h2>Product and print files</h2><span class="review-badge {{'approved' if state.approved else ''}}">{{'Print files approved' if state.approved else 'Awaiting approval'}}</span></div>
+  <div class="work-section-heading"><h2>Product and print files</h2><span class="review-badge {{'approved' if state.approved else ''}}">{{'Print files approved' if state.approved else 'Review in Printify' if action.manual_printify and item.provider=='printify' else 'Awaiting approval'}}</span></div>
   <div class="product-review">
     <div>{% include 'artwork_gallery.html' %}</div>
     <div class="product-facts"><h3>{{item.title}}</h3>

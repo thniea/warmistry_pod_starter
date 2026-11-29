@@ -42,12 +42,12 @@
   <div class="overview-grid">
     <div class="overview-column">
     <section class="panel work-queue" aria-labelledby="queue-heading">
-      <div class="panel-heading"><div><h2 id="queue-heading">Work queue</h2><p>Flagged orders first, then ready orders. Oldest first in each group.</p></div></div>
+      <div class="panel-heading"><div><h2 id="queue-heading">Work queue</h2><p>Flagged orders first. Orders within each group are listed oldest first.</p></div></div>
       {% if sales.work_queue %}
       <table><thead><tr><th scope="col">Order</th><th scope="col">Next action</th><th scope="col">Placed</th></tr></thead>
         <tbody>{% for row in sales.work_queue %}
           <tr><td><a class="row-link" href="/orders/{{row.id}}">{{row.name}}</a></td>
-            <td><span class="queue-action {{'flag' if row.issue else 'ready'}}">{{row.issue|contact_text if row.issue else 'Review and send'}}</span></td>
+            <td><span class="queue-action {{'flag' if row.issue else 'ready'}}">{{row.issue|contact_text if row.issue else 'Fulfill in Printify' if row.manual else 'Review and send'}}</span></td>
             <td>{% if row.day %}<time datetime="{{row.day}}">{{row.day.strftime('%b %d, %Y')}}</time>{% else %}—{% endif %}</td>
           </tr>
         {% endfor %}</tbody>

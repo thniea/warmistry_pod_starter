@@ -11,27 +11,25 @@ from . import order_actions
 from .db import SessionLocal
 from .ingestion import obj
 from .models import DirectSku, Item, Job, Order, OrderCheckResult, TeeinblueFulfillment
-from .order_status import Status, fulfillment
+from .order_status import PRINTIFY_FULFILLMENT, Status, fulfillment
+from .printify_catalog import mapped_item
 
 
 def local_issue(db, order, mappings=None):
     for item in order.items:
         if item.remaining <= 0:
             continue
-        if item.provider not in order_actions.PROVIDERS:
-            if item.provider == 'printify':
-                mapping = mappings.get(item.sku) if mappings is not None else db.get(DirectSku, item.sku)
-                if (mapping and mapping.confirmed and mapping.provider == 'printify' and
-                        mapping.provider_variant_id == item.variant_id and item.blueprint_id and item.print_provider_id):
-                    return 'Printify catalog mapped · fulfill in Printify'
+        mapping = mappings.get(item.sku) if mappings is not None else db.get(DirectSku, item.sku)
+        if item.provider == 'printify':
+            if not mapped_item(db, item, mapping):
                 return 'SKU mapping requires attention'
+        elif item.provider not in order_actions.PROVIDERS:
             if item.provider:
                 from .models import CatalogProvider
                 if db.get(CatalogProvider, item.provider):
                     return 'Arrange fulfillment with catalog-only provider'
             return 'Check provider assignment'
-        mapping = mappings.get(item.sku) if mappings is not None else db.get(DirectSku, item.sku)
-        if not mapping or not mapping.confirmed or (mapping.provider, mapping.provider_variant_id) != (item.provider, item.variant_id):
+        elif not mapping or not mapping.confirmed or (mapping.provider, mapping.provider_variant_id) != (item.provider, item.variant_id):
             return 'SKU mapping requires attention'
         if not obj(item.designs_json, []) and not item.artwork_overrides:
             return 'Missing print file'
@@ -55,7 +53,13 @@ def readiness(db, order, mappings=None, checks=None, rules=None):
     if issue:
         return Status(issue=issue)
     row = checks.get(order.id) if checks is not None else db.get(OrderCheckResult, order.id)
-    if not row or not valid(row, order_actions.describe(db, order, set(), None, rules=rules)['check_version']):
+    if row is None and not any(i.remaining > 0 and i.provider == 'printify' for i in order.items):
+        return Status(detail='Automatic checks pending')
+    action = order_actions.describe(db, order, set(), None, rules=rules)
+    fresh = valid(row, action['check_version'])
+    if action['manual_printify']:
+        return Status(issue=row.issue if fresh else '', detail=PRINTIFY_FULFILLMENT)
+    if not fresh:
         return Status(detail='Automatic checks pending')
     return Status(issue=row.issue) if row.issue else Status('ready')
 
@@ -64,7 +68,7 @@ def remember(db, order, action, started):
     # An approval-only checklist can omit the dispatch-mode check.
     errors = [check['detail'] for check in action['checked'] if check['level'] == 'error']
     if (action['rules'].test_mode and any(p != 'dreamship' for p in action['groups'])) or (
-            not action['rules'].test_mode and not action['rules'].live_enabled):
+            action['groups'] and not action['rules'].test_mode and not action['rules'].live_enabled):
         errors.append('Dispatch disabled for the selected mode')
     insert = pg_insert if db.get_bind().dialect.name == 'postgresql' else sqlite_insert
     stmt = insert(OrderCheckResult).values(order_id=order.id, version=action['check_version'],

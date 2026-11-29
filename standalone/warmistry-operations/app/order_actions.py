@@ -19,6 +19,7 @@ from .ingestion import review_form_signature, signature
 from .models import Activity, DirectSku, Item, Order, State, TeeinblueFulfillment
 from .order_detail import ACCEPTED, contact
 from .providers import artwork_manifest, ProviderError
+from .printify_catalog import mapped_item
 from .source_routing import CATALOG, get_routes, observed_providers, source_for, variant_profile
 
 
@@ -39,7 +40,8 @@ def describe(db, order, permissions, actor_id, *, rules=None):
     approved = bool(active) and all(i.reviewed and i.review_signature == signature(i) for i in active)
     split = rules.separate_approver and not rules.test_mode
     mode = ''
-    if not sent and active:
+    manual_printify = not sent and any(i.provider == 'printify' for i in active)
+    if not sent and active and not manual_printify:
         if approved and dispatch and (not split or all(i.reviewed_by and i.reviewed_by != actor_id for i in active)):
             mode = 'send'
         elif review and not approved:
@@ -53,11 +55,13 @@ def describe(db, order, permissions, actor_id, *, rules=None):
         evidence.append([item.id, review_form_signature(item), item.reviewed, item.reviewed_by, item.review_signature,
                          variant_profile(mapping) if mapping and mapping.confirmed else None, route.get('spec'),
                          route.get('print_areas'), route.get('changed'), item.provider_hint, observed.get(item.id)])
+        if item.provider == 'printify':
+            evidence[-1].append(mapped_item(db, item, mapping))
     version = digest([order.id, order.dispatch_reference, order.customer_name, order.customer_email, evidence,
                       order.cancelled, order.fulfillment, order.payment, rules.mode, rules.live_enabled, split,
                       [order.teeinblue_fulfillment.status, order.teeinblue_fulfillment.blocks_dispatch] if order.teeinblue_fulfillment else None,
                       [(job.id, job.status, job.needs_attention) for job in order.jobs]])
-    return dict(active=active, groups=groups, sent=sent, mode=mode, rules=rules, check_version=version, version=digest([version, mode]),
+    return dict(active=active, groups=groups, sent=sent, mode=mode, manual_printify=manual_printify, rules=rules, check_version=version, version=digest([version, mode]),
                 checked=[], blocked=False, warning=False, proof='')
 
 
@@ -96,13 +100,19 @@ def inspect(db, order, state):
         return state
     if any(job.status not in ACCEPTED | {'ready'} or job.needs_attention for job in order.jobs):
         row('Warmistry dispatch', 'A previous dispatch requires reconciliation.', 'error', '#dispatch-records')
-    if any(i.provider not in PROVIDERS for i in state['active']):
-        item = next(i for i in state['active'] if i.provider not in PROVIDERS)
+    for item in state['active']:
+        if item.provider == 'printify':
+            mapping = db.get(DirectSku, item.sku)
+            if mapped_item(db, item, mapping):
+                row('SKU mapping · ' + item.sku, f'Confirmed for Printify · variant {item.variant_id}.')
+            else:
+                row('SKU mapping · ' + item.sku, 'Verify the Printify product and variant.', 'error', f'#mapping-{item.id}')
+    unsupported = next((i for i in state['active'] if i.provider not in PROVIDERS and i.provider != 'printify'), None)
+    if unsupported is not None:
+        item = unsupported
         from .models import CatalogProvider
         partner = db.get(CatalogProvider, item.provider) if item.provider else None
         detail = f'{partner.name} is catalog-only. Arrange fulfillment with the provider.' if partner else 'Assign a supported provider to every remaining line.'
-        if item.provider == 'printify':
-            detail = 'Printify catalog connection · fulfill this order in Printify.'
         row('Provider assignment', detail, 'error', f'#mapping-{item.id}')
     address = contact(order)['validation']
     valid = address.startswith('✓') and bool(order.customer_name.strip() or json.loads(order.shipping_json or '{}').get('name'))

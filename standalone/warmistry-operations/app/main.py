@@ -676,7 +676,7 @@ def action_checks(order_id:int, version:str, request:Request,
     if not order:
         raise HTTPException(404)
     action = order_actions.describe(db, order, request.state.permissions, u.id)
-    if action['version'] != version or not action['mode']:
+    if action['version'] != version or not (action['mode'] or action['manual_printify']):
         raise HTTPException(409, detail='Reload the order before reviewing.')
     started = datetime.now(timezone.utc)
     order_actions.inspect(db, order, action)

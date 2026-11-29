@@ -6,6 +6,7 @@ from sqlalchemy.orm import object_session, selectinload
 from .ingestion import obj
 from .models import DirectSku, Order, OrderCheckResult
 
+PRINTIFY_FULFILLMENT = 'Manual fulfillment in Printify'
 STAGES = {'ready': 'Ready', 'sent': 'Sent', 'shipped': 'Shipped', 'delivered': 'Delivered', 'canceled': 'Canceled'}
 SENT = {'submitted', 'accepted', 'production', 'sent', 'partially_sent', 'partial'}
 SHIPPED = {'fulfilled', 'shipped'}
