@@ -276,7 +276,7 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
     return render(request,'order.html',{'order':o, **drawer_context(db, o),
                                        **order_detail.page_context(db,o,inspections,galleries),
                                        'providers':DIRECT_PROVIDERS,
-                                       'catalog_provider_names':dict(db.execute(select(provider_workspace.CatalogProvider.key,provider_workspace.CatalogProvider.name)).all()),
+                                       'catalog_provider_names':{**dict(db.execute(select(provider_workspace.CatalogProvider.key,provider_workspace.CatalogProvider.name)).all()),'printify':'Printify'},
                                        'action':order_actions.describe(db,o,request.state.permissions,u.id),
                                        'ai_faces':ai_artwork.gallery(db,o,routes,galleries),'ai_available':bool(ai_artwork.api_key()),
                                        'source_routes':routes,'galleries':galleries,'edit_lock':edit_lock,
@@ -786,7 +786,9 @@ def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=F
     return redirect(f'/customers/{customer_id}','Saved to the customer profile.')
 
 
+from . import printify_catalog
 provider_workspace.install(app, permit, guard, render, redirect, get_db)
+printify_catalog.install(app, permit, guard, render, redirect, get_db)
 
 
 @app.get('/mappings',response_class=HTMLResponse)

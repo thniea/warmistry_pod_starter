@@ -19,6 +19,12 @@ def local_issue(db, order, mappings=None):
         if item.remaining <= 0:
             continue
         if item.provider not in order_actions.PROVIDERS:
+            if item.provider == 'printify':
+                mapping = mappings.get(item.sku) if mappings is not None else db.get(DirectSku, item.sku)
+                if (mapping and mapping.confirmed and mapping.provider == 'printify' and
+                        mapping.provider_variant_id == item.variant_id and item.blueprint_id and item.print_provider_id):
+                    return 'Printify catalog mapped · fulfill in Printify'
+                return 'SKU mapping requires attention'
             if item.provider:
                 from .models import CatalogProvider
                 if db.get(CatalogProvider, item.provider):

@@ -67,7 +67,16 @@ def get_routes(db):
 
 def source_for(routes, sku):
     parsed = parse_shopify_campaign_sku(sku)
-    return routes.get(parsed['tib_variant_id']) if parsed else None
+    route = routes.get(parsed['tib_variant_id']) if parsed else None
+    return scoped_route(route)
+
+
+def scoped_route(route):
+    if route and route.get('provider') == 'dreamship' and route.get('variant_areas'):
+        keys = route['variant_areas']
+        return dict(route, areas=keys, print_areas=[a for a in route['print_areas']
+                    if str(a[1]).lower().removeprefix('artwork_') in keys])
+    return route
 
 
 def observed_providers(order):
@@ -105,10 +114,14 @@ def matches_source(row, route):
 def store_directory(db, routes, *, partial=False):
     state = db.get(State, CATALOG, with_for_update=True)
     old = json.loads(state.value) if state else {}
+    for vid, route in routes.items():
+        previous = old.get(vid, {})
+        if previous.get('spec') == route['spec'] and previous.get('variant_areas'):
+            route['variant_areas'] = previous['variant_areas']
     approved = {}
     for row in db.scalars(select(DirectSku).where(DirectSku.confirmed.is_(True))):
         route = routes.get(row.teeinblue_variant_id)
-        if route and matches_source(row, route):
+        if route and matches_source(row, scoped_route(route)):
             approved.setdefault(row.teeinblue_variant_id, set()).add(json.dumps(variant_profile(row)))
     for vid, route in routes.items():
         profiles = approved.get(vid, set())
@@ -172,6 +185,21 @@ def assign_source(db, item, route, observed='', protected=False):
     item.provider_hint = source
     if source == 'conflict' or (route and (source != route['provider'] or route.get('changed'))):
         return 'conflict'
+    if source == 'printify' and route and not protected and not item.reviewed and not item.review_signature:
+        saved = db.get(DirectSku, item.sku)
+        rule = db.get(Mapping, item.sku)
+        if (saved and saved.confirmed and saved.provider == source and rule and rule.provider == source
+                and saved.teeinblue_product_base_id == route['base'] and saved.fulfillment_catalog_id == route['catalog']
+                and saved.provider_variant_id == rule.variant_id == route['fulfilled'] and rule.blueprint_id == route['catalog']
+                and rule.print_provider_id.isdigit() and item.provider in ('', source)
+                and json.loads(saved.printarea_keys_json) == route['areas']):
+            fields = {**approval_fields(saved), 'blueprint_id':rule.blueprint_id, 'print_provider_id':rule.print_provider_id}
+            if any(getattr(item,k) and getattr(item,k) != v for k,v in fields.items()
+                   if k != 'printarea_key' or item.variant_id or item.printarea_key != 'front'):
+                return 'conflict'
+            for k,v in fields.items():
+                setattr(item,k,v)
+            return 'mapped'
     if source not in SUPPORTED:
         return 'legacy'
     if item.provider and item.provider != source:
@@ -182,11 +210,12 @@ def assign_source(db, item, route, observed='', protected=False):
         item.provider = source
     if not route:
         return 'source_only'
-    row = confirmed_for(db, item.sku, route)
+    row = confirmed_for(db, item.sku, scoped_route(route))
     if not row:
         return 'source_only'
     fields = approval_fields(row)
-    if any(getattr(item, k) and getattr(item, k) != v for k, v in fields.items()):
+    if any(getattr(item, k) and getattr(item, k) != v for k, v in fields.items()
+           if k != 'printarea_key' or item.variant_id or item.printarea_key != 'front'):
         return 'conflict'
     for key, value in fields.items():
         setattr(item, key, value)

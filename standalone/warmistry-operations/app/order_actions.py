@@ -101,6 +101,8 @@ def inspect(db, order, state):
         from .models import CatalogProvider
         partner = db.get(CatalogProvider, item.provider) if item.provider else None
         detail = f'{partner.name} is catalog-only. Arrange fulfillment with the provider.' if partner else 'Assign a supported provider to every remaining line.'
+        if item.provider == 'printify':
+            detail = 'Printify catalog connection · fulfill this order in Printify.'
         row('Provider assignment', detail, 'error', f'#mapping-{item.id}')
     address = contact(order)['validation']
     valid = address.startswith('✓') and bool(order.customer_name.strip() or json.loads(order.shipping_json or '{}').get('name'))

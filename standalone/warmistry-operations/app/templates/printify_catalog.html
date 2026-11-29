@@ -1,0 +1,10 @@
+{% extends 'provider_layout.html' %}{% block crumb %} / Printify catalog{% endblock %}
+{% block workspace %}<header class="ph"><div><h1>Printify shop products</h1><p>Choose a reference product with the same blueprint, print provider and enabled variant as the Teeinblue SKU.</p></div></header>
+<section class="p-panel">{% if error %}<p class="warning" role="alert">{{error}}</p>{% endif %}
+{% for p in rows %}<details class="p-product"><summary>{{p.name}} · Blueprint {{p.blueprint}} · Print provider {{p.printer}}</summary>
+<form class="p-stack" method="post" action="/mappings/printify/map"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="product_id" value="{{p.id}}">
+<label>Shopify SKU<input name="sku" required placeholder="4nv_…"></label>
+<label class="checkrow"><input type="checkbox" name="verified" value="yes" required> I verified the product, size and printed sides.</label>
+<button class="btn primary">Verify variant &amp; save mapping</button></form></details>
+{% else %}{% if not error %}<p class="emptyrow">No products found in this Printify shop.</p>{% endif %}{% endfor %}
+<div class="p-pager"><span>Page {{page}} of {{last}}</span>{% if page>1 %}<a href="?page={{page-1}}">Previous</a>{% endif %}{% if page<last %}<a href="?page={{page+1}}">Next</a>{% endif %}</div></section>{% endblock %}

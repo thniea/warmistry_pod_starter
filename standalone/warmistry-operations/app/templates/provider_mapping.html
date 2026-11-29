@@ -3,7 +3,7 @@
 <header class="ph"><div><h1>Add product mapping</h1><p>{{'Choose the provider that makes this product.' if cards is defined else 'Match the Shopify SKU to the exact supplier variant and print areas.'}}</p></div></header>
 {% if error %}<div class="warning" role="alert">{{error}}</div>{% endif %}
 {% if cards is defined %}<section class="p-panel p-picker"><h2>Select provider</h2>
-{% for c in cards %}<a class="p-choice" href="/mappings/new?provider={{c.key}}"><span class="p-mark mark-{{c.key if c.native else 'custom'}}" aria-hidden="true">{{c.name[:1]}}</span><span><b>{{c.name}}</b><small>{{'Direct fulfillment' if c.native else 'Catalog mapping'}}</small></span><span aria-hidden="true">→</span></a>{% endfor %}
+{% for c in cards %}<a class="p-choice" href="/mappings/new?provider={{c.key}}"><span class="p-mark mark-{{c.key if c.native else 'custom'}}" aria-hidden="true">{{c.name[:1]}}</span><span><b>{{c.name}}</b><small>{{'Direct fulfillment' if c.native and c.key!='printify' else 'Catalog mapping'}}</small></span><span aria-hidden="true">→</span></a>{% endfor %}
 {% if can('api_admin') %}<a class="p-link" href="/mappings/providers/new">Add a provider</a>{% endif %}</section>
 {% elif provider=='merchize' %}
 <section class="p-panel p-picker"><h2>Merchize</h2><a class="p-link" href="/mappings/merchize/catalog">Find a Merchize catalog variant →</a>{% if options %}<form class="p-stack" method="post" action="/mappings/merchize/variant">
