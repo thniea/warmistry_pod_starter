@@ -1,0 +1,28 @@
+<div data-catalog-page data-next="{{next_url}}">
+{% if error %}<p class="warning" role="alert">{{error}}</p>{% endif %}
+{% for c in cards %}
+<article class="catalog-card" data-product="{{c.key}}" data-facets="{{(c.categories or ([c.group] if c.group else []))|tojson|forceescape}}" data-terms="{{c.name}} {{c.code}} {{c.search}} {{c.categories|join(' ')}} {{c.group}}">
+  <div class="catalog-photo">
+    {% if c.image %}<img src="{{c.image}}" alt="{{c.name}} supplier catalog photo" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}
+    <span class="photo-empty" {% if c.image %}hidden{% endif %}>Supplier photo unavailable</span>
+  </div>
+  <div class="catalog-description">
+    {% if c.categories %}<p class="catalog-category">{{c.categories|join(' · ')}}</p>{% elif c.group %}<p class="catalog-category">Warmistry group · {{c.group}}</p>{% endif %}
+    <h2>{{c.name}}</h2><p class="catalog-code">{{c.code}}{% if c.supplier_url %} · <a href="{{c.supplier_url}}" target="_blank" rel="noopener noreferrer">Supplier page</a>{% endif %}</p>
+    {% if c.href %}<a class="btn outline small" href="{{c.href}}">Map this product</a>
+    {% else %}<details class="catalog-choices"><summary>Choose variant</summary><div data-variants>
+      {% for v in c.variants %}<div class="catalog-variant" data-choice="{{v.key}}">
+        {% if provider=='printify' %}<details><summary>{{v.name}} <small>#{{v.id}} · {{v.sides}}</small></summary>
+          <form class="p-stack" method="post" action="/mappings/printify/map">
+            <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="product_id" value="{{v.ref}}"><input type="hidden" name="selected_variant" value="{{v.id}}"><input type="hidden" name="selected_printer" value="{{c.printer}}">
+            <label>Shopify SKU<input name="sku" value="{{sku}}" list="catalog-skus" required placeholder="4nv_…"></label>
+            <label class="checkrow"><input type="checkbox" name="verified" value="yes" required> I verified the product, size and printed sides.</label>
+            <button class="btn primary small">Verify variant &amp; save mapping</button>
+          </form></details>
+        {% else %}<div><strong>{{v.name}}</strong><small>{{v.id}}{% if v.sides %} · {{v.sides}}{% endif %}</small></div><a class="p-link" href="{{v.href}}">Map variant</a>{% endif %}
+      </div>{% endfor %}
+      </div><p class="catalog-no-variants" {% if c.variants %}hidden{% endif %}>No enabled variants on this catalog page.</p></details>
+    {% endif %}
+  </div>
+</article>
+{% endfor %}</div>

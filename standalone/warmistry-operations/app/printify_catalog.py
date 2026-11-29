@@ -199,16 +199,7 @@ def install(app, permit, guard, render, redirect, get_db):
 
     @app.get('/mappings/printify/catalog')
     def catalog(request:Request, page:int=1, u:User=Depends(permit('mapping'))):
-        page = max(1, min(page, 10000))
-        rows, last, error = [], page, ''
-        try:
-            data = read(shop_path('products.json'), params={'page':page, 'limit':25})
-            rows = [{'id':p['id'],'name':p['title'],'blueprint':p['blueprint_id'],'printer':p['print_provider_id']}
-                    for p in data['data']]
-            last = int(data.get('last_page',page))
-        except (ProviderError, TypeError, KeyError, ValueError, AttributeError) as exc:
-            error = str(exc) if isinstance(exc, ProviderError) else 'Unexpected Printify catalog response.'
-        return render(request,'printify_catalog.html',dict(rows=rows,page=page,last=last,error=error),u)
+        return redirect('/mappings/gallery/printify?page=' + str(page))
 
     @app.post('/integrations/check-printify')
     def check(request:Request, csrf:str=Form(''), u:User=Depends(permit('api_admin'))):
@@ -221,14 +212,18 @@ def install(app, permit, guard, render, redirect, get_db):
 
     @app.post('/mappings/printify/map')
     def approve(request:Request, sku:str=Form(...), product_id:str=Form(...), verified:str=Form(''),
-                csrf:str=Form(''), u:User=Depends(permit('mapping')), db:Session=Depends(get_db)):
+                selected_variant:str=Form(''), selected_printer:str=Form(''), csrf:str=Form(''), u:User=Depends(permit('mapping')), db:Session=Depends(get_db)):
         guard(request,csrf)
         sku = sku.strip()
         try:
             route = source_for(get_routes(db), sku)
             if verified != 'yes' or not route or route['provider'] != 'printify' or route.get('changed'):
                 raise ValueError('Verify the original Printify Product Base and catalog variant.')
+            if selected_variant and route['fulfilled'] != selected_variant:
+                raise ValueError('The selected Printify variant differs from this Shopify SKU. Choose its original size and variant.')
             printer = verify_variant(route, product_id.strip())
+            if selected_printer and selected_printer != printer:
+                raise ValueError('The print provider changed. Open the current catalog before approving.')
             rows = save_verified(db, sku, route, str(u.id), user_id=u.id, printer=printer)
             db.commit()
             message = f'Approved Printify SKU {sku} and matched {len(rows)} open order lines.'

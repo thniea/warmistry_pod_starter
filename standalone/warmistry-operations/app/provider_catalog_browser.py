@@ -6,6 +6,7 @@ Return small whitelisted fields only; never disclose credentials or raw HTTP dat
 from __future__ import annotations
 import re
 import httpx
+from .catalog_display import presentation
 from .config import settings
 
 class CatalogError(Exception):
@@ -59,26 +60,65 @@ def _areas(row):
     return result
 
 def _normalize(row, *, detail=False):
+    name = _short(row.get("name") or row.get("product_name") or row.get("productName") or row.get("title"),180)
     return {
-        "id":_short(row.get("id") or row.get("product_id") or row.get("productId"),55),
+        **presentation(row, name),
+        "id":_short(row.get("id") or row.get("_id") or row.get("product_id") or row.get("productId"),55),
         "code":_short(row.get("code") or row.get("product_code") or row.get("productCode") or row.get("sku"),100),
-        "name":_short(row.get("name") or row.get("product_name") or row.get("productName") or row.get("title"),180),
+        "name":name,
         "variants":_variants(row,detail=detail),"print_areas":_areas(row),
         "schema_fields":sorted(str(k) for k in row.keys())[:40],
     }
 
-def browse(provider:str,*,page:int=1,item_id:str="",http=None):
+def dreamship_categories(http=None):
+    if not settings.dreamship_token:
+        raise CatalogError("Dreamship token not configured.")
+    headers = {"Authorization":"Bearer "+settings.dreamship_token, "Accept":"application/json"}
+    categories = {}
+    for page in range(1, 21):
+        data = _get("dreamship", "https://api.dreamship.com/v1/categories/", headers, {"page":page,"limit":100},http)
+        records = data.get("data") if isinstance(data,dict) else data
+        if not isinstance(records,list):
+            raise CatalogError("Dreamship did not return its categories.")
+        before = len(categories)
+        for c in records:
+            if isinstance(c,dict) and str(c.get("id","")).isdigit() and c.get("name"):
+                categories[str(c["id"])] = _short(c["name"],120)
+        if not records or len(categories)==before or not _more(data,page,len(records),100):
+            break
+    return sorted(categories.items(), key=lambda c:c[1].casefold())
+
+
+def _more(data,page,count,limit):
+    if isinstance(data,dict):
+        paging = data.get("paging") or data.get("pagination") or {}
+        for meta in (paging, data):
+            if not isinstance(meta,dict):
+                continue
+            for key in ("next","next_page","nextPage"):
+                if key in meta:
+                    return bool(meta[key])
+            for key in ("totalPage","totalPages","total_pages","last_page"):
+                if str(meta.get(key,"")).isdigit():
+                    return page < int(meta[key])
+    return count >= limit
+
+
+def browse(provider:str,*,page:int=1,item_id:str="",http=None,limit=10,category=""):
     if provider not in ("dreamship","printway"):raise CatalogError("Unsupported supplier.")
-    if page<1 or page>100:raise CatalogError("Page must be 1..100.")
+    if not 1 <= page <= 1000 or not 1 <= limit <= 100:raise CatalogError("Invalid catalog page.")
     if provider=="dreamship":
         if not settings.dreamship_token:raise CatalogError("Dreamship token not configured.")
         if item_id and not re.fullmatch(r"[1-9][0-9]{0,17}",item_id):
             raise CatalogError("Dreamship item ID must be numeric.")
         base="https://api.dreamship.com/v1/items/"
+        if category:
+            if not re.fullmatch(r"[0-9]{1,18}",category):raise CatalogError("Invalid category ID.")
+            base="https://api.dreamship.com/v1/categories/"+category+"/items/"
         url=base+(item_id+"/" if item_id else "")
         data=_get(provider,url,{"Authorization":"Bearer "+settings.dreamship_token,
                      "Accept":"application/json"},
-                  {} if item_id else {"page":page,"limit":10},http)
+                  {} if item_id else {"page":page,"limit":limit},http)
         if item_id:
             row=data.get("data",data) if isinstance(data,dict) else {}
             records=[row] if isinstance(row,dict) else []
@@ -88,9 +128,10 @@ def browse(provider:str,*,page:int=1,item_id:str="",http=None):
         if not settings.printway_token:raise CatalogError("Printway token not configured.")
         data=_get(provider,"https://apis.printway.io/v3/products/list",
                   {"pw-access-token":settings.printway_token,"Accept":"application/json"},
-                  {"page":page,"limit":10},http)
+                  {"page":page,"limit":limit},http)
         records=data.get("data",[]) if isinstance(data,dict) else data
     if not isinstance(records,list):raise CatalogError("Vendor catalog list schema needs vendor confirmation.")
-    return {"provider":provider,"page":page,"items":[_normalize(v,detail=bool(item_id)) for v in records[:20] if isinstance(v,dict)],
+    return {"provider":provider,"page":page,"items":[_normalize(v,detail=bool(item_id)) for v in records if isinstance(v,dict)],
+            "has_next":not item_id and _more(data,page,len(records),limit),
             "total_page":int(data.get("totalPage") or 0) if isinstance(data,dict)
                            and str(data.get("totalPage") or "").isdigit() else None}
