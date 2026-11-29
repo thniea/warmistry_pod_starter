@@ -121,6 +121,56 @@ def printway_check(ref, http):
 
 
 
+def printify_check(ref, http, platform_id=''):
+    from .printify_catalog import read, shop_path
+    import re
+    key = ref.lstrip('#').casefold()
+    if not key:
+        raise CheckFailed('Missing Printify order reference.')
+    legacy_title = re.compile(r'^API\s+#?' + re.escape(key) + r'(?=\s*-|$)', re.I)
+    page, limit, seen = 1, 50, set()
+    while True:
+        result = read(shop_path('orders.json'), params={'page': page, 'limit': limit}, client=http)
+        if not isinstance(result, dict) or result.get('current_page') != page or not isinstance(result.get('data'), list):
+            raise CheckFailed('Printify returned an incomplete order list.')
+        rows = result['data']
+        for order in rows:
+            remote = order['id']
+            if not remote or remote in seen:
+                raise CheckFailed('The Printify order list changed. Recheck before sending.')
+            seen.add(remote)
+            meta = order.get('metadata') or {}
+            refs = (order.get('external_id'), order.get('label'), meta.get('shop_order_id'), meta.get('shop_order_label'))
+            titles = ((line.get('metadata') or {}).get('title') or '' for line in order['line_items'])
+            if (any(str(r).lstrip('#').casefold() == key for r in refs if r) or
+                    (platform_id and str(meta.get('shop_order_id')) == platform_id) or any(legacy_title.match(t) for t in titles)):
+                raise CheckFailed('An order with this reference already exists at Printify.')
+        last = result.get('last_page')
+        if (last is not None and page == last) or (last is None and len(rows) < limit):
+            if result.get('total', len(seen)) != len(seen):
+                raise CheckFailed('Printify did not return all orders. Recheck before sending.')
+            return
+        if not rows or (last is not None and (type(last) is not int or last < page)):
+            raise CheckFailed('Printify returned inconsistent pagination.')
+        page += 1
+
+
+def printify_order_check(order, http):
+    from .printify_catalog import read
+    printify_check(order.dispatch_reference, http, tib._order_number(order))
+    variants = {}
+    for line in order.items:
+        if line.provider == 'printify' and line.remaining > 0:
+            if not all(v.isdigit() for v in (line.blueprint_id, line.print_provider_id, line.variant_id)):
+                raise CheckFailed('Verify the Printify catalog IDs before sending.')
+            variants.setdefault((line.blueprint_id, line.print_provider_id), set()).add(line.variant_id)
+    for (blueprint, printer), required in variants.items():
+        rows = read(f'catalog/blueprints/{blueprint}/print_providers/{printer}/variants.json',
+                    params={'show-out-of-stock': 0}, client=http)
+        if not required.issubset({str(v['id']) for v in rows['variants']}):
+            raise CheckFailed('A mapped Printify variant is unavailable at its print provider.')
+
+
 def merchize_check(ref, http):
     from .merchize import Merchize
     from .providers import ProviderError
@@ -139,6 +189,9 @@ def reconcile_sources(order, providers, http):
         return [('Order source', 'Unrecognized order source. Check the configuration.')]
     reads = [upstream, ('Teeinblue', lambda: teeinblue_check(order, http))]
     for provider in providers:
+        if provider == 'printify':
+            reads.append(('Printify', lambda: printify_order_check(order, http)))
+            continue
         lookup = {'dreamship': dreamship_check, 'printway': printway_check, 'merchize': merchize_check}[provider]
         reads.append((provider.capitalize(), lambda fn=lookup: fn(order.dispatch_reference, http)))
     results = []

@@ -124,3 +124,119 @@ def test_manual_order_shows_verified_mapping_and_real_blockers(auth, monkeypatch
         db.get(Mapping, SKU).print_provider_id = '99'
     html, _ = checklist()
     assert 'Verify the Printify product and variant.' in html and 'SKU mapping requires attention' in html
+
+
+def test_reviewed_printify_dispatch_keeps_each_personalized_line(auth, monkeypatch):
+    import base64
+    import copy
+    import httpx
+    from dataclasses import replace
+    from app import order_actions, providers, workflows
+    from app.config import settings
+    from app.printify_catalog import dispatch_setup
+    from .test_order_actions import action_form
+
+    browser, _ = auth
+    payload = json.dumps({'scopes':['orders.read','orders.write'], 'exp':4102444800}).encode()
+    token = 'test.' + base64.urlsafe_b64encode(payload).decode() + '.test'
+    monkeypatch.setattr('app.printify_catalog.settings', replace(settings, printify_token=token))
+    assert dispatch_setup() == ''
+    monkeypatch.setattr('app.dispatch_policy.settings', replace(settings, provider_test_mode=False))
+    monkeypatch.setenv('ENABLE_LIVE_DISPATCH', 'true')
+    monkeypatch.setattr(order_actions, 'measure', lambda *args: (900, 900, 300, 'file'))
+    monkeypatch.setattr(order_actions, 'reconcile_sources', lambda order, groups, http: [(p, '') for p in groups])
+    requests = []
+    def create(request):
+        assert request.method == 'POST' and request.url.path == '/v1/shops/1234/orders.json'
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={'id':'pf-1'})
+    client = httpx.Client(transport=httpx.MockTransport(create))
+    monkeypatch.setattr(workflows, 'adapter', lambda p, _: providers.Printify(client))
+    with SessionLocal.begin() as db:
+        store_directory(db, directory([BASE]))
+        raw = fixture_order()
+        raw['shippingAddress'].update(name='Gift Recipient', firstName='', lastName='')
+        raw['name'] = '#WIT1512'
+        lines = raw['lineItems']['nodes']
+        lines.extend([copy.deepcopy(lines[0]), copy.deepcopy(lines[0])])
+        for n, line in enumerate(lines):
+            line.update(id=f'gid://shopify/LineItem/{n+55}',sku=SKU,customAttributes=[
+                {'key':'_tib_design_link_'+face, 'value':f'https://cdn.teeinblue.com/{n}-{face}.png'}
+                for face in ('front','back')])
+        order = record_order(db, raw)
+        for n, item in enumerate(order.items):
+            item.designs_json = json.dumps([{'key':face, 'url':f'https://cdn.teeinblue.com/{n}-{face}.png'}
+                                           for face in ('front','back')])
+        save_verified(db, SKU, source_for(get_routes(db), SKU), 'test', printer='39')
+        oid = order.id
+    html, form = action_form(browser, oid)
+    assert 'value="printify_live"' in html and 'check-error' not in html
+    browser.post(f'/orders/{oid}/decision',data=form)
+    assert not requests
+    form['confirm'] = 'printify_live'
+    browser.post(f'/orders/{oid}/decision',data=form)
+    browser.post(f'/orders/{oid}/decision',data=form)
+    assert len(requests) == 1
+    body = requests[0]
+    assert body['external_id'] == '#WIT1512' and body['label'] == '#WIT1512'
+    assert (body['address_to']['first_name'],body['address_to']['last_name']) == ('Gift','Recipient')
+    assert len(body['line_items']) == 3
+    for n, line in enumerate(body['line_items']):
+        assert line == {'external_id':f'gid://shopify/LineItem/{n+55}', 'quantity':1,
+                        'print_provider_id':39, 'blueprint_id':1632, 'variant_id':112959,
+                        'print_areas':{face:f'https://cdn.teeinblue.com/{n}-{face}.png' for face in ('front','back')}}
+    with SessionLocal() as db:
+        job = db.scalar(select(Job))
+        assert job.remote_id == 'pf-1' and job.status == 'submitted'
+        assert json.loads(job.submitted_snapshot)['printify_production_consent']
+
+
+def test_printify_duplicate_check_scans_all_pages_and_exact_references(monkeypatch):
+    from app.dispatch_sources import CheckFailed, printify_check
+    def row(n, **meta):
+        return {'id':str(n), 'metadata':meta, 'line_items':[]}
+    first = [row(n) for n in range(50)]
+    last = row(50, shop_order_label='#WIT15120')
+    def read(path, params, client):
+        page = params['page']
+        return dict(current_page=page, last_page=2, total=51, data=first if page==1 else [last])
+    monkeypatch.setattr('app.printify_catalog.read', read)
+    assert printify_check('#WIT1512', None) is None
+    last['line_items'] = [{'metadata':{'title':'API #WIT1512 - ornament'}}]
+    with pytest.raises(CheckFailed, match='already exists'):
+        printify_check('#WIT1512', None)
+    last.update(metadata={'shop_order_id':'gid'},line_items=[])
+    with pytest.raises(CheckFailed, match='already exists'):
+        printify_check('#WIT1512', None, 'gid')
+    last['id'] = first[0]['id']
+    with pytest.raises(CheckFailed, match='changed'):
+        printify_check('#WIT1512', None)
+
+
+def test_printify_stock_check_checks_each_mapped_variant_once(monkeypatch):
+    from types import SimpleNamespace
+    from app.dispatch_sources import CheckFailed, printify_order_check
+    item = SimpleNamespace(provider='printify', remaining=1, blueprint_id='1632', print_provider_id='39', variant_id='112959')
+    order = SimpleNamespace(dispatch_reference='#WIT1512', shopify_id='gid://shopify/Order/123', items=[item,item])
+    monkeypatch.setattr('app.dispatch_sources.printify_check', lambda *args: None)
+    with patch('app.printify_catalog.read',return_value={'variants':[{'id':112959}]}) as read:
+        printify_order_check(order,None)
+        read.assert_called_once_with('catalog/blueprints/1632/print_providers/39/variants.json',
+                                     params={'show-out-of-stock':0}, client=None)
+    with patch('app.printify_catalog.read',return_value={'variants':[]}):
+        with pytest.raises(CheckFailed,match='unavailable'):
+            printify_order_check(order,None)
+
+
+def test_printify_poll_reads_tracking_and_external_reference():
+    import httpx
+    from types import SimpleNamespace
+    from app.providers import Printify
+    def detail(req):
+        assert req.method == 'GET' and req.url.path == '/v1/shops/1234/orders/pf-id.json'
+        return httpx.Response(200,json={'id':'pf-id', 'status':'fulfilled', 'metadata':{'shop_order_id':'#WIT1512'},
+              'shipments':[{'number':'P123','carrier':'usps','delivered_at':'2026-11-29T10:00:00Z'}]})
+    with httpx.Client(transport=httpx.MockTransport(detail)) as client:
+        state = Printify(client).get(SimpleNamespace(remote_id='pf-id'))
+    assert state['external_ref'] == '#WIT1512' and state['remote_id'] == 'pf-id'
+    assert state['shipments'][0]['status'] == 'delivered'

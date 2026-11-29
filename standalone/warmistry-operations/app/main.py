@@ -691,10 +691,11 @@ def action_checks(order_id:int, version:str, request:Request,
 def order_decision(order_id:int, request:Request, version:str=Form(''), proof:str=Form(''),
                    confirm:str=Form(''), reason:str=Form(''), _=Depends(guard),
                    u:User=Depends(permit('review', 'dispatch_test', 'dispatch_live'))):
-    if confirm != 'yes':
+    if confirm not in ('yes', 'printify_live'):
         return redirect(f'/orders/{order_id}', 'Confirm your review before continuing.')
     try:
-        message = order_actions.decide(order_id, u.id, request.session.get('sid'), version, proof, reason)
+        message = order_actions.decide(order_id, u.id, request.session.get('sid'), version, proof, reason,
+                                       printify_consent=confirm == 'printify_live')
     except (WorkflowError, ProviderError) as exc:
         message = str(exc)
     return redirect(f'/orders/{order_id}', message)
@@ -1034,7 +1035,8 @@ def supplier_catalog_page(provider:str,request:Request,page:int=1,item_id:str=''
 @app.post('/mappings')
 def save_mapping(request:Request,sku:str=Form(...),provider:str=Form(...),catalog_id:str=Form(''),product_id:str=Form(''),variant_id:str=Form(''),blueprint_id:str=Form(''),print_provider_id:str=Form(''),printarea_key:str=Form('front'),maker_location:str=Form(''),product_location:str=Form(''),csrf:str=Form(''),u:User=Depends(permit('mapping')),db:Session=Depends(get_db)):
     guard(request,csrf)
-    if provider not in ('printway','dreamship'):raise HTTPException(400,detail='Printify is retired for new fulfillment')
+    if provider == 'printify':return redirect('/mappings/printify/catalog')
+    if provider not in ('printway','dreamship'):raise HTTPException(400,detail='Unknown provider catalog')
     sku=sku.strip()[:250]
     if not sku:raise HTTPException(400,detail='SKU is required')
     direct = db.get(DirectSku, sku, with_for_update=True)
@@ -1204,7 +1206,7 @@ def integrations(request:Request,u:User=Depends(permit('api_admin')),db:Session=
             'dreamship':bool(settings.dreamship_token),
             'merchize':bool(settings.merchize_base and settings.merchize_token),
             'direct_live':request.state.dispatch_policy.live_enabled,
-            'printify_manual':os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()=='true'}
+            'printify_setup':printify_catalog.dispatch_setup()}
     return render(request,'integrations.html',{'states':states},u)
 
 @app.post('/integrations/check-merchize')

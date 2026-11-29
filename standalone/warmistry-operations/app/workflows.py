@@ -8,6 +8,7 @@ from .models import Order,Item,Job,Activity,Mapping,Event,State,User
 from .db import SessionLocal
 from .config import settings
 from .dispatch_policy import policy
+from .direct_fulfillment import PROVIDERS
 from .rbac import allowed, lock_access_changes
 from .source_routing import get_routes, source_for, observed_providers
 from .staff_metrics import record_rework
@@ -42,7 +43,7 @@ def review_item(db:Session,item_id:int,user_id:int):
     if not item:raise WorkflowError('Item not found')
     job=db.scalar(select(Job).where(Job.order_id==item.order_id,Job.provider==item.provider))
     if job and job.status!='ready':raise WorkflowError('Already dispatched; supplier order must be reconciled')
-    if item.provider not in ('printway','dreamship','merchize'):raise WorkflowError('Assign Printway, Dreamship or Merchize first; Printify is retired for new fulfillments')
+    if item.provider not in PROVIDERS:raise WorkflowError('Assign a supported fulfillment provider first.')
     validated_artworks(item)
     if not item.variant_id:raise WorkflowError('Missing provider variant ID')
     item.reviewed=True;item.review_signature=signature(item);item.reviewed_by=user_id
@@ -64,7 +65,7 @@ def update_item_mapping(db:Session,item_id:int,fields:dict,user_id:int):
     for name in allowed:
         if name in fields:
             v=str(fields[name]).strip()[:250]
-            if name=='provider' and v not in ('','printway','dreamship','merchize'):raise WorkflowError('Printify is retired; choose Printway, Dreamship or Merchize')
+            if name=='provider' and v and v not in PROVIDERS:raise WorkflowError('Choose a supported fulfillment provider.')
             setattr(item,name,v)
     if 'designs_json' in fields:
         # Manual overrides require approved URL list and an explicit human re-review.
@@ -89,7 +90,7 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None, *, expect
     """Manual-only dispatch. Persist 'creating' + snapshot before external request.
     No retry after any network call of uncertain outcome.
     """
-    if provider not in ('printway','dreamship','merchize'):raise WorkflowError('Printify direct dispatch is disabled; choose Printway, Dreamship or Merchize')
+    if provider not in PROVIDERS:raise WorkflowError('Choose a supported fulfillment provider.')
     with SessionLocal.begin() as db:
         # Serialize the acceptance decision against policy changes and account revocations.
         lock_access_changes(db)
@@ -111,7 +112,9 @@ def release_order(order_id:int,provider:str,actor_id:int, client=None, *, expect
     return finish_dispatch(*claim)
 
 
-def claim_dispatch(db, order, provider, actor_id, rules, client=None):
+def claim_dispatch(db, order, provider, actor_id, rules, client=None, *, printify_consent=False):
+    if provider == 'printify' and (not rules.live_enabled or not printify_consent):
+        raise WorkflowError('A live Printify order requires explicit confirmation on the order page.')
     order_id = order.id
     check_shipping(order)
     items=group_items(order,provider)
@@ -150,6 +153,8 @@ def claim_dispatch(db, order, provider, actor_id, rules, client=None):
                         'product_location':i.product_location} for i in items],
               'actor':actor_id,'test_order':rules.test_mode,
               'released_at':datetime.now(timezone.utc).isoformat()}
+    if provider == 'printify':
+        snapshot['printify_production_consent'] = printify_consent
     # Atomic claim: competing workers cannot re-claim the same ready job.
     result=db.execute(update(Job).where(Job.id==job.id,Job.status=='ready').values(status='creating',submitted_snapshot=j(snapshot),updated_at=datetime.now(timezone.utc)))
     if result.rowcount!=1:raise WorkflowError('Job currently being processed')
@@ -241,7 +246,7 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
         db.add(Activity(order_id=job.order_id,actor=str(actor_id),event='reconciled',detail=f'{job.provider} {remote_id}'))
     apply_provider_status(job_id,result['status'],result.get('shipments',[]),remote_id,'reconcile')
 
-def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dreamship','merchize'),time_limit=None):
+def poll_tracking(max_jobs=100,provider_client=None,providers=PROVIDERS,time_limit=None):
     """Called from cron; every tracked job is polled; never sends orders."""
     with SessionLocal.begin() as db:
         cutoff=datetime.now(timezone.utc)-timedelta(minutes=10)
@@ -274,7 +279,7 @@ def poll_tracking(max_jobs=100,provider_client=None,providers=('printway','dream
 
 def poll_on_web_if_needed(provider_client=None):
     """Use the web service's existing credentials for the providers missing on cron."""
-    available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token),'merchize':bool(settings.merchize_base and settings.merchize_token)}
+    available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token),'merchize':bool(settings.merchize_base and settings.merchize_token),'printify':bool(settings.printify_token and settings.printify_shop_id)}
     with SessionLocal.begin() as db:
         tick_row=db.get(State,'supplier_tracking_last_poll',with_for_update=True)
         if tick_row is None:

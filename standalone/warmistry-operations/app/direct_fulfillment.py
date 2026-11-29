@@ -14,7 +14,7 @@ from .config import settings
 from .ai_artwork import selected_are_current
 from .dispatch_policy import policy, separation_error
 
-PROVIDERS=('printway','dreamship','merchize')
+PROVIDERS=('printway','dreamship','merchize','printify')
 
 def live_dispatch_enabled(db=None):
     return policy(db).live_enabled
@@ -65,9 +65,11 @@ def check(order:Order, provider:str, db, actor_id=None, rules=None, *, require_r
             errors.append('SKU '+item.sku+': '+str(exc));arts={}
         row['artwork_keys']=sorted(arts.keys())
         if provider=='printify':
-            if not (item.blueprint_id.isdigit() and item.print_provider_id.isdigit()
-                    and item.variant_id.isdigit()):
-                errors.append('SKU '+item.sku+': Missing Printify Blueprint, Print Provider, or Variant ID')
+            from .printify_catalog import mapped_item
+            if not mapped_item(db, item, db.get(DirectSku, item.sku)):
+                errors.append('SKU '+item.sku+': Verify the Printify product and variant.')
+            elif set(arts) != set(route['areas']):
+                errors.append('SKU '+item.sku+': Check the front/back files against the approved Printify print areas.')
         elif provider=='dreamship':
             mapping=db.get(DirectSku,item.sku) if item.sku else None
             if not mapping or not mapping.confirmed or mapping.provider!='dreamship':
@@ -108,10 +110,9 @@ def check(order:Order, provider:str, db, actor_id=None, rules=None, *, require_r
         rows.append(row)
     if provider=='printify':
         notices.append('If this Printify shop uses automatic approval, new orders may enter production automatically.')
-        if not (settings.printify_token and settings.printify_shop_id):
-            errors.append('The Printify API token or Shop ID is missing from the web service')
-        if not rules.test_mode and os.getenv('PRINTIFY_MANUAL_APPROVAL_CONFIRMED','').lower()!='true':
-            errors.append('Confirm that Printify Order Approval is set to Manual')
+        from .printify_catalog import dispatch_setup
+        if setup := dispatch_setup():
+            errors.append(setup)
     if provider=='printway':
         notices.append('Printway may charge for a new order automatically, depending on the account settings.')
         if not settings.printway_token:

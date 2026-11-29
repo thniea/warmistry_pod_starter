@@ -1,4 +1,4 @@
-{% if item.provider in catalog_provider_names %}<p><strong>{{catalog_provider_names[item.provider]}}</strong> · Catalog-only fulfillment</p><a class="quiet-link" href="/mappings?view=mappings&amp;q={{item.sku|urlencode}}">View product mapping</a>{% else %}{% set draft=drafts.get(item.sku) %}
+{% if item.provider in catalog_provider_names %}<p><strong>{{catalog_provider_names[item.provider]}}</strong> · {{'Printify product mapping' if item.provider == 'printify' else 'Catalog-only fulfillment'}}</p><a class="quiet-link" href="/mappings?view=mappings&amp;q={{item.sku|urlencode}}">View product mapping</a>{% else %}{% set draft=drafts.get(item.sku) %}
 {% if draft %}
 <div class="notice subtle"><strong>Mapping pending approval · {{draft.provider|capitalize}}</strong>
 <small>Product Base {{draft.teeinblue_product_base_id}} · TIB Variant {{draft.teeinblue_variant_id}} · Provider variant {{draft.provider_variant_id or 'unverified'}}</small>

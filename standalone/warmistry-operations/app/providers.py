@@ -105,7 +105,10 @@ class Printify(Provider):
         if not settings.printify_token or not settings.printify_shop_id:raise ProviderError('Printify API token / Shop ID missing')
         return {'Authorization':f'Bearer {settings.printify_token}','User-Agent':'WarmistryOperations','Content-Type':'application/json'}
     def create(self,external_ref,order,items):
+        return self.send_create(*self.prepare_create(external_ref, order, items))
+    def prepare_create(self,external_ref,order,items):
         sh=obj(order.shipping_json)
+        recipient = (sh.get('name') or order.customer_name or '').strip().split(maxsplit=1)
         lines=[]
         for i in items:
             if not i.blueprint_id.isdigit() or not i.print_provider_id.isdigit() or not i.variant_id.isdigit():
@@ -115,23 +118,29 @@ class Printify(Provider):
                          'quantity':i.remaining,'external_id':i.shopify_id})
         body={'external_id':external_ref,'label':order.name,'line_items':lines,
               'shipping_method':1,'send_shipping_notification':False,
-              'address_to':{'first_name':sh.get('firstName','') or sh.get('first_name','') or order.customer_name.split(' ')[0],
-                            'last_name':sh.get('lastName','') or sh.get('last_name','') or ' '.join(order.customer_name.split(' ')[1:]),
-                            'email':order.customer_email,'phone':sh.get('phone',''),
+              'address_to':{'first_name':sh.get('firstName','') or sh.get('first_name','') or (recipient[0] if recipient else ''),
+                            'last_name':sh.get('lastName','') or sh.get('last_name','') or (recipient[1] if len(recipient) > 1 else ''),
+                            'email':order.customer_email,'phone':shipping_phone(sh) or '',
                             'country':sh.get('countryCodeV2') or sh.get('country_code') or sh.get('country',''),
-                            'region':sh.get('provinceCode') or sh.get('province',''),
+                            'region':sh.get('provinceCode') or sh.get('province_code') or sh.get('province',''),
                             'address1':sh.get('address1',''),'address2':sh.get('address2',''),
                             'city':sh.get('city',''),'zip':sh.get('zip','')}}
         url=f'{self.base}/shops/{quote(settings.printify_shop_id,safe="")}/orders.json'
+        return url, body
+    def send_create(self,url,body):
         data=self._request('POST',url,headers=self.headers(),json=body)
         remote=data.get('id')
-        if not remote:raise AmbiguousSend('Printify did not return an order ID. Reconcile external_id before trying again.')
+        if not isinstance(remote,str) or not remote.strip():raise AmbiguousSend('Printify did not return an order ID. Reconcile external_id before trying again.')
         return str(remote)
     def get(self,job):
         url=f'{self.base}/shops/{quote(settings.printify_shop_id,safe="")}/orders/{quote(job.remote_id,safe="")}.json'
         d=self._request('GET',url,headers=self.headers())
+        shipments = provider_shipments(d)
+        for shipment in shipments:
+            if shipment.get('delivered_at'):
+                shipment['status'] = 'delivered'
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                'shipments':provider_shipments(d),'external_ref':d.get('reference_id') or ''}
+                'shipments':shipments,'external_ref':d.get('external_id') or (d.get('metadata') or {}).get('shop_order_id') or ''}
 
 class Dreamship(Provider):
     name='dreamship'
@@ -369,8 +378,8 @@ def normalize_status(raw:str):
     if text in {'in-production','production','printing','inprocess','processing','on-production','ready-for-shipment'}:return 'production'
     if text=='accepted':return 'accepted'
     if text in {'cancelled','canceled'}:return 'cancelled'
-    if text in {'failed','error','rejected'}:return 'attention'
-    if text in {'submitted','pending','received','new'}:return 'submitted'
+    if text in {'failed','error','rejected','has-issues','payment-not-received'}:return 'attention'
+    if text in {'submitted','pending','received','new','on-hold','sending-to-production'}:return 'submitted'
     return ''
 
 def normalize_shipments(data):

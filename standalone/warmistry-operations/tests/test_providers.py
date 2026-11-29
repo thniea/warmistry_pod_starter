@@ -21,21 +21,6 @@ def ready(provider):
         _=o.items
         return o
 
-@pytest.mark.skip(reason='Printify retired for new fulfillment; legacy adapter is not production-routed')
-def test_printify_dynamic_design_payload():
-    order=ready('printify');calls=[]
-    def handler(req):
-        calls.append({'url':str(req.url),'json':json.loads(req.content),'headers':dict(req.headers)})
-        return httpx.Response(200,json={'id':'pf-order-111'})
-    adapter=Printify(httpx.Client(transport=httpx.MockTransport(handler)))
-    assert adapter.create('WM-EXTERNAL',order,order.items)=='pf-order-111'
-    body=calls[0]['json']
-    assert body['external_id']=='WM-EXTERNAL'
-    assert body['line_items'][0]['print_areas']['front']=='https://cdn.teeinblue.com/print/milo.png'
-    assert body['line_items'][0]['blueprint_id']==100
-    assert body['address_to']['country']=='US'
-    assert calls[0]['url'].endswith('/v1/shops/1234/orders.json')
-
 def test_dreamship_test_mode_payload_and_tracking():
     order=ready('dreamship');calls=[]
     def handler(req):

@@ -24,7 +24,7 @@
 {% elif action.mode or action.manual_printify %}
   {% if action.manual_printify %}
   <p><strong>Manual fulfillment in Printify</strong></p>
-  <p class="work-muted">Check Printify for {{order.name}} before submitting the Printify items there.</p>
+  <p class="work-muted">{{action.printify_setup}} Check Printify for {{order.name}} before submitting the Printify items there.</p>
   <a class="btn outline small" href="https://printify.com/app/orders" target="_blank" rel="noopener noreferrer">Open Printify orders ↗</a>
   {% else %}<p class="work-muted">{{action.groups|map('capitalize')|join(' · ')}}{% if action.groups %} · {% endif %}{{'Review only' if action.mode=='approve' else 'Test dispatch' if test_mode else 'Live production'}}</p>{% endif %}
   {% if action.mode or can('review') or can('dispatch_live') or can('dispatch_test') %}
