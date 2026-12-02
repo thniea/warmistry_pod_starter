@@ -413,6 +413,9 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False, 
         # A replacement tracking number starts a new shipment record. Missing
         # fields on later snapshots do not erase previously seen tracking.
         tracking = dict(old.get('tracking', {}))
+        from .fulfillment_times import capture
+        if number and provider:
+            capture(db, order.id, provider, remote, number, 'Teeinblue')
         if number or url:
             tracking_key = number or url
             last = tracking.get(tracking_key, {})
@@ -423,6 +426,7 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False, 
                 'carrier': carrier or last.get('carrier', ''),
             }
         merged[key] = {
+            **({'is_reprint':True} if remote.get('is_reprint') is True or old.get('is_reprint') else {}),
             'item_id': item.id if item else old.get('item_id'),
             'sku': str(remote.get('platform_sku') or (item.sku if item else '') or '')[:250],
             'title': str(remote.get('title') or (item.title if item else '') or '')[:200],
@@ -440,6 +444,15 @@ def _observed_fulfillment(db, order, document, lines, *, include_artwork=False, 
                 saved = {}
             fresh = (receipts or {}).get(linked_id or (item.id if item else None))
             if fresh:
+                # One store order may contain multiple distinct Dreamship orders.
+                # Keep receipt acceptance scoped to its parcel when several receipts exist.
+                from .fulfillment_times import event_times, record
+                for parcel in fresh.get('parcels', []):
+                    tracking_id = str(parcel.get('number') or '').strip().upper()[:180]
+                    if tracking_id:
+                        capture(db, order.id, 'dreamship', parcel, tracking_id, 'Dreamship receipt')
+                        if accepted := event_times(fresh).get('accepted'):
+                            record(db, order.id, 'dreamship', tracking_id, 'accepted', accepted, 'Dreamship receipt')
                 from .order_status import milestone
                 levels = {'': 0, 'sent': 1, 'shipped': 2, 'delivered': 3, 'canceled': 4}
                 if levels[milestone(fresh['status'], fresh['parcels'])] >= levels[milestone(saved.get('status'), saved.get('parcels', []))]:

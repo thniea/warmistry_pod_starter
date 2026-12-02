@@ -233,6 +233,8 @@ def record_order(db:Session, raw:dict, source='shopify') -> Order:
     if material_change:
         for job in db.scalars(select(Job).where(Job.order_id==existing.id)).all():
             if job.status!='ready':job.needs_attention=True;job.last_error='Shopify changed after release: reconcile supplier order manually.'
+    from .fulfillment_times import import_promise
+    import_promise(db, existing.id, raw, source)
     db.flush()
     return existing
 

@@ -124,6 +124,8 @@ class Merchize(Provider):
             if job.status == 'uncertain':
                 raise ProviderError('Merchize has not returned a matching order.')
             return base
+        from .fulfillment_times import acceptance
+        base.update(acceptance(row))
         code = row['code']
         if str(row.get('order_status', '')).lower() in ('canceled', 'cancelled'):
             return {**base, 'status': 'cancelled'}

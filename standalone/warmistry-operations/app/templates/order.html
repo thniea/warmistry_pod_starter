@@ -32,6 +32,8 @@
   </tbody></table></div>{% endif %}
   {% if evidence and evidence.blocks_dispatch and not action.sent %}<small>Reconcile this order before submitting it from Warmistry Operations.</small>{% endif %}
 </section>
+<link rel="stylesheet" href="/static/provider-performance.css">
+{% include 'fulfillment_timing.html' %}
 <div class="work-layout">
 <div class="work-products">
 {% include 'unassigned_artwork.html' %}

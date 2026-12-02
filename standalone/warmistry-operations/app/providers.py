@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import quote
 import httpx
 from .config import settings
+from .fulfillment_times import acceptance
 from .ingestion import obj, safe_http_url, shipping_phone
 logger=logging.getLogger(__name__)
 class ProviderError(Exception):pass
@@ -140,7 +141,7 @@ class Printify(Provider):
             if shipment.get('delivered_at'):
                 shipment['status'] = 'delivered'
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                'shipments':shipments,'external_ref':d.get('external_id') or (d.get('metadata') or {}).get('shop_order_id') or ''}
+                **acceptance(d), 'shipments':shipments,'external_ref':d.get('external_id') or (d.get('metadata') or {}).get('shop_order_id') or ''}
 
 class Dreamship(Provider):
     name='dreamship'
@@ -222,12 +223,12 @@ class Dreamship(Provider):
         if status not in ('submitted', 'accepted', 'production', 'partial', 'shipped', 'delivered', 'cancelled'):
             return None
         return {'id': remote_id, 'status': status,
-                'parcels': normalize_shipments(dreamship_shipments(order))}
+                **acceptance(order), 'parcels': normalize_shipments(dreamship_shipments(order))}
 
     def get(self,job):
         d=self._request('GET',self.base+'/orders/'+quote(job.remote_id,safe='')+'/',headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                'shipments':dreamship_shipments(d),'external_ref':d.get('reference_id') or ''}
+                **acceptance(d), 'shipments':dreamship_shipments(d),'external_ref':d.get('reference_id') or ''}
 
 class Printway(Provider):
     name='printway'
@@ -328,7 +329,7 @@ class Printway(Provider):
                 status=states[0]
             elif any(normalize_status(state)=='shipped' for state in states):
                 status='partially_fulfilled'
-        return {'remote_id':str(remote),'status':str(status or ''),'shipments':provider_shipments(result),
+        return {'remote_id':str(remote),'status':str(status or ''),**acceptance(result), 'shipments':provider_shipments(result),
                 'external_ref':result.get('order_name') or result.get('order_id') or ''}
 
     @staticmethod
@@ -383,6 +384,7 @@ def normalize_status(raw:str):
     return ''
 
 def normalize_shipments(data):
+    from .fulfillment_times import event_times
     result=[]
     for x in (data or []):
         if not isinstance(x,dict):continue
@@ -393,5 +395,8 @@ def normalize_shipments(data):
                        'url':safe_http_url(x.get('url') or x.get('tracking_url') or x.get('carrier_url') or '')}
         if isinstance(x.get('status'),str) and x['status']:
             shipment['status']=x['status'][:80]
+        for kind, at in event_times(x).items():
+            if kind in ('handoff', 'delivered'):
+                shipment[{'handoff': 'carrier_accepted_at', 'delivered': 'delivered_at'}[kind]] = at.isoformat()
         result.append(shipment)
     return result

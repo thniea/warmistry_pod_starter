@@ -27,6 +27,8 @@ ALIASES = {
  'orders':{
    'id':['Order ID','Shopify Order ID','Order Id'],
    'number':['Order Number','Order #','Order Name','Order No'],
+   'delivery_due':['Original promised delivery date','Promised delivery date'],
+   'delivery_zone':['Delivery promise timezone','Delivery timezone'],
    'date':['Order Date','Created At','Created Time'],
    'created':['Created At'],
    'updated':['Last Modified','Last Modified Time','Updated At','Updated Time'],
@@ -390,6 +392,7 @@ def build_orders(orders,items,products=None,customers=None,maps=None):
         try:date=datetime.fromisoformat(str(date).replace('Z','+00:00')).isoformat()
         except (TypeError,ValueError):date=datetime.now(timezone.utc).isoformat()
         normalized.append({'id':oid,'name':_str(f,om,'number') or source_id or row['id'],
+            'promised_delivery_date':_str(f,om,'delivery_due'), 'delivery_timezone':_str(f,om,'delivery_zone'),
             'createdAt':_str(f,om,'date'), 'source_created_at':_str(f,om,'created'), 'updatedAt':date,
             'airtable_shipment':({'status':_str(f,om,'shipment'), 'numbers':tracking_ids(_str(f,om,'tracking'))}
                                 if 'shipment' in om else None),

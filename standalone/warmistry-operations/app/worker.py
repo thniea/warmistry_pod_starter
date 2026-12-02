@@ -337,6 +337,8 @@ def main():
     try:
         available={'printway':bool(settings.printway_token),'dreamship':bool(settings.dreamship_token),'merchize':bool(settings.merchize_base and settings.merchize_token),'printify':bool(settings.printify_token and settings.printify_shop_id)}
         data['tracking']=poll_tracking(max_jobs=300,providers=[p for p,enabled in available.items() if enabled],time_limit=180)
+        from .performance_history import backfill
+        data['supplier_history'] = backfill([p for p,enabled in available.items() if enabled])
         tracking_report={'checked':data['tracking']['checked'],'errors':len(data['tracking']['errors']),
                          'checked_at':datetime.now(timezone.utc).isoformat(),
                          'printway_configured':bool(settings.printway_token),
