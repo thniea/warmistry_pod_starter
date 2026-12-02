@@ -30,6 +30,10 @@
   </header>
   {% if range_error %}<p class="range-error" role="alert">{{range_error}}</p>{% endif %}
   {% if sales %}
+  <section class="panel work-tracking"><div class="ui-heading-with-help"><h2>Fulfillment deadlines</h2>
+  <a href="/providers/performance">Provider performance →</a></div>
+  <p>{{deadline_watch|length}} open commitments overdue or due within 48 hours.</p>
+  {% for due,b,reason,label in deadline_watch[:3] %}<p><a href="/orders/{{b.oid}}#fulfillment-timing">{{b.name}}</a> · {{b.provider|capitalize}} · {{label}} · {{reason}}</p>{% endfor %}</section>
   {% set compare = sales.comparison %}
   <div class="sales-kpis" aria-label="Sales performance">
     <section class="sales-kpi" aria-labelledby="orders-kpi">

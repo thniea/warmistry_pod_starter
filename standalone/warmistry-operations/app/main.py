@@ -1,6 +1,7 @@
 from __future__ import annotations
 import base64,hashlib,hmac,os,re,secrets,json,logging,threading
 from datetime import date,datetime,timezone
+from . import provider_performance, performance_routes
 from . import order_readiness
 from .order_status import current_status
 from pathlib import Path
@@ -248,7 +249,8 @@ def dashboard(request:Request, period:str='month', start:str='', end:str='',
         report = dashboard_sales(db, period, start=start, end=end)
     except PeriodError as exc:
         return render(request, 'dashboard.html', {**context, 'range_error': str(exc)}, u, status_code=422)
-    return render(request, 'dashboard.html', {**context, 'period': report['period'], 'sales': report}, u)
+    return render(request, 'dashboard.html', {**context, 'period': report['period'], 'sales': report,
+                  'deadline_watch':provider_performance.overview_risks(db,datetime.now(timezone.utc))}, u)
 
 def log_contact_view(db, user, detail, order_id=None):
     db.add(Activity(actor=str(user.id), event='customer_data_viewed', detail=detail, order_id=order_id))
@@ -286,7 +288,8 @@ def order_page(order_id:int,request:Request,preview:bool=False,u:User=Depends(re
                           **drawer_context(db, o), 'shipments': drawer_shipments(o), 'order_sources': observed_providers(o),
                           'edit_lock': edit_lock, 'preview_only': True}, u)
     inspections={p:direct_preflight(o,p,db,actor_id=u.id) for p in DIRECT_PROVIDERS}
-    return render(request,'order.html',{'order':o, **drawer_context(db, o),
+    return render(request,'order.html',{'order':o, 'timing': performance_routes.order_context(db,o.id),
+                                       'timing_kinds': performance_routes.KINDS, 'native_names': provider_performance.NAMES, **drawer_context(db, o),
                                        **order_detail.page_context(db,o,inspections,galleries),
                                        'providers':DIRECT_PROVIDERS,
                                        'catalog_provider_names':{**dict(db.execute(select(provider_workspace.CatalogProvider.key,provider_workspace.CatalogProvider.name)).all()),'printify':'Printify'},
@@ -802,6 +805,7 @@ def customer_entry(customer_id:int,request:Request,kind:str=Form(...),body:str=F
 
 from . import printify_catalog
 from . import catalog_gallery
+performance_routes.install(app, permit, guard, render, redirect, get_db)
 catalog_gallery.install(app, permit, render, get_db)
 provider_workspace.install(app, permit, guard, render, redirect, get_db)
 printify_catalog.install(app, permit, guard, render, redirect, get_db)
@@ -1414,7 +1418,7 @@ async def dreamship_webhook(request:Request):
     from .providers import dreamship_shipments
     try:
         updated=apply_provider_status(job_id,str(data.get('status','')),dreamship_shipments(data),
-                                      remote_id=remote or None,source='dreamship',event_key=key)
+                                      remote_id=remote or None,source='dreamship',event_key=key,accepted_at=data.get('accepted_at'))
     except WorkflowError as e:raise HTTPException(409,detail=str(e))
     return {'ok':True,'duplicate':not updated}
 

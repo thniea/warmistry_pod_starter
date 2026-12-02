@@ -293,3 +293,23 @@ class CatalogProvider(Base):
     connection: Mapped[str] = mapped_column(Text, default='')
     catalog: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FulfillmentTime(Base):
+    """Original commitments and verified production or carrier events, stored in UTC."""
+    __tablename__ = 'fulfillment_times'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(100), primary_key=True, default='')
+    parcel: Mapped[str] = mapped_column(String(180), primary_key=True, default='')
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    zone: Mapped[str] = mapped_column(String(80), default='UTC')
+    source: Mapped[str] = mapped_column(String(180))
+
+class FulfillmentRoute(Base):
+    """Confirmed shipping service used to compare like-for-like delivery history."""
+    __tablename__ = 'fulfillment_routes'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(100), primary_key=True)
+    service: Mapped[str] = mapped_column(String(100))
+    source: Mapped[str] = mapped_column(String(180))
