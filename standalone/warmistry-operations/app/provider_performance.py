@@ -10,7 +10,7 @@ from sqlalchemy import select
 from .catalog_display import presentation
 from .fulfillment_times import UTC, db_time, event_times, instant
 from .ingestion import obj
-from .models import AirtableShipment, FulfillmentTime, Item, Job, Order, OrderListSource, TeeinblueFulfillment
+from .models import AirtableShipment, FulfillmentRoute, FulfillmentTime, Item, Job, Order, OrderListSource, TeeinblueFulfillment
 from .order_status import MOVING, milestone, seller_line_milestone
 
 NAMES = {'dreamship': 'Dreamship', 'merchize': 'Merchize', 'printify': 'Printify', 'printway': 'Printway'}
@@ -222,10 +222,13 @@ def load_batches(db, ids=None):
                 existing = getattr(p, kind)
                 setattr(p, kind, min(existing, at) if existing else at)
                 p.observe({})
+    services = {(oid,provider):service for oid,provider,service in rows(FulfillmentRoute,
+                (FulfillmentRoute.order_id,FulfillmentRoute.provider,FulfillmentRoute.service),FulfillmentRoute.order_id)}
     for b in batches.values():
         if b.stage == 'planned':
             import os
             b.service = {'dreamship':'economy', 'printify':'1', 'printway':os.getenv('PRINTWAY_SHIPPING_SERVICE','US')}.get(b.provider,'')
+        b.service = services.get((b.oid,b.provider),b.service).strip().lower()
         b.customer_due = promises.get(b.oid)
     return [b for b in batches.values() if b.oid in orders]
 
@@ -273,14 +276,21 @@ def score(batches, days, now, providers):
         rated = {k:[0,0,0] for k in ('handoff','delivered')}
         open_batches = [b for b in group if b.stage == 'sent']
         units = 0
+        # Four complete Monday–Sunday UTC weeks; exclude the partial current week.
+        week_end = (now-timedelta(days=now.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
+        start_weeks = week_end-timedelta(weeks=4)
+        weekly = [0,0,0,0]
         workflow_times = []
         for b in group:
             wait = duration(b.placed,b.released)
             if wait is not None and since <= b.released <= now:
                 workflow_times.append(wait)
-            if (b.stage in ('shipped', 'delivered') and b.parcels and all(p.handoff for p in b.parcels.values())
-                    and since <= max(p.handoff for p in b.parcels.values()) <= now):
-                units += b.units
+            if b.stage in ('shipped', 'delivered') and b.parcels and all(p.handoff for p in b.parcels.values()):
+                handed = max(p.handoff for p in b.parcels.values())
+                if since <= handed <= now:
+                    units += b.units
+                if start_weeks <= handed < week_end:
+                    weekly[(handed-start_weeks).days//7] += b.units
             for p in b.parcels.values() or [Parcel('')]:
                 for key, (start, end) in sample_pairs(b,p).items():
                     span = duration(start, end)
@@ -295,8 +305,12 @@ def score(batches, days, now, providers):
                         elif kind == 'delivered' and p.handoff and due < p.handoff <= now:
                             # A parcel handed over after its delivery promise is already late.
                             rated[kind][1] += 1
-        result.append(dict(provider=provider, preparation=(median(workflow_times),percentile(workflow_times),len(workflow_times))
-                           if workflow_times else None, open=len(open_batches), units=sum(b.units for b in open_batches),
+        active_weeks = sum(n > 0 for n in weekly)
+        weekly_rate = sum(weekly)/4 if active_weeks >= 3 else None
+        backlog = sum(b.units for b in open_batches)
+        result.append(dict(provider=provider, weekly_rate=weekly_rate, active_weeks=active_weeks,
+                           backlog_weeks=backlog/weekly_rate if weekly_rate else None, preparation=(median(workflow_times),percentile(workflow_times),len(workflow_times))
+                           if workflow_times else None, open=len(open_batches), units=backlog,
                            throughput=units, rated=rated, spans={key:(median(v),percentile(v),len(v))
                            for key,v in spans.items()}, parcels=sum(len(b.parcels) for b in group),
                            promised=sum(bool(b.customer_due) for b in group), batches=len(group)))

@@ -38,7 +38,7 @@ def backfill(providers, limit=5, budget=24, client=None):
                 if response.get('external_ref') and response['external_ref'] not in (job.supplier_reference,job.supplier_reference.lstrip('#')):
                     raise ValueError('Supplier order reference mismatch')
                 apply_provider_status(jid,'',response.get('shipments'),job.remote_id,'timing history',
-                                      accepted_at=response.get('accepted_at'))
+                                      accepted_at=response.get('accepted_at'),shipping_service=response.get('shipping_service'))
                 stats['checked'] += 1
             except Exception:
                 stats['failed'] += 1

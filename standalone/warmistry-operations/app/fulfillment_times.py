@@ -88,3 +88,23 @@ def import_promise(db, oid, raw, source):
         except ValueError:
             return
         record(db, oid, '', '', 'delivery_due', at, source, zone)
+
+
+def service_evidence(row):
+    value = row.get('shipping_service') or row.get('shipping_method') or row.get('service_level')
+    if isinstance(value, (str, int)) and not isinstance(value, bool):
+        label = str(value).strip().lower()
+        if label and len(label) <= 100:
+            return {'shipping_service': label}
+    return {}
+
+
+def record_service(db, oid, provider, service, source):
+    from .models import FulfillmentRoute
+    data = service_evidence({'shipping_service':service})
+    if not data:
+        return False
+    insert = pg_insert if db.get_bind().dialect.name == 'postgresql' else sqlite_insert
+    statement = insert(FulfillmentRoute).values(order_id=oid,provider=provider,
+                                      service=data['shipping_service'],source=source[:180])
+    return db.execute(statement.on_conflict_do_nothing(index_elements=['order_id','provider'])).rowcount > 0

@@ -129,3 +129,25 @@ def test_history_backfill_reads_only_once(monkeypatch):
     assert backfill(['dreamship']) == {'checked':0,'failed':0}
     with SessionLocal() as db:
         assert db.scalars(select(FulfillmentTime.kind)).one() == 'delivered'
+
+
+def test_observed_weekly_output_counts_each_split_batch_only_once():
+    batches = []
+    for i in range(3):
+        handoff = NOW-timedelta(weeks=i+1)
+        b = Batch(i,'Historical','dreamship','US-CA',units=4,stages=['shipped'])
+        b.parcels = {n:Parcel(n,'shipped',handoff=handoff) for n in ('A','B')}
+        batches.append(b)
+    batches.append(Batch(4,'Open','dreamship','US-CA',units=6,live=True))
+    row = score(batches,90,NOW,['dreamship'])[0]
+    assert (row['weekly_rate'],row['backlog_weeks'],row['throughput']) == (3,2,12)
+    assert score(batches[1:],90,NOW,['dreamship'])[0]['weekly_rate'] is None
+
+
+def test_verified_service_applies_to_imported_lane_and_cannot_be_replaced():
+    from app.fulfillment_times import record_service
+    with SessionLocal.begin() as db:
+        oid=order(db,provider='merchize')
+        assert record_service(db,oid,'merchize','Standard','Provider receipt')
+        assert not record_service(db,oid,'merchize','Express','Later edit')
+        assert load_batches(db,{oid})[0].service == 'standard'

@@ -190,7 +190,7 @@ def finish_dispatch(job_id, order_id, provider, ref, actor_id, supplier, prepare
             logger.info('Merchize import %s requires production release review', job_id)
     return job_id
 
-def apply_provider_status(job_id:int,raw_status:str,shipment_data:list|None,remote_id:str|None=None,source='poll',event_key=None,accepted_at=None):
+def apply_provider_status(job_id:int,raw_status:str,shipment_data:list|None,remote_id:str|None=None,source='poll',event_key=None,accepted_at=None,shipping_service=None):
     with SessionLocal.begin() as db:
         job=db.get(Job,job_id,with_for_update=True)
         if not job:return False
@@ -213,7 +213,9 @@ def apply_provider_status(job_id:int,raw_status:str,shipment_data:list|None,remo
                 job.status=new_status
             if new_status in ('cancelled','attention'):
                 job.needs_attention=True
-        from .fulfillment_times import capture
+        from .fulfillment_times import capture, record_service
+        if shipping_service:
+            record_service(db, job.order_id, job.provider, shipping_service, source)
         capture(db, job.order_id, job.provider, {'accepted_at': accepted_at}, source=source)
         old=obj(job.tracking_json,[])
         merged={row['number']:row for row in old if row.get('number')}
@@ -253,7 +255,7 @@ def reconcile(job_id:int,remote_id:str,actor_id:int):
         if job.status!='uncertain':raise WorkflowError('Job changed while reconciling')
         job.remote_id=remote_id;job.status='submitted';job.needs_attention=False;job.last_error=''
         db.add(Activity(order_id=job.order_id,actor=str(actor_id),event='reconciled',detail=f'{job.provider} {remote_id}'))
-    apply_provider_status(job_id,result['status'],result.get('shipments',[]),remote_id,'reconcile',accepted_at=result.get('accepted_at'))
+    apply_provider_status(job_id,result['status'],result.get('shipments',[]),remote_id,'reconcile',accepted_at=result.get('accepted_at'), shipping_service=result.get('shipping_service'))
 
 def poll_tracking(max_jobs=100,provider_client=None,providers=PROVIDERS,time_limit=None):
     """Called from cron; every tracked job is polled; never sends orders."""
@@ -277,7 +279,7 @@ def poll_tracking(max_jobs=100,provider_client=None,providers=PROVIDERS,time_lim
             result=adapter(job.provider,provider_client).get(job)
             if not result.get('remote_id') or str(result['remote_id'])!=job.remote_id:
                 raise WorkflowError('Unverified supplier order identity')
-            apply_provider_status(jid,result['status'],result.get('shipments'),result.get('remote_id'),'poll',accepted_at=result.get('accepted_at'))
+            apply_provider_status(jid,result['status'],result.get('shipments'),result.get('remote_id'),'poll',accepted_at=result.get('accepted_at'), shipping_service=result.get('shipping_service'))
             checked+=1
         except Exception as e:
             # A missing provider API or temporary timeout must not erase previously stored tracking.

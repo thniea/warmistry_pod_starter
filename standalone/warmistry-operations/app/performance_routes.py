@@ -5,12 +5,12 @@ from fastapi import Depends, Form, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .fulfillment_times import UTC, db_time, deadline, instant, record
+from .fulfillment_times import UTC, db_time, deadline, instant, record, record_service
 from .models import Activity, FulfillmentTime, Order, User
 from .provider_performance import NAMES, estimates, load_batches, risks, score
 
 KINDS = {'delivery_due':'Original customer delivery deadline', 'handoff_due':'Agreed provider handoff deadline',
-         'accepted':'Provider accepted order', 'handoff':'First carrier scan', 'delivered':'Carrier confirmed delivery'}
+         'accepted':'Provider accepted order', 'handoff':'First carrier scan', 'delivered':'Carrier confirmed delivery','service':'Verified shipping service'}
 
 
 def order_context(db, oid):
@@ -52,7 +52,7 @@ def install(app, permit, guard, render, redirect, get_db):
 
     @app.post('/orders/{oid}/fulfillment-times')
     def add_time(oid:int, request:Request, kind:str=Form(...), provider:str=Form(''), parcel:str=Form(''),
-                 day:str=Form(''), zone:str=Form(''), happened:str=Form(''), evidence:str=Form(...),
+                 day:str=Form(''), zone:str=Form(''), happened:str=Form(''), service:str=Form(''), evidence:str=Form(...),
                  csrf:str=Form(''), u:User=Depends(permit('mapping')), db:Session=Depends(get_db)):
         guard(request,csrf)
         order = db.get(Order, oid, with_for_update=True)
@@ -73,6 +73,13 @@ def install(app, permit, guard, render, redirect, get_db):
                 raise HTTPException(422,'Choose a tracking number already linked to this provider and order.')
             if kind in ('accepted','handoff_due'):
                 parcel = ''
+        if kind == 'service':
+            if not record_service(db, oid, provider, service, evidence.strip()):
+                raise HTTPException(409,'Enter a valid service that has not yet been recorded.')
+            db.add(Activity(order_id=oid,actor=str(u.id),event='fulfillment_route',
+                            detail=f'{provider} · {service.strip()[:100]} · {evidence.strip()}'))
+            db.commit()
+            return redirect(f'/orders/{oid}', 'Shipping service saved.')
         if kind.endswith('_due'):
             try:
                 at = deadline(day, zone)

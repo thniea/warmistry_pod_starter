@@ -2,13 +2,16 @@
 {% if timing.entries %}<div class="table-wrap"><table><thead><tr><th>Milestone</th><th>Provider / parcel</th><th>Local time</th><th>Evidence</th></tr></thead><tbody>
 {% for kind,provider,parcel,stamp,source in timing.entries %}<tr><th scope="row">{{kind}}</th><td>{{provider|capitalize or 'Whole order'}}{% if parcel %}<small>{{parcel}}</small>{% endif %}</td><td>{{stamp}}</td><td>{{source}}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p>No dated commitments or verified event times recorded.</p>{% endif %}
+{% for b in timing.batches if b.service %}<p>{{native_names.get(b.provider,b.provider)}} · {{'Planned' if b.stage=='planned' else 'Shipping'}} service · {{b.service}}</p>{% endfor %}
 {% if can('mapping') and not order.cancelled %}
-<form method="post" action="/orders/{{order.id}}/fulfillment-times" class="timing-form"><input type="hidden" name="csrf" value="{{csrf}}">
+<script src="/static/fulfillment-timing.js" defer></script>
+<form data-fulfillment-timing method="post" action="/orders/{{order.id}}/fulfillment-times" class="timing-form"><input type="hidden" name="csrf" value="{{csrf}}">
 <label>Record<select name="kind">{% for key,name in timing_kinds.items() %}<option value="{{key}}">{{name}}</option>{% endfor %}</select></label>
 <label>Provider<select name="provider"><option value="">Whole order</option>{% for b in timing.batches if b.provider in native_names %}<option value="{{b.provider}}">{{native_names[b.provider]}}</option>{% endfor %}</select></label>
-<label>Tracking number<select name="parcel"><option value="">Provider or order level</option>{% for b in timing.batches %}{% for n in b.parcels %}<option value="{{n}}">{{b.provider|capitalize}} · {{n}}</option>{% endfor %}{% endfor %}</select></label>
+<label>Tracking number<select name="parcel"><option value="">Provider or order level</option>{% for b in timing.batches %}{% for n in b.parcels %}<option value="{{n}}" data-provider="{{b.provider}}">{{b.provider|capitalize}} · {{n}}</option>{% endfor %}{% endfor %}</select></label>
 <label>Original deadline<input name="day" type="date"></label><label>Deadline time zone<input name="zone" list="sla-zones" placeholder="e.g. America/New_York"><datalist id="sla-zones">{% for z in ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','UTC'] %}<option value="{{z}}">{% endfor %}</datalist></label>
 <label>Actual event time with UTC offset<input name="happened" placeholder="2026-11-20T15:30:00-08:00"></label>
+<label>Verified shipping service<input name="service" maxlength="100" placeholder="As shown on provider receipt"></label>
 <label>Evidence reference<input required name="evidence" minlength="3" maxlength="140" placeholder="Customer confirmation or carrier receipt"></label><button class="btn outline small">Save timing</button>
 </form><small>Use the customer’s destination time zone for promised delivery and the agreed factory time zone for handoff. Each original deadline is saved once.</small>{% endif %}
 </details>

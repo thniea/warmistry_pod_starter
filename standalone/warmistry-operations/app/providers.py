@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import quote
 import httpx
 from .config import settings
-from .fulfillment_times import acceptance
+from .fulfillment_times import acceptance, service_evidence
 from .ingestion import obj, safe_http_url, shipping_phone
 logger=logging.getLogger(__name__)
 class ProviderError(Exception):pass
@@ -141,7 +141,7 @@ class Printify(Provider):
             if shipment.get('delivered_at'):
                 shipment['status'] = 'delivered'
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                **acceptance(d), 'shipments':shipments,'external_ref':d.get('external_id') or (d.get('metadata') or {}).get('shop_order_id') or ''}
+                **acceptance(d), **service_evidence(d), 'shipments':shipments,'external_ref':d.get('external_id') or (d.get('metadata') or {}).get('shop_order_id') or ''}
 
 class Dreamship(Provider):
     name='dreamship'
@@ -228,7 +228,7 @@ class Dreamship(Provider):
     def get(self,job):
         d=self._request('GET',self.base+'/orders/'+quote(job.remote_id,safe='')+'/',headers=self.headers())
         return {'remote_id':str(d.get('id','')),'status':str(d.get('status','')),
-                **acceptance(d), 'shipments':dreamship_shipments(d),'external_ref':d.get('reference_id') or ''}
+                **acceptance(d), **service_evidence(d), 'shipments':dreamship_shipments(d),'external_ref':d.get('reference_id') or ''}
 
 class Printway(Provider):
     name='printway'
@@ -329,7 +329,7 @@ class Printway(Provider):
                 status=states[0]
             elif any(normalize_status(state)=='shipped' for state in states):
                 status='partially_fulfilled'
-        return {'remote_id':str(remote),'status':str(status or ''),**acceptance(result), 'shipments':provider_shipments(result),
+        return {'remote_id':str(remote),'status':str(status or ''),**acceptance(result), **service_evidence(result), 'shipments':provider_shipments(result),
                 'external_ref':result.get('order_name') or result.get('order_id') or ''}
 
     @staticmethod
