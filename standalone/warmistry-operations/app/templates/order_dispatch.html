@@ -1,0 +1,38 @@
+{% if order.jobs %}<div id="dispatch-records">
+{% for job in order.jobs if job.status != 'ready' %}
+  {% set snapshot=obj(job.submitted_snapshot,{}) %}
+  <section class="dispatch-record">
+    <strong>{{job.provider|capitalize}}</strong>
+    <small>Dispatch record · {{job.raw_status or job.status}}</small>
+    {% if snapshot.get('test_order') %}<small>Test order</small>{% endif %}
+    <small>Reference ID {{job.supplier_reference}}</small>
+    {% if job.remote_id %}<small>Provider order ID {{job.remote_id}}</small>{% endif %}
+    {% if job.provider=='merchize' and job.status=='submitted' and can('dispatch_live') and not job.needs_attention %}
+    <form method="post" action="/jobs/{{job.id}}/merchize-release"><input type="hidden" name="csrf" value="{{csrf}}">
+      <button class="btn outline small">Check and release imported order at Merchize</button>
+    </form>{% endif %}
+    {% if job.needs_attention %}<p>{{job.last_error|system_error|contact_text}}</p>{% endif %}
+    {% if job.status=='uncertain' and can('dispatch_test' if snapshot.get('test_order') is sameas true else 'dispatch_live') %}
+    <form method="post" action="/jobs/{{job.id}}/reconcile">
+      <input type="hidden" name="csrf" value="{{csrf}}"><label>Verified provider order ID<input name="remote_id" required></label>
+      <button class="btn outline small">Reconcile</button>
+    </form>{% endif %}
+  </section>
+{% endfor %}</div>{% endif %}
+{% if action.sent %}
+  <a class="btn outline" href="#order-tracking">View tracking</a>
+{% elif action.mode or action.manual_printify %}
+  {% if action.manual_printify %}
+  <p><strong>Manual fulfillment in Printify</strong></p>
+  <p class="work-muted">{{action.printify_setup}} Check Printify for {{order.name}} before submitting the Printify items there.</p>
+  <a class="btn outline small" href="https://printify.com/app/orders" target="_blank" rel="noopener noreferrer">Open Printify orders ↗</a>
+  {% else %}<p class="work-muted">{{action.groups|map('capitalize')|join(' · ')}}{% if action.groups %} · {% endif %}{{'Review only' if action.mode=='approve' else 'Test dispatch' if test_mode else 'Live production'}}</p>{% endif %}
+  {% if action.mode or can('review') or can('dispatch_live') or can('dispatch_test') %}
+  <div data-action-checks="/orders/{{order.id}}/action-checks?version={{action.version}}" aria-live="polite">
+    <p>Checking files, mapping and previous submissions…</p>
+  </div>
+  <button class="btn outline small" type="button" data-refresh-checks>Recheck</button>
+  {% endif %}
+{% else %}
+  <p class="work-muted">{{'No remaining items.' if not action.active else 'Print files approved. Waiting for an authorized sender.' if action.active|selectattr('reviewed')|list|length==action.active|length else 'An authorized reviewer must approve the print files.'}}</p>
+{% endif %}

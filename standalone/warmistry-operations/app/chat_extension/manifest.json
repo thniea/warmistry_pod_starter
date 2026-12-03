@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Warmistry · ChatGPT Drafts",
+  "version": "1.0.4",
+  "description": "Prepare a prompt and images for the selected print area in a new ChatGPT conversation.",
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://warmistry-ops-v3wj.onrender.com/orders/*"
+      ],
+      "js": [
+        "warmistry.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/"
+      ],
+      "js": [
+        "composer.js"
+      ]
+    }
+  ]
+}

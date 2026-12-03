@@ -1,0 +1,21 @@
+{% macro copy_button(label) -%}
+<button class="drawer-copy" type="button" data-copy-field aria-label="Copy {{label}}" title="Copy {{label}}">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></svg>
+</button>
+{%- endmacro %}
+{% macro address(ship) -%}
+{%- set region = [ship.provinceCode or ship.province_code or ship.province or ship.state, ship.zip or ship.postal_code]|select|join(' ') -%}
+{%- set city_line = [ship.city, region]|select|join(', ') -%}
+{{- [ship.address1, ship.address2, city_line, ship.countryCodeV2 or ship.country_code or ship.countryCode or ship.country]|select|join('\n') -}}
+{%- endmacro %}
+{% macro contact_row(icon, label, value, copy=true) %}
+<div class="contact-row"><span class="contact-icon" aria-hidden="true">{{icon}}</span>
+  <div><span class="field-label">{{label}}</span><span class="contact-value" data-field-value>{{value or 'Unavailable'}}</span></div>
+  {% if copy and value %}{{copy_button(label|lower)}}{% endif %}
+</div>
+{% endmacro %}
+{% macro original_download(order_id, url, label) -%}
+{% set key = url|download_key %}
+{% if key %}<a class="download-file" href="/orders/{{order_id}}/artwork-download/{{key}}" aria-label="Download {{label}}"><span aria-hidden="true">↓</span> Download file</a>
+{% else %}<a class="download-file" href="{{url}}" target="_blank" rel="noopener noreferrer">Open original to download ↗</a>{% endif %}
+{%- endmacro %}

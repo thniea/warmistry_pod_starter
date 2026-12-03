@@ -1,0 +1,69 @@
+{% from 'drawer_fields.html' import copy_button, address, contact_row %}
+{% from 'tracking.html' import usps_links %}
+{% set o = order %}
+<div data-order-preview>
+  <template data-status-fragment>{% include 'order_status.html' %}</template>
+  <template data-meta-fragment>
+    <span>{{'Placed on ' ~ placed if placed else 'Order date unavailable'}}</span>
+    {% if waiting and stamp %}<time data-wait-start="{{stamp.start}}">{{stamp.label}}</time>
+    {% elif waiting %}<span>Wait start time unavailable</span>
+    {% else %}<span>Wait complete</span>{% endif %}
+    <span>{{order.amount}} {{order.currency}}</span>
+  </template>
+  <section class="drawer-card drawer-tracking" aria-label="Tracking">
+    <h3>Tracking</h3>
+    {% for parcel in shipments %}
+    <div class="drawer-parcel">
+      <div><strong>{{parcel.carrier or 'Unknown carrier'}}</strong>{% if parcel.test %} <span class="pill amber">Test order</span>{% endif %}</div>
+      {% if parcel.number %}<div class="parcel-number"><code data-field-value>{{parcel.number}}</code>{{copy_button('tracking number')}}</div>{% endif %}
+      {% set label = usps_label(parcel) %}
+      <div class="parcel-links">
+        {% if label is not none %}{{usps_links(label)}}
+        {% elif parcel.url %}<a href="{{parcel.url}}" target="_blank" rel="noopener noreferrer">Track shipment ↗</a>{% endif %}
+      </div>
+      {% if parcel.status %}<div>{{parcel.status}}</div>{% endif %}
+      <small>Source · {{parcel.sources|join(' / ')}}</small>
+    </div>
+    {% else %}<p class="tracking-empty">No tracking number yet.</p>{% endfor %}
+  </section>
+  {% set evidence = order.teeinblue_fulfillment %}
+  {% set lines = obj(evidence.lines_json,{}) if evidence else {} %}
+  {% include 'unassigned_artwork.html' %}
+  {% for item in order.items %}
+  <section class="drawer-card" aria-label="Product {{loop.index}}">
+    <h3>Product and provider{% if order.items|length>1 %} · {{loop.index}}/{{order.items|length}}{% endif %}</h3>
+    <div class="product-identity">{% if thumbs[item.id] %}<img src="{{thumbs[item.id]}}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+      <strong>{{item.title}}</strong>
+    </div>
+    <div class="variant-chips">
+      {% for value in item.variant|variant_chips %}
+        <span>{{value}}</span>
+      {% endfor %}<span>Qty {{item.quantity}}</span>
+    </div>
+    {% if item.sku %}<div class="sku-row"><span class="field-label">SKU</span><code data-field-value>{{item.sku}}</code>{{copy_button('SKU')}}</div>{% endif %}
+    {% set source = (order_sources.get(item.id) or item.provider_hint or '')|lower %}
+    {% set assigned = (item.provider or '')|lower %}
+    <div class="drawer-factory"><span>Assigned provider</span>
+      {% if assigned %}<strong class="factory-tag">{{assigned|capitalize}}</strong>{% else %}<span>Unassigned</span>{% endif %}
+      {% if source and source != assigned %}<small>Original Teeinblue provider · {{'Needs reconciliation' if source=='conflict' else source|capitalize}}</small>{% endif %}
+    </div>
+    {% include 'artwork_gallery.html' %}
+  </section>
+  {% else %}<p>No line items.</p>{% endfor %}
+  {% set ship = obj(order.shipping_json, {}) %}
+  {% set name = (order.customer_name or (customer.name if customer else ''))|customer_display_name|contact_text %}
+  <section class="drawer-card" aria-label="Customer">
+    <h3>Customer</h3>
+    <div class="customer-identity"><span class="avatar light" aria-hidden="true">{{name[:1]|upper or '·'}}</span>
+      <strong>{{name or 'Name unavailable'}}</strong>
+      {% if customer %}<a class="quiet-link" href="/customers/{{customer.id}}">View customer profile →</a>{% endif %}
+    </div>
+    {% if can('customer_contact') %}{{contact_row('✉', 'Email', order.customer_email or (customer.email if customer else ''))}}
+    {{contact_row('☎', 'Phone', ship.phone or (customer.phone if customer else ''))}}
+    {% set recipient = ship.name or [ship.firstName,ship.lastName]|select|join(' ') %}
+    {% set postal = address(ship) %}
+    {{contact_row('⌖', 'Shipping address', ([recipient,postal]|select|join('\n')) if recipient and recipient|lower != name|lower else postal)}}
+    {% else %}<small class="work-muted">Contact details restricted</small>{% endif %}
+    {% if order.note|trim %}<div class="customer-note"><b>Customer note</b><div>{{order.note|contact_text}}</div></div>{% endif %}
+  </section>
+</div>

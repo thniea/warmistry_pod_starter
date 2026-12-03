@@ -1,0 +1,29 @@
+{% extends 'provider_layout.html' %}
+{% block workspace %}
+<header class="ph"><div><h1>Providers &amp; SKUs</h1></div>
+<div class="p-actions">{% if can('api_admin') %}<a class="btn outline" href="/mappings/providers/new">Add provider</a>{% endif %}<a class="btn primary" href="/mappings/new">Add product mapping</a></div></header>
+<nav class="p-tabs" aria-label="Provider workspace">
+<a href="/mappings" {% if view not in ('mappings','tools') %}aria-current="page"{% endif %}>Providers <span>{{cards|length}}</span></a>
+<a href="/mappings?view=mappings" {% if view=='mappings' %}aria-current="page"{% endif %}>Product mappings <span>{{total}}</span></a>
+<a href="/providers/performance">Provider performance</a>
+<a href="/mappings?view=tools" {% if view=='tools' %}aria-current="page"{% endif %}>Advanced tools</a></nav>
+{% if view=='mappings' %}
+<section class="p-panel"><div class="p-title"><div><h2>Product mappings</h2><p>{{approved}} approved · {{total-approved}} pending approval</p></div><a class="btn outline small" href="/mappings/export.csv">Export CSV</a></div>
+<form class="p-filters" method="get"><input type="hidden" name="view" value="mappings">
+<label>Search<input type="search" name="q" value="{{q}}" placeholder="Store SKU, supplier SKU or variant"></label>
+<label>Provider<select name="provider"><option value="">All providers</option>{% for c in cards %}<option value="{{c.key}}" {% if provider==c.key %}selected{% endif %}>{{c.name}}</option>{% endfor %}</select></label>
+<label>Status<select name="status"><option value="">All statuses</option><option value="approved" {% if status=='approved' %}selected{% endif %}>Approved</option><option value="draft" {% if status=='draft' %}selected{% endif %}>Pending approval</option></select></label>
+<button class="btn outline">Filter</button>{% if q or provider or status %}<a class="p-link" href="/mappings?view=mappings">Clear</a>{% endif %}</form>
+{% include 'provider_rules.html' %}</section>
+{% elif view=='tools' %}
+<div class="p-advanced">{% include 'provider_tools.html' %}</div>
+{% else %}
+<div class="p-columns"><section class="p-panel"><div class="p-title"><div><h2>Provider directory</h2></div></div>
+{% for c in cards %}<article class="p-provider"><div class="p-identity"><span aria-hidden="true" class="p-mark mark-{{c.key if c.native else 'custom'}}">{{c.name[:1]}}</span><div><h3>{{c.name}}</h3><small>{{'Catalog &amp; order dispatch'|safe if c.native else 'Product catalog only'}}</small></div></div>
+<div class="p-meta"><span class="p-state {% if not c.configured %}pending{% endif %}">{{c.status}}</span><a class="p-muted" href="/mappings?view=mappings&amp;provider={{c.key}}">{{c.count}} approved SKU{{'s' if c.count!=1}}</a></div>
+<div class="p-row-actions"><a class="p-link" href="/mappings/gallery/{{c.key}}">Browse catalog</a>
+{% if c.native %}<a class="p-link" href="/providers/performance?provider={{c.key}}">Performance</a>{% endif %}
+<a class="btn outline small" href="/mappings/new?provider={{c.key}}">Map product</a></div></article>{% endfor %}</section>
+<aside class="p-panel p-summary"><h2>Mapping activity</h2><div><a href="/mappings?view=mappings&amp;status=draft"><b>{{total-approved}}</b><span>Pending approval</span></a><a href="/mappings?view=mappings&amp;status=approved"><b>{{approved}}</b><span>Approved mappings</span></a></div>
+<a class="p-link" href="/mappings?view=mappings">View product mappings →</a></aside></div>
+{% endif %}{% endblock %}

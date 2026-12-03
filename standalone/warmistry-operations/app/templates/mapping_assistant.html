@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+{% block breadcrumb %}<a href="/mappings">Providers & SKUs</a> / Mapping assistant{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/catalog-gallery.css?v=1">{% endblock %}
+{% block title %}Product mapping assistant · Warmistry{% endblock %}
+{% block content %}
+<div class="pageheading"><div>
+<h1>Map a {{provider|capitalize}} product</h1></div>
+<a class="btn outline" href="/mappings">← Providers & SKUs</a></div>
+
+<section class="panel">
+<div class="panel-heading"><div><h2>1 · Enter a Teeinblue Product Base</h2><p>{{'The supplier product is selected. Enter its Teeinblue Product Base ID to compare variants.' if code else 'Enter the ID from the Product Base URL and search the supplier catalog.'}}</p></div></div>
+{% if choices %}<form method="get" action="/mappings/assistant" class="padding24"><input type="hidden" name="provider" value="{{provider}}"><input type="hidden" name="code" value="{{code}}">
+<label>Store SKU for this supplier product<select name="source_sku" required><option value="">Choose a SKU from imported orders</option>{% for id,name,base in choices %}<option value="{{id}}">{{name}} · {{id}} · Base {{base}}</option>{% endfor %}</select></label>
+<button class="btn primary">Compare variants</button></form>{% endif %}
+<form method="get" action="/mappings/assistant" class="padding24">
+<input type="hidden" name="sku" value="{{sku}}"><input type="hidden" name="tib_variant_id" value="{{tib_variant_id}}">
+<div class="fields four">
+<label>Product Base ID<input name="base_id" value="{{base_id}}" required pattern="[0-9]+" placeholder="377197"></label>
+<label>Provider<select name="provider"><option value="printway" {% if provider=='printway' %}selected{% endif %}>Printway</option><option value="dreamship" {% if provider=='dreamship' %}selected{% endif %}>Dreamship</option></select></label>
+<label>Product code / item ID (optional)<input name="code" value="{{code}}" placeholder="CRORUS"></label>
+<label>Catalog keyword<input name="query" value="{{query}}" placeholder="ceramic ornament"></label>
+</div>
+<div class="alignright"><button class="btn primary" type="submit">Look up product (read-only)</button></div>
+</form></section>
+{% if error %}<div class="warning">{{error}}</div>{% endif %}
+{% if source %}
+<section class="panel" style="margin-top:18px">
+<div class="panel-heading"><div><h2>2 · Check the source Product Base</h2><p>Teeinblue Product Base ID: <code>{{source.id}}</code> · {{source.name or 'Name unavailable from MCP'}}</p></div></div>
+<div class="padding24">
+{% if source.status=='verified' %}<span class="pill success">Read from Teeinblue MCP</span>{% else %}<span class="pill amber">Verify manually in Teeinblue</span>{% endif %}
+<p class="soft-note">{{source.message}}</p>
+{% if source.variants %}<h3>Teeinblue variants (source reference)</h3>
+<div class="table-wrap"><table><thead><tr><th>TIB Variant ID</th><th>TIB SKU</th><th>Name</th></tr></thead><tbody>
+{% for v in source.variants %}<tr><td><code>{{v.id}}</code></td><td><code>{{v.sku}}</code></td><td>{{v.title}}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% if source.areas %}<p><b>Source print areas:</b> {% for a in source.areas %}<code>{{a.name}}</code> {% endfor %}</p>{% endif %}
+</div></section>
+<section class="panel" style="margin-top:18px">
+<div class="panel-heading"><div><h2>3 · Select a matching product from {{provider|capitalize}}</h2>
+<p>Check the material, shape, size, printed sides and production location for each candidate.</p></div></div>
+<div class="padding24">
+{% for product in candidates %}
+<div class="item-card" style="margin:10px 0;padding:16px">
+{% if product.image %}<img class="candidate-photo" src="{{product.image}}" alt="{{product.name}}" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+{% if product.categories %}<p>{{product.categories|join(' · ')}}</p>{% elif product.group %}<p>Warmistry group · {{product.group}}</p>{% endif %}
+<h3>{{product.name or '(Product name unavailable)'}}</h3>
+<p><b>Code:</b> <code>{{product.code or product.id}}</code> &nbsp; <b>Item ID:</b> <code>{{product.id or '—'}}</code></p>
+{% if provider=='printway' and product.code %}
+<a class="btn outline small" href="/mappings/assistant?base_id={{base_id|urlencode}}&amp;provider=printway&amp;code={{product.code|urlencode}}&amp;sku={{sku|urlencode}}&amp;tib_variant_id={{tib_variant_id|urlencode}}">View Printway details</a>
+{% elif provider=='dreamship' and product.id %}
+<a class="btn outline small" href="/mappings/assistant?base_id={{base_id|urlencode}}&amp;provider=dreamship&amp;code={{product.id|urlencode}}&amp;sku={{sku|urlencode}}&amp;tib_variant_id={{tib_variant_id|urlencode}}">View Dreamship item</a>
+{% endif %}
+{% if product.print_areas %}<p><b>Print areas returned:</b> {% for a in product.print_areas %}<code>{{a.key}}</code> {% endfor %}</p>{% endif %}
+{% if product.variants %}
+<h4>Provider variants · Select a variant to save a draft mapping</h4>
+{% for variant in product.variants %}
+{% if variant.id %}
+<details class="candidate-variant" {% if selected_fulfilled and selected_fulfilled in (variant.id,variant.sku) %}open{% endif %}>
+<summary>{{variant.name or variant.sku or 'Supplier variant'}} {{variant.size}} {{variant.color}} · {{variant.id}}</summary>
+<form action="/mappings/assistant/draft" method="post" style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<input type="hidden" name="base_id" value="{{base_id}}">
+<input type="hidden" name="provider" value="{{provider}}">
+<input type="hidden" name="provider_product" value="{{product.code if provider=='printway' else product.id}}">
+<input type="hidden" name="provider_variant_id" value="{{variant.id}}">
+<p><strong>Variant:</strong> <code>{{variant.id}}</code> — {{variant.name}} {{variant.size}} {{variant.color}} {% if variant.sku %}· SKU <code>{{variant.sku}}</code>{% endif %}</p>
+<div class="fields four">
+<label>Shopify SKU<input name="sku" required value="{{sku}}" placeholder="4nv_..._..."></label>
+{% if source.status=='verified' and source.variants %}
+<label>Teeinblue variant<select name="tib_variant_id" required>
+<option value="">Select a Teeinblue variant…</option>
+{% for v in source.variants %}<option value="{{v.id}}" {% if tib_variant_id==v.id %}selected{% endif %}>{{v.id}} · {{v.title or v.sku}}</option>{% endfor %}
+</select></label>
+{% else %}
+<label>Teeinblue Variant ID<input name="tib_variant_id" required value="{{tib_variant_id}}" placeholder="Check the Teeinblue Product Base"></label>
+{% endif %}
+<label>Printway fulfilled SKU{% if provider=='dreamship' %} (not applicable){% endif %}<input name="fulfilled_sku" value="{{variant.sku if provider=='printway' else ''}}" {% if provider=='dreamship' %}readonly{% endif %}></label>
+<label>Print area keys (comma-separated)<input name="printarea_keys" required value="{% for area in product.print_areas %}{{',' if not loop.first else ''}}{{area.key}}{% endfor %}" placeholder="front,back"></label>
+{% if provider=='printway' %}
+<label>Made In Location<input name="maker_location" required value="{{product.made_in_location or ''}}" placeholder="From Printway"></label>
+<label>Product location (optional)<input name="product_location" value="{{product.product_location or ''}}" placeholder="From Printway"></label>
+{% endif %}
+</div>
+<p class="soft-note">Verify the provider specifications before saving. This saves a draft for review. Dispatch is a separate step.</p>
+<button class="btn outline small" type="submit">Save draft mapping for variant {{variant.id}}</button>
+</form></details>
+{% endif %}
+{% endfor %}
+{% else %}<p class="soft-note">This response contains no verified variant ID. Open the provider’s product details before creating a mapping.</p>{% endif %}
+
+</div>
+{% else %}<p class="soft-note">No matching product was found on the catalog pages checked. Enter the exact product code or try another keyword. Verify specifications before selecting a product.</p>{% endfor %}
+</div>
+</section>
+{% endif %}
+{% endblock %}

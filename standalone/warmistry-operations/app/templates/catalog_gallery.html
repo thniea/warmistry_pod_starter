@@ -1,0 +1,22 @@
+{% extends 'provider_layout.html' %}{% block crumb %} / {{name}} catalog{% endblock %}
+{% block page_styles %}{{super()}}<link rel="stylesheet" href="/static/catalog-gallery.css?v=1">{% endblock %}
+{% block workspace %}
+<header class="ph"><div><h1>{{name}} catalog</h1></div>
+{% if provider in ('printway','dreamship') %}<a class="btn outline" href="/mappings/assistant?provider={{provider}}">Look up a Product Base</a>{% elif provider=='merchize' %}<a class="btn outline" href="/mappings/new?provider=merchize&amp;variant=manual">Map by Product Base</a>{% elif provider!='printify' %}<a class="btn outline" href="/mappings/providers/{{provider}}">Manage imported catalog</a>{% endif %}</header>
+{% if can('reports') or can('mapping') %}<p><a class="p-link" href="/providers/performance?provider={{provider|urlencode}}&amp;sku={{sku|default('',true)|urlencode}}">Performance for {{sku or name}}</a></p>{% endif %}
+{% if suggestions or sku %}<form class="catalog-collections" method="get"><label>Store product from an open order<select name="sku"><option value="">Browse all supplier products</option>
+{% for id,title,options in suggestions %}<option value="{{id}}" {% if id==sku %}selected{% endif %}>{{title}} · {{options|join(' / ')}} · {{id}}</option>{% endfor %}</select></label><button class="btn outline">Find matching product</button></form>{% endif %}
+{% if category_error %}<p class="notice" role="status">{{category_error}}</p>{% endif %}
+{% if collections %}<form class="catalog-collections"><label>Dreamship collection<select name="collection"><option value="">All Dreamship collections</option>{% for id,title in collections %}<option value="{{id}}" {% if collection==id %}selected{% endif %}>{{title}}</option>{% endfor %}</select></label><button class="btn outline">Browse collection</button></form>{% endif %}
+<section class="catalog-browser" aria-label="{{name}} products" data-sku="{{sku}}">
+<div class="catalog-controls" hidden><label>Search products<input id="catalog-search" type="search" placeholder="Product name or supplier code"></label>
+<label>Category or product group<select id="catalog-category"><option value="">All categories</option></select></label></div>
+{% if q %}<p>Supplier search · {{q}} <a href="/mappings/gallery/{{provider}}">Clear search</a></p>{% endif %}
+<div class="catalog-status" aria-live="polite"></div>
+{% if not cards and not error %}<p class="emptyrow" data-initial-empty>No supplier products on this page.</p>{% endif %}
+<div class="catalog-grid">{% include 'catalog_cards.html' %}</div>
+<p class="emptyrow" data-filter-empty hidden>No products match these filters.</p>
+<nav class="catalog-nav" aria-label="Catalog pages">{% if previous_url %}<a class="p-link" href="{{previous_url}}">Previous page</a>{% endif %}
+{% if next_url %}<a class="btn outline" data-load href="{{next_url}}">Load more products</a>{% endif %}</nav></section>
+{% if provider=='printify' %}<datalist id="catalog-skus">{% for id,title,options in suggestions %}<option value="{{id}}"></option>{% endfor %}</datalist>{% endif %}
+<script src="/static/catalog-gallery.js?v=1" defer></script>{% endblock %}

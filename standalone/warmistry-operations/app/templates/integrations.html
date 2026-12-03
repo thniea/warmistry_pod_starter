@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
+{% block breadcrumb %}API connections{% endblock %}
+{% block title %}API connections · Warmistry{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/connections.css?v=workspace-type-1">{% endblock %}
+{% macro badge(label, tone='neutral') -%}<span class="cx-badge {{tone}}">{{label}}</span>{%- endmacro %}
+{% macro action(path, label, busy, primary=false, disabled=false) %}
+<form method="post" action="{{path}}" class="cx-action" data-busy="{{busy}}">
+  <input type="hidden" name="csrf" value="{{csrf}}">
+  <button type="submit" class="btn {{'primary' if primary else 'outline'}}" {% if disabled %}disabled{% endif %}>{{label}}</button>
+</form>
+{% endmacro %}
+{% macro identity(mark, key, name, caption) %}
+<div class="cx-identity"><span class="cx-mark cx-{{key}}" aria-hidden="true">{{mark}}</span>
+<div><h3>{{name}}</h3><p>{{caption}}</p></div></div>
+{% endmacro %}
+{% macro setup(keys) %}<details class="cx-details"><summary>Connection settings</summary><p>Render environment variables</p><div class="cx-keys">{% for key in keys %}<code>{{key}}</code>{% endfor %}</div></details>{% endmacro %}
+{% block content %}
+{% set active = states.order_source %}
+{% set live_label = 'Live production' if dispatch_policy.live_enabled else ('Test mode' if dispatch_policy.test_mode else 'Live dispatch blocked') %}
+<div class="connections">
+  <header class="cx-header"><div><h1>API connections</h1></div>
+    <div class="cx-mode"><span>Dispatch mode</span>{{badge(live_label,'live' if dispatch_policy.live_enabled else 'neutral')}}</div>
+  </header>
+  <nav class="cx-nav" aria-label="Connection sections">
+    {% for key,label in [('sources','Order sources'),('providers','Print providers'),('tracking','Tracking'),('dispatch','Dispatch controls')] if key!='dispatch' or can('mode_admin') %}
+      <a href="/integrations?section={{key}}" {% if section==key %}aria-current="page"{% endif %}>{{label}}</a>
+    {% endfor %}
+  </nav>
+  {% if section=='sources' %}
+    <h2 class="cx-heading">Order sources</h2>
+    {% macro source_card(key) %}
+      {% set air = key=='airtable' %}{% set name = 'Airtable' if air else 'Shopify' %}{% set configured = states[key] %}{% set selected = key==active %}
+      <article class="cx-card">
+        <div class="cx-card-head">{{identity('A' if air else 'S',key,name,'Active order source' if selected else 'Additional order source')}}
+          {{badge(('Configured' if configured else 'Setup needed') if selected or air else 'Off', ('ok' if configured else 'warn') if selected or air else 'neutral')}}
+        </div>
+        {% if selected or air %}
+          <p>{{'Orders, line items and customers' if air else 'Orders and customers · Webhook updates'}}</p>
+          {% if air %}<dl class="cx-facts"><div><dt>Last successful import</dt><dd>{{airtable_last or 'No import recorded'}}</dd></div></dl>{% endif %}
+          {% if not configured %}<p class="cx-hint">Add the required credentials in Render to enable {{name}} checks{% if selected %} and imports{% endif %}.</p>{% endif %}
+          <div class="cx-actions">
+            {% if selected %}{{action('/integrations/sync','Sync '~name~('' if air else ' orders'),'Syncing orders…',true,not configured)}}{% endif %}
+            {{action('/integrations/check-'~key,'Check '~name~' connection','Checking connection…',false,not configured)}}
+          </div>
+          {% if selected %}<p class="cx-note">Sync imports order data. Staff approve production in Orders.</p>{% endif %}
+          {% if air %}<details class="cx-details"><summary>Connection settings &amp; field names</summary><p>Link each order to its line items in Airtable.</p>
+            <div class="cx-keys"><code>AIRTABLE_TOKEN</code><code>AIRTABLE_BASE_ID</code><code>ORDER_SOURCE</code></div>
+            <a href="/integrations/airtable-schema" target="_blank" rel="noopener noreferrer">View recognized fields</a></details>
+          {% else %}{{setup(['SHOPIFY_SHOP_DOMAIN','SHOPIFY_CLIENT_ID','SHOPIFY_CLIENT_SECRET','SHOPIFY_ADMIN_API_ACCESS_TOKEN'])}}{% endif %}
+        {% else %}<p>Warmistry currently imports orders from Airtable.</p>{% endif %}
+      </article>
+    {% endmacro %}
+    <div class="cx-source-grid">
+      <div class="cx-stack">{{source_card(active)}}
+        <details class="cx-other"><summary>Other order source · {{'Shopify' if active=='airtable' else 'Airtable'}}</summary>{{source_card('shopify' if active=='airtable' else 'airtable')}}</details>
+      </div>
+      <article class="cx-card">
+        <div class="cx-card-head">{{identity('T','teeinblue','Teeinblue','Artwork, addresses and product specifications')}}</div>
+        {% set last=states.teeinblue_last %}{% set mcp=states.teeinblue_mcp_last %}
+        <dl class="cx-facts">
+          <div><dt>Order &amp; artwork sync</dt><dd>{% if last.status=='ok' %}{{badge('Seller API connected (cron)','ok')}}{% elif last.status %}{{badge('Check last sync','warn')}}{% else %}{{badge('No sync recorded')}}{% endif %}</dd></div>
+          <div><dt>Web lookup</dt><dd>{{badge('Configured' if states.teeinblue_web else 'Setup needed','ok' if states.teeinblue_web else 'warn')}}</dd></div>
+          <div><dt>Product Base lookup</dt><dd>{{badge('Tools verified' if mcp.status=='tools_discovered' else ('Check setup' if mcp.status else 'No check recorded'), 'ok' if mcp.status=='tools_discovered' else ('warn' if mcp.status else 'neutral'))}}</dd></div>
+        </dl>
+        <details class="cx-details"><summary>Sync details &amp; connection settings</summary>
+          {% if last.timestamp %}<p>Last sync · {{last.timestamp|connection_time}}</p>{% endif %}
+          {% if last.status=='ok' %}<p>{{last.checked or 0}} orders checked · {{last.matched or 0}} matched<br>{{last.design_items or 0}} items with print files · {{last.addresses_seen or 0}} addresses received</p>
+          {% elif last.status %}<p>Seller API result · {{last.status}}</p>{% endif %}
+          {% if mcp.status %}<p>Product Base lookup · {{mcp.status|replace('_',' ')}}{% if mcp.checked_at %} · {{mcp.checked_at|connection_time}}{% endif %}
+          {% if (mcp.get('list_products') or {}).get('status')=='called' %}<br>Product list read successfully.{% endif %}</p>{% endif %}
+          <p>Order &amp; artwork access</p><div class="cx-keys"><code>TEEINBLUE_API_KEY</code><code>TEEINBLUE_ORDER_URL_TEMPLATE</code></div>
+          <p>Product Base access · Teeinblue Portal › AI Assistant MCP</p><div class="cx-keys"><code>TEEINBLUE_MCP_TOKEN</code><code>TEEINBLUE_MCP_URL</code></div>
+        </details>
+      </article>
+    </div>
+  {% elif section=='providers' %}
+    <div class="cx-section-head"><div class="ui-heading-with-help"><h2 class="cx-heading">Print providers</h2>{{help_tip('provider-status', 'What Configured means', 'Credentials are in place. Select Check connection on a provider to verify access.')}}</div>
+      {% if can('mapping') %}<a class="btn outline" href="/mappings">Manage product mappings</a>{% endif %}</div>
+    <div class="cx-provider-grid">
+      {% for key,mark,name,caption,keys in [
+        ('printway','Pw','Printway','Product catalog, production orders and tracking.',['PRINTWAY_ACCESS_TOKEN','PRINTWAY_CREATE_PATH','PRINTWAY_DETAIL_PATH']),
+        ('dreamship','D','Dreamship','Product catalog, production orders and tracking webhooks.',['DREAMSHIP_API_KEY','DREAMSHIP_WEBHOOK_SECRET']),
+        ('merchize','M','Merchize','Product catalog, external orders and shipment tracking.',['MERCHIZE_ACCESS_TOKEN','MERCHIZE_BASE_URL']),
+        ('printify','Pf','Printify','Shop catalog, reviewed orders and shipment tracking.',['PRINTIFY_API_TOKEN','PRINTIFY_SHOP_ID'])] %}
+      {% set configured = states[key] %}{% set needs_scope = key=='printify' and configured and states.printify_setup %}
+      <article class="cx-card"><div class="cx-card-head">{{identity(mark,key,name,caption)}}
+        {{badge('Setup needed' if not configured else ('Check token' if needs_scope else 'Configured'),'warn' if not configured or needs_scope else 'ok')}}</div>
+        {% if needs_scope %}<p class="cx-hint">{{states.printify_setup}}</p>{% elif not configured %}<p class="cx-hint">Add the required settings in Render to check this connection.</p>{% endif %}
+        <div class="cx-actions">{{action(('/integrations/check-catalog/' if key in ('dreamship','printway') else '/integrations/check-')~key,'Check '~name~' connection','Checking connection…',false,not configured)}}</div>
+        {{setup(keys)}}
+      </article>
+      {% endfor %}
+    </div>
+  {% elif section=='tracking' %}
+    <div class="cx-section-head"><div><h2 class="cx-heading">Shipment tracking</h2><p>Latest provider checks · Los Angeles time</p></div></div>
+    <div class="cx-provider-grid">
+      {% for name,report,web in [('Scheduled sync',states.tracking_poll,false),('Web service sync',states.tracking_web,true)] %}
+      <article class="cx-card"><div class="cx-card-head"><h3>{{name}}</h3>
+        {% if not report %}{{badge('No run recorded')}}{% elif report.status=='polling' %}{{badge('In progress')}}{% elif report.errors %}{{badge('Check errors','warn')}}{% elif report.checked_at %}{{badge('Completed','ok')}}{% endif %}</div>
+        {% if report %}<dl class="cx-facts">
+          <div><dt>{{'Started' if report.status=='polling' else 'Last checked'}}</dt><dd>{{(report.checked_at or report.worker_tick)|connection_time}}</dd></div>
+          {% if report.status!='polling' %}<div><dt>Provider orders checked</dt><dd>{{report.get('checked','—')}}</dd></div><div><dt>Errors</dt><dd>{{report.get('errors','—')}}</dd></div>{% endif %}
+          {% if web and report.providers %}<div><dt>Providers</dt><dd>{{report.providers|map('capitalize')|join(', ')}}</dd></div>{% endif %}
+        </dl>{% else %}<p>{{'The web service checks providers that the scheduled sync cannot access.' if web else 'The first completed tracking run will appear here.'}}</p>{% endif %}
+      </article>{% endfor %}
+    </div>
+  {% elif section=='dispatch' %}{% include 'dispatch_policy_form.html' %}{% endif %}
+</div>
+<script src="/static/connections.js?v=1" defer></script>
+{% endblock %}

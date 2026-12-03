@@ -1,0 +1,48 @@
+# Render Blueprint: connect private GitHub repository; Render will auto-deploy on push.
+# This blueprint DOES NOT enable production dispatch or provide secrets.
+databases:
+  - name: warmistry-ops-db
+    databaseName: warmistry_ops
+    user: warmistry
+    plan: basic-256mb
+    diskSizeGB: 1
+    storageAutoscalingEnabled: false
+    ipAllowList: []
+services:
+  - type: web
+    name: warmistry-ops
+    runtime: docker
+    rootDir: standalone/warmistry-operations
+    plan: starter
+    autoDeployTrigger: checksPass
+    healthCheckPath: /healthz
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: warmistry-ops-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PROVIDER_TEST_MODE
+        value: true
+  - type: cron
+    name: warmistry-ops-sync
+    runtime: docker
+    rootDir: standalone/warmistry-operations
+    plan: starter
+    autoDeployTrigger: checksPass
+    schedule: "*/5 * * * *"
+    dockerCommand: "python -m app.worker"
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: warmistry-ops-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PROVIDER_TEST_MODE
+        value: true

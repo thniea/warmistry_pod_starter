@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+{% from 'help_tip.html' import help_tip %}
+{% block title %}Overview · Warmistry{% endblock %}
+{% block breadcrumb %}Overview <span class="overview-zone">Los Angeles time (PT)</span>{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/dashboard.css?v=workspace-type-1">{% endblock %}
+{% block content %}
+{% macro orders_url(status='', stage='') -%}
+  /orders{% set params = [] %}{% if sales.window.first %}{% set params = ['start=' ~ sales.window.first, 'end=' ~ sales.window.last] %}{% endif %}{% if status %}{% set params = params + ['status=' ~ status] %}{% endif %}{% if stage %}{% set params = params + ['stage=' ~ stage] %}{% endif %}{% if params %}?{{params|join('&')}}{% endif %}
+{%- endmacro %}
+{% macro trend(delta) -%}
+  {% if delta %}<span class="trend trend-{{delta.direction}}"><span aria-hidden="true">{{{'up':'↑','down':'↓','flat':'→'}[delta.direction]}}</span><span class="overview-sr">{{{'up':'Increase','down':'Decrease','flat':'No change'}[delta.direction]}} </span>{{delta.text}}</span>{% endif %}
+{%- endmacro %}
+<div class="overview-page">
+  <header class="overview-header">
+    <div><h1>Operations overview</h1>
+      {% if sales %}<p>Orders placed <strong>{{sales.window.label}}</strong></p>{% endif %}
+    </div>
+  <div class="overview-period">
+    <form action="/" method="get" class="overview-period-form">
+      <label>Order date
+        <select name="period" aria-label="Dashboard order date range">
+          {% for value, label in periods.items() %}<option value="{{value}}" {% if value == period %}selected{% endif %}>{{label}}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="custom-date">From <input type="date" name="start" value="{{start}}"></label>
+      <label class="custom-date">Through <input type="date" name="end" value="{{end}}"></label>
+      <button class="btn outline small">Apply</button>
+    </form>
+    </div>
+  </header>
+  {% if range_error %}<p class="range-error" role="alert">{{range_error}}</p>{% endif %}
+  {% if sales %}
+  <section class="panel work-tracking"><div class="ui-heading-with-help"><h2>Fulfillment deadlines</h2>
+  <a href="/providers/performance">Provider performance →</a></div>
+  <p>{{deadline_watch|length}} open commitments overdue or due within 48 hours.</p>
+  {% for due,b,reason,label in deadline_watch[:3] %}<p><a href="/orders/{{b.oid}}#fulfillment-timing">{{b.name}}</a> · {{b.provider|capitalize}} · {{label}} · {{reason}}</p>{% endfor %}</section>
+  {% set compare = sales.comparison %}
+  <div class="sales-kpis" aria-label="Sales performance">
+    <section class="sales-kpi" aria-labelledby="orders-kpi">
+      <h2 id="orders-kpi">Total orders</h2>
+      <div class="kpi-figure"><strong>{{'{:,}'.format(sales.cards.total.count)}}</strong>{{trend(compare.orders)}}</div>
+      <p>{% if compare.period %}{{'{:,}'.format(compare.previous_orders)}} in prior period · {{compare.period.label}}{% else %}All recorded orders{% endif %}</p>
+    </section>
+    <section class="sales-kpi" aria-labelledby="revenue-kpi">
+      <div class="ui-heading-with-help"><h2 id="revenue-kpi">Revenue</h2>{{help_tip('revenue', 'How revenue is calculated', 'Paid order totals after refunds, including shipping and tax.')}}</div>
+      {% for row in compare.revenue %}
+        <div class="kpi-figure"><strong>{{row.value}}</strong>{{trend(row.change)}}</div>
+        <p>{% if compare.period %}{{row.previous or 'Amount unavailable'}} in prior period · {{compare.period.label}}{% else %}Paid order totals after refunds{% endif %}</p>
+      {% endfor %}
+    </section>
+  </div>
+  <div class="overview-metrics" aria-label="Current order queues">
+    {% for key, label, url in [('attention','Needs attention',orders_url('attention')),
+                               ('ready','Ready to send',orders_url('ready')),
+                               ('sent','Sent to provider',orders_url(stage='sent'))] %}
+      {% set card = sales.cards[key] %}
+      <a class="queue-metric metric-{{key}}" href="{{url}}">
+        <span class="metric-label"><i aria-hidden="true"></i>{{label}}</span>
+        <span class="metric-count">{{card.count}} <small>{{'order' if card.count == 1 else 'orders'}}</small></span>
+        <span class="metric-value"><span class="overview-sr">Total value </span>{{card.value}}{% if card.missing %} · {{card.missing}} unpriced{% endif %}</span>
+        <span class="metric-link" aria-hidden="true">→</span>
+      </a>
+    {% endfor %}
+  </div>
+  <div class="overview-grid">
+    <div class="overview-column">
+    <section class="panel work-queue" aria-labelledby="queue-heading">
+      <div class="panel-heading"><div class="ui-heading-with-help"><h2 id="queue-heading">Work queue</h2>{{help_tip('queue', 'How the queue is ordered', 'Flagged orders come first. Within each group, the oldest order appears first.')}}</div></div>
+      {% if sales.work_queue %}
+      <div class="queue-scroll" role="region" aria-label="Work queue orders" tabindex="0"><table><thead><tr><th scope="col">Order</th><th scope="col">Next action</th><th scope="col">Expected printer</th><th scope="col" class="order-value">Order value</th><th scope="col">Placed</th></tr></thead>
+        <tbody>{% for row in sales.work_queue %}
+          <tr><td><a class="row-link" href="/orders/{{row.id}}">{{row.name}}</a></td>
+            <td><span class="queue-action {{'flag' if row.issue else 'ready'}}">{{row.issue|contact_text if row.issue else 'Fulfill in Printify' if row.manual else 'Review and send'}}</span></td>
+            <td>{{row.printers|join(' · ')}}</td>
+            <td class="order-value">{{row.value}}</td>
+            <td>{% if row.day %}<time datetime="{{row.day}}">{{row.day.strftime('%b %d, %Y')}}</time>{% else %}—{% endif %}</td>
+          </tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% else %}<p class="overview-empty">No flagged or ready orders in this period.</p>{% endif %}
+      <div class="queue-foot"><a class="quiet-link" href="{{orders_url()}}">View all orders →</a>
+        {% set missing_mapping = sales.queue.lines - sales.queue.mapped %}
+        {% if missing_mapping %}<a href="{{orders_url('missing_mapping')}}">{{missing_mapping}} {{'item needs' if missing_mapping == 1 else 'items need'}} mapping</a>{% endif %}
+        {% if sales.queue.missing_files %}<a href="{{orders_url('missing_files')}}">{{sales.queue.missing_files}} {{'item needs' if sales.queue.missing_files == 1 else 'items need'}} a print file</a>{% endif %}
+      </div>
+    </section>
+    <section class="panel order-volume" aria-labelledby="volume-heading">
+      <div class="panel-heading">
+        <div><h2 id="volume-heading">Orders over time</h2><p>By purchase date · {{sales.chart_unit|lower}}</p></div>
+        <span class="period-total"><b>{{sales.cards.total.count}}</b> orders · {{sales.cards.total.value}}{% if sales.cards.total.missing %} · {{sales.cards.total.missing}} unpriced{% endif %}</span>
+      </div>
+      {% if sales.days %}
+      {% set peak = [1, sales.days|map(attribute='count')|max]|max %}
+      <div class="chart-scroll" tabindex="0" role="region" aria-label="Order volume chart"><ol class="volume-chart" aria-label="Order counts by purchase date">
+        {% for day in sales.days %}
+        {% set caption = day.day.strftime('%b %d, %Y') ~ (' – ' ~ day.end.strftime('%b %d, %Y') if day.end != day.day else '') ~ ' · ' ~ day.count ~ ' orders' %}
+        <li class="{{'current' if day.day <= sales.today <= day.end else ''}}" aria-label="{{caption}}" title="{{caption}}">
+          <div class="volume-column" aria-hidden="true">
+            <span>{{day.count}}</span>
+            <svg width="59%" height="{{(day.count / peak * 78)|round(2)}}%" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="2"/></svg>
+          </div>
+          <time datetime="{{day.day.isoformat()}}" aria-hidden="true">{{day.label}}</time>
+        </li>
+        {% endfor %}
+      </ol></div>
+      {% else %}<p class="overview-empty">No dated orders to chart.</p>{% endif %}
+      {% if 'today' in sales.cards or 'yesterday' in sales.cards %}<div class="daily-caption">
+        {% if sales.daily %}
+        <div class="daily-line"><span>Today <b>{{sales.cards.today.count}}</b></span><span>Yesterday <b>{{sales.daily.yesterday.count}}</b></span>{{trend(sales.daily.orders)}}<span>orders</span></div>
+        {% for row in sales.daily.revenue %}<div class="daily-line"><span>Today <b>{{row.value}}</b></span><span>Yesterday <b>{{row.previous or 'Unavailable'}}</b></span>{{trend(row.change)}}<span>revenue</span></div>{% endfor %}
+        {% else %}<div>Yesterday <b>{{sales.cards.yesterday.count}}</b> orders · {{sales.cards.yesterday.value}}</div>{% endif %}
+      </div>
+      {% endif %}
+      {% if sales.undated %}<p class="undated-note">{{sales.undated}} orders without a purchase date are included in all-time totals and omitted from the chart.</p>{% endif %}
+    </section>
+    </div>
+    <div class="overview-column">
+    <section class="panel" id="provider-workload" aria-labelledby="workload-heading">
+      <div class="panel-heading"><div class="ui-heading-with-help"><h2 id="workload-heading">Provider workload</h2>{{help_tip('workload', 'How provider workload is counted', 'Current orders at each printer. A split order counts once at each active provider.')}}</div></div>
+      <ul class="provider-load">
+        {% set load_max = [1, sales.workload.values()|max]|max %}
+        {% for provider, count in sales.workload.items() %}
+        <li><div><strong>{{provider}}</strong><span><b>{{count}}</b> {{'order' if count == 1 else 'orders'}}</span></div>
+          <progress class="sales-bar {{provider|lower}}" aria-hidden="true" value="{{count}}" max="{{load_max}}"></progress>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="panel bestsellers" id="ban-chay" aria-labelledby="seller-heading">
+      <div class="panel-heading">
+        <div class="ui-heading-with-help"><h2 id="seller-heading">Top 5 best sellers</h2>{{help_tip('seller', 'How best sellers are ranked', 'Ranked by units sold in paid orders. Revenue is the total for that product’s order lines.')}}</div>
+      </div>
+      {% if sales.products %}
+      <table class="seller-table"><thead><tr><th scope="col">Product</th><th scope="col">Units</th><th scope="col">Revenue</th></tr></thead>
+        <tbody>{% for product in sales.products %}<tr>
+          <td><div class="seller-identity"><span class="seller-rank" aria-hidden="true">{{loop.index}}</span>
+            {% if product.image %}<img class="seller-thumb" src="{{product.image}}" width="36" height="36" alt="" loading="lazy">
+            {% else %}<span class="seller-thumb seller-placeholder" aria-hidden="true">—</span>{% endif %}
+            <div class="seller-product">
+              {% if product.url %}<a class="row-link" href="{{product.url}}" target="_blank" rel="noopener noreferrer">{{product.title}}</a>{% else %}{{product.title}}{% endif %}
+              <progress class="sales-bar" aria-hidden="true" value="{{product.units}}" max="{{sales.products[0].units}}"></progress>
+            </div></div></td>
+          <td>{{product.units}}</td><td>{% for row in product.revenue %}<span>{{row.value}}</span>{% endfor %}</td>
+        </tr>{% endfor %}</tbody></table>
+      {% else %}<p class="overview-empty">No sales recorded for this period.</p>{% endif %}
+    </section>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

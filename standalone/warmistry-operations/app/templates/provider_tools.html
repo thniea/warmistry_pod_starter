@@ -1,0 +1,58 @@
+{% if can('mapping') %}<section class="panel"><h2>Original providers from Teeinblue</h2><form method="post" action="/mappings/teeinblue-sources" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><label>Verified Product Base catalog (JSON)<input type="file" name="catalog" accept=".json,application/json" required></label><button class="btn outline">Reconcile order providers</button></form>
+{% if source_report %}<p>{{source_report.bases}} Product Base · {{source_report.variants}} TIB Variant · {{source_report.lines}} line items / {{source_report.orders}} orders.</p><p>{% for provider,n in source_report.sources.items() %}{{provider|capitalize}} {{n}}{% if not loop.last %} · {% endif %}{% endfor %}</p><small>Missing source {{source_report.results.get('missing',0)}} · Needs reconciliation {{source_report.results.get('conflict',0)}} · Mappings applied to line items {{source_report.results.get('mapped',0)}}</small>{% endif %}</section>{% endif %}
+{% if can('mapping') %}
+<details class="panel"><summary>Bulk import Merchize mappings (JSON)</summary>
+<form method="post" action="/mappings/direct-merchize" class="padding24">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label>Verified Product Base and Shopify SKUs (JSON)<textarea name="source" rows="5" required placeholder='{"base":{"base":"…","name":"…","provider":"merchize","code":"…","areas":[["ID","front","Front",4000,4000,300]],"variants":[["TIB ID","Fulfilled SKU","Color","Size"]]},"skus":["Shopify SKU"]}'></textarea></label>
+<label><input type="checkbox" name="verified" value="yes" required> I verified the Shopify SKUs, Teeinblue variants, print areas and packaging against the Merchize catalog.</label>
+<button class="btn primary">Verify catalog and approve Merchize mappings</button></form></details>
+{% endif %}
+{% if crosswalk_evidence.get('mcp_validation',{}).get('status')=='linked_product_base_verified' %}
+<details class="mapping-reference">
+<summary>Round Ceramic verification · Dispatch inactive</summary>
+<p>Shopify SKU <code>4nv_1020387_9340039</code> has <strong>{{crosswalk_evidence.shopify_sku_matches or 0}}</strong> exact line-item matches in Airtable orders. MCP verified Product Base <code>{{crosswalk_evidence.mcp_validation.product_base_id}}</code>, TIB Variant <code>9340039</code>, Fulfilled SKU <code>10017849</code> and both print areas <code>artwork_front</code> / <code>artwork_back</code> (898 × 898 px).</p>
+<p>Printway catalog <code>CRORUS</code> includes variant <code>10017849</code> and SKU <code>PW-CRORUS-CIRCLE-TWO SIDES</code>. Check the catalog and print areas in the assistant before approving.</p>
+</details>
+{% endif %}
+{% if can('mapping') %}
+<details class="panel more-tools"><summary>Manual Printway mapping</summary><div>
+<div class="panel-heading"><div><h2>Verify a direct Printway SKU mapping</h2><p>Store these identifiers separately: <strong>Shopify SKU</strong>, <strong>TIB Variant ID</strong>, <strong>Fulfilled SKU</strong> and <strong>Printway API Variant ID</strong>. Saving a mapping does not dispatch an order.</p></div></div>
+<form action="/mappings/direct-printway" method="post" class="padding24">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<div class="fields four">
+<label>Shopify SKU<input name="sku" required placeholder="Shopify SKU"></label>
+<label>Teeinblue Product Base ID<input name="teeinblue_product_base_id" required placeholder="Product Base ID"></label>
+<label>TIB Variant ID<input name="teeinblue_variant_id" required placeholder="Teeinblue variant ID"></label>
+<label>Printway SKU<input name="fulfilled_sku" placeholder="Supplier SKU"></label>
+<label>Fulfillment Catalog ID<input name="fulfillment_catalog_id" placeholder="Catalog code"></label>
+<label>Printway API Variant ID<input name="provider_variant_id" placeholder="Enter the ID from the Printway API catalog"></label>
+<label>Print area keys (comma-separated)<input name="printarea_keys" placeholder="front,back"></label>
+<label>Made in location<input name="maker_location" placeholder="From Printway"></label>
+<label>Product location<input name="product_location" placeholder="From Printway"></label>
+</div>
+<p class="soft-note">Check the Product Base, variant and print areas in both catalogs. Save a draft if the Printway variant ID is still missing.</p>
+<label class="checkrow"><input type="checkbox" name="supplier_verified" value="yes"> I verified the SKU, variant, Made In location and product location against the Printway API catalog.</label>
+<label class="checkrow"><input type="checkbox" name="confirm_mapping" value="yes"> Activate this mapping for future order syncs. Existing orders will not be dispatched.</label>
+<div class="alignright"><button class="btn outline">Save draft or approve mapping</button></div>
+</form></div></details>
+{% endif %}
+{% if can('mapping') %}
+<details class="panel more-tools"><summary>Manual Dreamship mapping</summary><div>
+<div class="panel-heading"><div><h2>Direct Dreamship SKU mapping</h2><p>Verify the item ID, item variant ID and each print area against the Dreamship catalog. Use Dreamship’s own variant ID.</p></div></div>
+<form action="/mappings/direct-dreamship" method="post" class="padding24">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<div class="fields four">
+<label>Shopify SKU<input name="sku" required placeholder="4nv_..._..."></label>
+<label>Teeinblue Product Base ID<input name="teeinblue_product_base_id" required></label>
+<label>Teeinblue Variant ID<input name="teeinblue_variant_id" required></label>
+<label>Dreamship Item ID<input name="dreamship_item_id" required></label>
+<label>Dreamship Item Variant ID<input name="provider_variant_id" required></label>
+<label>Print area keys (from Dreamship)<input name="printarea_keys" value="front" required></label>
+</div>
+<label class="checkrow"><input type="checkbox" name="supplier_verified" value="yes"> I verified the item, variant and print areas against the Dreamship Catalog API.</label>
+<label class="checkrow"><input type="checkbox" name="confirm_mapping" value="yes"> Apply this mapping to new orders. Saving does not trigger dispatch.</label>
+<div class="alignright"><button class="btn outline">Save draft or approve Dreamship mapping</button></div>
+</form>
+</div></details>
+{% endif %}

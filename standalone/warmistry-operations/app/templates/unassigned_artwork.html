@@ -1,0 +1,23 @@
+{% from 'drawer_fields.html' import original_download %}
+{% if evidence and lines and lines.values()|selectattr('unassigned_files','defined')|list %}
+<section class="panel artwork-section" id="unassigned-artwork">
+  <h2>Teeinblue files awaiting line item matching</h2>
+  <p>Files were found for this order. Match each file to its line item before printing.</p>
+  <div class="artwork-grid">
+    {% for key, line in lines.items() %}
+      {% for file in line.get('unassigned_files',[]) %}
+      <article class="artwork-card">
+        <a data-zoom-artwork="{{file.key}} · {{key[4:]}}" class="artwork-canvas" href="{{file.url}}" target="_blank" rel="noopener noreferrer" aria-label="Open file {{file.key}} for Teeinblue line item {{key[4:]}}">
+          <img data-artwork-image src="{{file.url}}" alt="File {{file.key}} for Teeinblue line item {{key[4:]}}" loading="lazy" referrerpolicy="no-referrer">
+          <span class="artwork-error" hidden>Open the original file to inspect the image ↗</span>
+        </a>
+        <div class="artwork-body"><h4>{{file.key}} · Teeinblue line item {{key[4:]}}</h4>
+          <div>{{line.sku or line.title}}</div><span data-artwork-size>Reading dimensions…</span>
+          {% if preview_only %}{{original_download(order.id,file.url,file.key)}}{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}

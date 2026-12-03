@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% from 'drawer_fields.html' import copy_button %}
+{% from 'tracking.html' import shipment_tracking %}
+{% block breadcrumb %}<a href="/orders">Orders</a> / {{order.name}}{% endblock %}
+{% block title %}{{order.name}} · Warmistry{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/order-actions.css?v=1">
+<script src="/static/order-actions.js?v=3" defer></script>
+{% set evidence = order.teeinblue_fulfillment %}
+{% set lines = obj(evidence.lines_json,{}) if evidence else {} %}
+<div class="order-work" data-order-page>
+<header class="work-header">
+  <div class="work-heading"><div><div class="work-title"><h1>{{order.name}}</h1><span data-order-milestone>{% with o=order %}{% include "order_status.html" %}{% endwith %}</span>
+    <span class="pill {{'success' if order.payment=='PAID' else 'amber'}}">{{paid}}</span></div>
+    <p>{{order.customer_name|customer_display_name|contact_text}} · {{placed or 'Order date unavailable'}}{% if waiting and stamp %} · <time data-page-clock="{{stamp.start}}">{{stamp.label}}</time>{% elif waiting %} · Wait start time unavailable{% endif %}</p>
+  </div><a href="/orders" class="btn outline small">← Back to orders</a></div>
+</header>
+<section id="order-tracking" class="panel work-tracking" aria-label="Fulfillment and tracking">
+  <div class="tracking-summary"><b>Shipment tracking</b> · {{'Tracking available' if parcels else 'Awaiting tracking'}}</div>
+  {% if order.airtable_shipment and order.airtable_shipment.status %}<small>Airtable · {{order.airtable_shipment.status|replace('_', ' ')|capitalize}}{% if order.airtable_shipment.numbers %} · {{order.airtable_shipment.numbers|join(', ')}}{% endif %}</small>{% endif %}
+  {% if evidence %}<small>Teeinblue · {{tib_status_labels.get(evidence.status,'Unknown')}}{% if evidence.checked_at %} · Updated {{when(evidence.checked_at)}}{% endif %}</small>{% endif %}
+  {% if parcels %}
+  <div class="table-wrap"><table><thead><tr><th>Source / product</th><th>Shipping and tracking</th></tr></thead><tbody>
+    {% for line in lines.values() %}{% for t in (line.tracking or {}).values() %}
+      <tr><td>{{'Dreamship' if t.source == 'Dreamship' else ('Teeinblue · ' ~ (line.provider|capitalize) if line.provider else 'Teeinblue')}}<small>{{line.title or line.sku}}</small></td>
+        <td>{{shipment_tracking(t, t.source or 'Teeinblue', t.status or tib_status_labels.get(line.status))}}</td></tr>
+    {% endfor %}{% endfor %}
+    {% for job in order.jobs %}{% for t in obj(job.tracking_json,[]) %}
+      <tr><td>{{job.provider|capitalize}}{% if obj(job.submitted_snapshot,{}).get('test_order') %} · Test order{% endif %}</td>
+        <td>{{shipment_tracking(t, job.provider|capitalize, t.status or job.raw_status or job.status)}}</td></tr>
+    {% endfor %}{% endfor %}
+  </tbody></table></div>{% endif %}
+  {% if evidence and evidence.blocks_dispatch and not action.sent %}<small>Reconcile this order before submitting it from Warmistry Operations.</small>{% endif %}
+</section>
+<link rel="stylesheet" href="/static/provider-performance.css">
+{% include 'fulfillment_timing.html' %}
+<div class="work-layout">
+<div class="work-products">
+{% include 'unassigned_artwork.html' %}
+{% for item in order.items %}
+{% set state = work[item.id] %}{% set route=source_routes.get(item.sku,{}) %}
+{% set source=order_sources.get(item.id) or route.get('provider') or item.provider_hint %}
+<section class="panel work-product" id="item-{{item.id}}" aria-label="Product {{loop.index}}">
+  <div class="work-section-heading"><h2>Product and print files</h2><span class="review-badge {{'approved' if state.approved else ''}}">{{'Print files approved' if state.approved else 'Review in Printify' if action.manual_printify and item.provider=='printify' else 'Awaiting approval'}}</span></div>
+  <div class="product-review">
+    <div>{% include 'artwork_gallery.html' %}</div>
+    <div class="product-facts"><h3>{{item.title}}</h3>
+      <div class="variant-chips">{% for label in state.chips %}<span>{{label}}</span>{% endfor %}<span>Qty {{item.quantity}}</span></div>
+      {% if item.sku %}<div class="sku-row"><span class="field-label">SKU</span><code data-field-value>{{item.sku}}</code>{{copy_button('SKU')}}</div>{% endif %}
+      {% if item.remaining != item.quantity %}<p class="work-muted">Remaining quantity · {{item.remaining}}</p>{% endif %}
+      <div class="factory-info"><span>Assigned provider</span> <b class="factory-tag">{{item.provider|upper if item.provider else 'Unassigned'}}</b>
+        <small>Original provider in Teeinblue · {{source|capitalize if source and source!='conflict' else 'Needs reconciliation' if source else 'Unknown'}}{% if route.base %} · Product Base {{route.base}}{% endif %}</small>
+        {% if route.changed or (source and item.provider and source!=item.provider) %}<small>Reconcile the provider assignment</small>{% endif %}
+      </div>
+      <details class="custom-fields" open><summary>Customer personalization</summary>
+        {% if state.fields %}<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>
+          {% for field in state.fields %}<tr><td>{{field.key|personalization_label|contact_text}}</td><td>{{field.value|contact_text(field.key)}}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="work-muted">No personalization text has synced. Check the personalization in Teeinblue.</p>{% endif %}
+      </details>
+    </div>
+  </div>
+  {% include 'ai_artwork.html' %}
+  <details class="work-mapping" id="mapping-{{item.id}}"><summary>Provider and mapping <span>{{'Confirmed' if state.mapped else 'Needs review'}}</span></summary>
+    {% if state.locked %}<p>{{state.locked}}</p><p>{{item.provider|capitalize}} · Variant {{item.variant_id or 'unavailable'}}</p>
+    {% elif can('mapping') %}{% include 'order_mapping.html' %}
+    {% else %}<p>{{item.provider|capitalize or 'Unassigned'}} · Variant {{item.variant_id or 'unavailable'}}</p>{% endif %}
+    {% if can('propose_provider') and not state.locked %}
+    <details><summary>Propose a provider change</summary>
+      <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/provider-proposal" class="mapping-form">
+        <input type="hidden" name="csrf" value="{{csrf}}">
+        <div class="fields two"><label>Proposed provider<select name="provider" required><option value="">Select a provider</option>
+          {% for provider in ['printway','dreamship','merchize'] if provider != item.provider %}<option value="{{provider}}">{{provider|capitalize}}</option>{% endfor %}
+        </select></label>
+        <label>Reason<input name="reason" required maxlength="500"></label></div>
+        <button class="btn outline small">Submit proposal</button>
+      </form>
+    </details>{% endif %}
+  </details>
+  <a class="review-jump quiet-link" href="#dispatch">Order actions</a>
+</section>
+{% else %}<p class="panel work-card">This order has no line items.</p>{% endfor %}
+</div>
+<aside id="dispatch" class="work-actions panel" aria-label="Order actions">
+  <h2>Order actions</h2>
+  {% include 'order_dispatch.html' %}
+  {% for item in order.items if can('review') and work[item.id].approved and not work[item.id].locked %}
+  <details id="review-{{item.id}}"><summary>Return {{item.sku}} for correction</summary>
+    <form method="post" action="/orders/{{order.id}}/items/{{item.id}}/return-for-review">
+      <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{artwork_signature(item)}}">
+      <label>Correction needed<input name="reason" required maxlength="500"></label>
+      <button class="btn small outline">Return print file</button>
+    </form></details>{% endfor %}
+</aside>
+<div class="work-support"><section class="panel work-card"><h2>Customer and order details</h2>
+  <div class="order-contact" id="order-contact"><div><h3>Recipient</h3><strong>{{order.customer_name|customer_display_name|contact_text or 'Name unavailable'}}</strong>
+    {% if order.customer_id %}<a class="quiet-link" href="/customers/{{order.customer_id}}">View customer profile →</a>{% endif %}
+    <div class="work-muted">{{contact.masked_email}}{% if contact.masked_email and contact.masked_phone %} · {% endif %}{{contact.masked_phone}}</div>
+    {% if can('customer_contact') %}{% if contact.email or contact.phone %}<details><summary>Show contact details</summary><div>{{contact.email}}</div><div>{{contact.phone}}</div></details>{% endif %}
+    <div class="address-copy"><h3>Shipping address</h3><span data-field-value>{{contact.address}}</span>{{copy_button('address')}}</div>
+    {% else %}<p class="work-muted">Contact details restricted</p>{% endif %}<small>{{contact.validation}}</small>
+  </div><div><h3>{{"Airtable" if config.order_source == "airtable" else "Shopify"}}</h3><dl><dt>Payment</dt><dd>{{paid}}</dd><dt>Fulfillment</dt><dd>{{fulfillment}}</dd>
+    <dt>Total</dt><dd>{{order.amount}} {{order.currency}}</dd></dl>
+    {% if can('customer_contact') %}{% for a in obj(order.attrs_json,[]) %}<div class="meta-line"><span>{{a.key or a.name}}</span><b class="breakall">{{(a.value or '')[:100]}}</b></div>{% endfor %}{% endif %}
+  </div></div>
+</section>
+<section class="panel work-card"><h2>Internal notes</h2>
+  {% if can('notes') %}<form method="post" action="/orders/{{order.id}}/note" class="note-compose"><input type="hidden" name="csrf" value="{{csrf}}">
+    <label class="sr-only" for="new-note">Note</label><textarea id="new-note" name="note" rows="2" required maxlength="2000" placeholder="Add a note about the artwork or the customer’s request…"></textarea>
+    <button class="btn outline small">Save note</button></form>{% endif %}
+  <div class="note-history">{% for note in notes %}<article><strong>{{actor_names.get(note.actor,note.actor)}}</strong> <small>{{when(note.created_at)}}</small><p>{{note.detail|contact_text}}</p></article>{% endfor %}
+    {% if order.internal_note %}<article><strong>{{legacy.actor if legacy else 'Earlier note'}}</strong> <small>{{when(legacy.created_at) if legacy else 'Date unavailable'}}</small><p>{{order.internal_note|contact_text}}</p></article>
+    {% elif not notes %}<p class="work-muted">No saved notes.</p>{% endif %}
+  </div>
+</section>
+</div></div>
+<details class="panel work-history" id="history"><summary>Order history</summary>
+  {% for event,count in history %}<article><b>{{ {'sync':'Order synced','enrich':'Order data updated','design_checked':'Design checked','order_note':'Note saved','review':'Print files approved','fulfillment_sync':'Provider status synced'}.get(event.event,event.event) }}</b>
+    {% if count>1 %} · {{count}} times{% endif %}<small>{{when(event.created_at)}} · {{actor_names.get(event.actor,event.actor)|contact_text}}</small>
+    {% if (can('activity') or event.event == 'provider_proposal') and event.event not in ('design_checked','order_note') %}<p>{{event.detail|activity_detail(event.event)|contact_text}}</p>{% endif %}</article>{% else %}<p>No activity yet.</p>{% endfor %}
+</details>
+<span class="sr-only" role="status" data-copy-status></span>
+{% include 'artwork_lightbox.html' %}
+</div>
+{% endblock %}
